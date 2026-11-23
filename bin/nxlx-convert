@@ -1693,10 +1693,12 @@ def pending_changes(recs):
 
 
 # What install.sh adds for this release that has no old name to go back to (a feature newer than the old names), so
-# no journal record renames it: the kept settings folder's boot unit, its wants link and its command link (J-050).
-# The undo takes them away once everything it journaled is back, or the old node would carry names of this release.
+# no journal record renames it: the kept settings folder's boot unit, its wants link and its command link (J-050), and the
+# panel's Rollback unit (J-057). The undo takes them away once everything it journaled is back, or the old node would
+# carry names of this release. Add an entry here for each such file.
 NEW_NAMES = ("etc/systemd/system/sysinit.target.wants/nxlx-kept.service", "etc/systemd/system/nxlx-kept.service",
-             "usr/local/bin/nxlx-kept", "usr/local/lib/nxlx/nxlx-kept-boot", "usr/local/lib/nxlx/kept.py")
+             "usr/local/bin/nxlx-kept", "usr/local/lib/nxlx/nxlx-kept-boot", "usr/local/lib/nxlx/kept.py",
+             "etc/systemd/system/nxlx-update-rollback@.service")
 NEW_FOLDERS = ("usr/local/lib/nxlx",)           # made for them; taken away only if empty
 
 
