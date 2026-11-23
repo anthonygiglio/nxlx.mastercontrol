@@ -108,6 +108,10 @@ REMOTE_DENY = {
     # (or switch it off, so that the owner's phone stays quiet while he works); the owner sets it at the studio.
     ("POST", "/api/heartbeat"): "where the node reports that it is alive is set by the owner at the studio",
     ("POST", "/api/heartbeat/test"): "a ping to the owner's service is sent by the owner",
+    # going back to the release before this one (J-057, D150): an update can be sent through the tunnel (signed, and nothing in it outlives
+    # the helper's say-so), but a rollback puts the old settings copy back: the PIN, the paired devices and the support switch as they were
+    # then, which can let in a device the owner has removed since, or shut out one he added. Someone at the studio does it, and sees the room.
+    ("POST", "/api/system/update/rollback"): "going back to the previous release puts old settings back; the owner does that at the studio",
     # a reset removes every paired device, the owner's too (see boxcare.py)
     ("POST", "/api/system/factory-reset"): "a reset removes every device, the owner's too",
 }
