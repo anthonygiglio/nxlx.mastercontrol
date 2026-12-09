@@ -4,7 +4,7 @@
 
 For the person running visuals at a gig. It covers the new Python panel (the `mctl/` folder). The old PHP panel for the legacy Pi 3 line has its own manual in `docs/html`.
 
-**Status, read this first.** The new core has been built and tested in containers and CI, and the image has been booted and used on **one Raspberry Pi 4** (what was and was not verified there is listed in [HANDOFF.md](../HANDOFF.md)). Other boards, a projector, and several features (MIDI Learn, streams, the read-only root, the Network module and its Wi-Fi control) have not been tried on hardware. Where this manual describes them, that is what the code is written to do. Treat anything not listed as verified as untested on hardware, and do not use it at a paid show without a rehearsal and a backup plan. The checklist is in [tools/DEVICE-TESTING.md](../tools/DEVICE-TESTING.md).
+**Status, read this first.** The new core has been built and tested in containers and CI, and the image has been booted and used on **one Raspberry Pi 4** (what was and was not verified there is listed in [HANDOFF.md](../HANDOFF.md)). One overnight test ran on a mini PC (Lenovo M710q, x86), 13 to 14 November 2026, and the Pi 3 Model B has been used for some tests. Other boards, a projector, and several features (MIDI Learn, streams, the read-only root, the Network module and its Wi-Fi control) have not been tried on hardware. Where this manual describes them, that is what the code is written to do. Treat anything not listed as verified as untested on hardware, and do not use it at a paid show without a rehearsal and a backup plan. The checklist is in [tools/DEVICE-TESTING.md](../tools/DEVICE-TESTING.md).
 
 The pictures come from the test suite (test clips and a fake network), see [UI.md](UI.md).
 
