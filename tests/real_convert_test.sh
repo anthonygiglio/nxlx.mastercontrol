@@ -174,7 +174,10 @@ grep -q '^User=nxlx-dev$' /etc/systemd/system/nxlx-player.service || fail "the p
 { [ -f /etc/sudoers.d/010_nxlx-dev ] && visudo -c -q -f /etc/sudoers.d/010_nxlx-dev; } || fail "sudoers"
 sudo -l -U nxlx-dev | grep -q NOPASSWD || fail "nxlx-dev lost sudo"
 { systemctl is-enabled --quiet nxlx-convert-undo.timer && systemctl is-active --quiet nxlx-convert-undo.timer; } || fail "the undo timer is not armed"
-grep -q '^OnBootSec=' /etc/systemd/system/nxlx-convert-undo.timer || fail "the undo timer does not survive a restart"
+if grep -q '^OnBootSec=' /etc/systemd/system/nxlx-convert-undo.timer; then fail "the main undo timer has OnBootSec, so it fires at once on a node that has been up a while"; fi
+grep -q '^OnBootSec=' /etc/systemd/system/nxlx-convert-undo-boot.timer || fail "the undo does not survive a restart"
+systemctl is-enabled --quiet nxlx-convert-undo-boot.timer || fail "the boot undo timer is not enabled"
+if systemctl is-active --quiet nxlx-convert-undo-boot.timer; then fail "the boot undo timer was started during the run"; fi
 for u in "${ACTIVE[@]}"; do
 	systemctl is-active --quiet "nxlx-$u.service" || fail "nxlx-$u did not start under its new name"
 done
@@ -185,6 +188,7 @@ step "--confirm takes the timer away"
 "${CONVERT[@]}" --confirm
 if systemctl is-enabled --quiet nxlx-convert-undo.timer 2>/dev/null; then fail "the timer is still enabled"; fi
 [ ! -e /etc/systemd/system/nxlx-convert-undo.timer ] || fail "the timer's file is still there"
+[ ! -e /etc/systemd/system/nxlx-convert-undo-boot.timer ] || fail "the boot timer's file is still there"
 
 step "--undo puts the old names back"
 "${CONVERT[@]}" --undo || fail "the undo failed"
@@ -206,5 +210,6 @@ wait_player_idle          # restarted a moment ago, above
 systemctl start nxlx-convert-undo.service || fail "the timed undo failed"
 { has_user pvj-dev && [ -d /opt/pvj ]; } || fail "the timed undo did not put the old names back"
 [ ! -e /etc/systemd/system/nxlx-convert-undo.timer ] || fail "the timed undo left its timer"
+[ ! -e /etc/systemd/system/nxlx-convert-undo-boot.timer ] || fail "the timed undo left its boot timer"
 
 step "done"

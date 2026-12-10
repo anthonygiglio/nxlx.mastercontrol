@@ -691,6 +691,32 @@ class ReviewFixes(Base):
         r = subprocess.run([CONVERT, "--root", self.root, "--stale-names"], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (4, "/etc/nxlx/nxlx.env: PVJ_PORT\n"))
 
+    def test_disarming_a_node_armed_by_the_release_before_the_boot_timer_stops_the_main_timer(self):
+        # The boot timer's file is missing there; systemctl fails a call that names a missing unit and then does not
+        # stop the other one, so each unit gets its own call.
+        conv = load_converter()
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        write(root, conv.UNDO_TIMER, "[Timer]\n")
+        write(root, conv.UNDO_SERVICE, "[Service]\n")
+        calls = []
+
+        def fake(cmd, check=True):
+            calls.append(cmd)
+            return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+        node = conv.Node(root)
+        node.stage = False                      # as on a real node: systemctl is called
+        old = conv.sh
+        conv.sh = fake
+        try:
+            conv.disarm_undo(node)
+        finally:
+            conv.sh = old
+        disables = [c for c in calls if c[1] == "disable"]
+        self.assertEqual(sorted(len(c) for c in disables), [4, 4], disables)
+        self.assertIn(["systemctl", "disable", "--now", "nxlx-convert-undo.timer"], disables)
+        self.assertFalse(os.path.lexists(os.path.join(root, conv.UNDO_TIMER)))
+
     def test_the_undo_does_not_stop_the_usb_drives_mount_instances_either(self):
         conv = load_converter()
         fake = type("R", (), {"returncode": 0, "stderr": "", "stdout": "nxlx-web.service loaded active running x\n"
@@ -782,11 +808,19 @@ class ReviewFixes(Base):
         r = convert(self.root, "--run", env={"NXLX_CONVERT_FAIL_AT": str(total // 2)})
         self.assertEqual(r.returncode, 1, r.stdout)
         timer = self.read("etc/systemd/system/nxlx-convert-undo.timer")
-        self.assertRegex(timer, r"(?m)^OnBootSec=5min$")
+        # OnBootSec in the main timer would fire it at once on a node that has been up for weeks.
+        self.assertNotIn("OnBootSec", timer)
         self.assertRegex(timer, r"(?m)^OnActiveSec=15min$")
         self.assertRegex(timer, r"(?m)^WantedBy=timers.target$")
         self.assertEqual(os.readlink(self.p("etc/systemd/system/timers.target.wants/nxlx-convert-undo.timer")),
                          "/etc/systemd/system/nxlx-convert-undo.timer")
+        boot = self.read("etc/systemd/system/nxlx-convert-undo-boot.timer")
+        self.assertRegex(boot, r"(?m)^OnBootSec=5min$")
+        self.assertNotIn("OnActiveSec", boot)
+        self.assertRegex(boot, r"(?m)^Unit=nxlx-convert-undo.service$")
+        self.assertRegex(boot, r"(?m)^WantedBy=timers.target$")
+        self.assertEqual(os.readlink(self.p("etc/systemd/system/timers.target.wants/nxlx-convert-undo-boot.timer")),
+                         "/etc/systemd/system/nxlx-convert-undo-boot.timer")
         service = self.read("etc/systemd/system/nxlx-convert-undo.service")
         self.assertIn("ExecStart=/usr/bin/python3 /var/backups/nxlx-convert/nxlx-convert --undo --auto", service)
         copy = self.p("var/backups/nxlx-convert/nxlx-convert")
@@ -798,8 +832,10 @@ class ReviewFixes(Base):
         self.assertEqual(r.returncode, 0, r.stdout)
         self.assertIn("the timer is written", r.stdout)
         self.assertEqual(self.read("etc/systemd/system/nxlx-convert-undo.timer"), timer)
+        self.assertEqual(self.read("etc/systemd/system/nxlx-convert-undo-boot.timer"), boot)
         self.assertEqual(convert(self.root, "--confirm").returncode, 0)
-        for gone in ("nxlx-convert-undo.timer", "nxlx-convert-undo.service", "timers.target.wants"):
+        for gone in ("nxlx-convert-undo.timer", "nxlx-convert-undo-boot.timer", "nxlx-convert-undo.service",
+                     "timers.target.wants"):
             self.assertFalse(os.path.lexists(self.p("etc/systemd/system", gone)), gone)
 
     def test_a_confirm_of_an_earlier_conversion_does_not_stop_the_timed_undo(self):
@@ -964,6 +1000,7 @@ class ThirdReview(Base):
                 self.assertIn("Undone: the node uses the old names again.", u.stdout)
                 self.assertEqual(snapshot(self.root), before, "undo after a cut at %d" % at)
                 self.assertFalse(os.path.exists(self.p("etc/systemd/system/nxlx-convert-undo.timer")))
+                self.assertFalse(os.path.exists(self.p("etc/systemd/system/nxlx-convert-undo-boot.timer")))
                 self.assertIn("Nothing to undo.", convert(self.root, "--undo").stdout)
 
     def test_a_timer_left_without_its_journal_is_taken_away(self):
@@ -976,7 +1013,8 @@ class ThirdReview(Base):
                 r = convert(self.root, *end)
                 self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
                 self.assertIn("The undo timer that was left is taken away.", r.stdout)
-                for gone in ("nxlx-convert-undo.timer", "nxlx-convert-undo.service", "timers.target.wants"):
+                for gone in ("nxlx-convert-undo.timer", "nxlx-convert-undo-boot.timer", "nxlx-convert-undo.service",
+                             "timers.target.wants"):
                     self.assertFalse(os.path.lexists(self.p("etc/systemd/system", gone)), gone)
 
     def test_a_previous_that_is_a_link_is_refused_by_the_plan_not_half_way(self):
