@@ -72,6 +72,8 @@ REFUSED = {
     ("POST", "/api/timezone"),
     # the daily heartbeat (J-057): where the node reports that it is alive is set, and tested, by the Owner at the studio
     ("POST", "/api/heartbeat"), ("POST", "/api/heartbeat/test"),
+    # going back to the release before this one (J-057, D150): it puts the old settings copy back, so it is done at the studio
+    ("POST", "/api/system/update/rollback"),
 }
 # and one module's switch, which the table of routes holds only as /api/modules/*
 REFUSED_MODULES = {("POST", "/api/modules/ndi-discovery")}
