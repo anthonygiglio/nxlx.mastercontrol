@@ -30,8 +30,9 @@ their parent folder is renamed, on the same file system), touch /run (rebuilt at
 playing, an update is running, the root file system is read-only or a USB drive is mounted under /media/pvj.
 --force overrides only the show check.
 
-The undo timer is a unit file in /etc (nxlx-convert-undo.timer, enabled), so it also fires five minutes after a
-restart: a node that loses power half-way comes back to the old names by itself. A run that carries on re-arms it.
+The undo timer is a unit file in /etc (nxlx-convert-undo.timer, enabled), and a second one, nxlx-convert-undo-boot.timer,
+is enabled but not started, so it only comes alive at the next boot and fires five minutes after a restart: a node
+that loses power half-way comes back to the old names by itself. A run that carries on re-arms it.
 
 Idempotent: the plan is worked out from what is on the node, so a second run finds nothing to do and a run that
 stopped half-way finishes with --run or goes back with --undo. Every change is written to the journal
@@ -184,6 +185,7 @@ BACKUP = "var/backups/nxlx-convert"
 JOURNAL = BACKUP + "/journal.jsonl"
 UNDO_UNIT = "nxlx-convert-undo"
 UNDO_AFTER = "15min"
+UNDO_BOOT_UNIT = UNDO_UNIT + "-boot"
 
 # Folders renamed whole (same file system, so it is instant and nothing inside is copied).
 FOLDERS = [("opt/pvj", "opt/nxlx"), ("opt/pvj-ndi", "opt/nxlx-ndi"), ("opt/pvj-ndi-server", "opt/nxlx-ndi-server"),
@@ -1209,6 +1211,8 @@ UNDO_COPY = BACKUP + "/nxlx-convert"
 UNDO_SERVICE = "etc/systemd/system/%s.service" % UNDO_UNIT
 UNDO_TIMER = "etc/systemd/system/%s.timer" % UNDO_UNIT
 UNDO_WANTS = "etc/systemd/system/timers.target.wants/%s.timer" % UNDO_UNIT
+UNDO_BOOT_TIMER = "etc/systemd/system/%s.timer" % UNDO_BOOT_UNIT
+UNDO_BOOT_WANTS = "etc/systemd/system/timers.target.wants/%s.timer" % UNDO_BOOT_UNIT
 UNDO_SERVICE_TEXT = """# Written by nxlx-convert --run, removed by --confirm or --undo (D136).
 [Unit]
 Description=Undo the NXLX conversion unless it was confirmed
@@ -1224,12 +1228,27 @@ Description=Undo the NXLX conversion unless it is confirmed
 
 [Timer]
 OnActiveSec=%s
-OnBootSec=5min
 AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
 """ % UNDO_AFTER
+# The boot-only half. OnBootSec must not be in the main timer: systemd fires an OnBootSec timer at once when it is
+# started on a machine that has been up longer than that. This one is enabled but never started during the run, so it
+# only becomes active at the next boot, and then fires five minutes after it.
+UNDO_BOOT_TIMER_TEXT = """# Written by nxlx-convert --run, removed by --confirm or --undo (D136). Enabled, not started: it only comes alive at
+# the next boot, so a node that loses power in the middle of a run is undone five minutes after it comes back.
+[Unit]
+Description=Undo the NXLX conversion after a restart unless it is confirmed
+
+[Timer]
+OnBootSec=5min
+AccuracySec=1s
+Unit=%s.service
+
+[Install]
+WantedBy=timers.target
+""" % UNDO_UNIT
 
 
 def arm_undo(node):
@@ -1243,9 +1262,11 @@ def arm_undo(node):
         os.chmod(tmp, 0o700)
         os.replace(tmp, me)
     if not node.stage:
-        sh(["systemctl", "stop", UNDO_UNIT + ".timer"], check=False)
-        sh(["systemctl", "reset-failed", UNDO_UNIT + ".timer", UNDO_UNIT + ".service"], check=False)
-    for rel, text in ((UNDO_SERVICE, UNDO_SERVICE_TEXT), (UNDO_TIMER, UNDO_TIMER_TEXT)):
+        sh(["systemctl", "stop", UNDO_UNIT + ".timer", UNDO_BOOT_UNIT + ".timer"], check=False)
+        sh(["systemctl", "reset-failed", UNDO_UNIT + ".timer", UNDO_BOOT_UNIT + ".timer", UNDO_UNIT + ".service"],
+           check=False)
+    for rel, text in ((UNDO_SERVICE, UNDO_SERVICE_TEXT), (UNDO_TIMER, UNDO_TIMER_TEXT),
+                      (UNDO_BOOT_TIMER, UNDO_BOOT_TIMER_TEXT)):
         os.makedirs(os.path.dirname(node.p(rel)), exist_ok=True)
         tmp = node.p(rel) + ".nxlx-convert.tmp"
         with open(tmp, "w") as f:
@@ -1254,12 +1275,13 @@ def arm_undo(node):
         os.replace(tmp, node.p(rel))
     if node.stage:
         os.makedirs(os.path.dirname(node.p(UNDO_WANTS)), exist_ok=True)
-        if not os.path.lexists(node.p(UNDO_WANTS)):
-            os.symlink("/" + UNDO_TIMER, node.p(UNDO_WANTS))
+        for wants, unit in ((UNDO_WANTS, UNDO_TIMER), (UNDO_BOOT_WANTS, UNDO_BOOT_TIMER)):
+            if not os.path.lexists(node.p(wants)):
+                os.symlink("/" + unit, node.p(wants))
         return "the timer is written (stage mode: not started)"
     sh(["systemctl", "daemon-reload"])
-    sh(["systemctl", "enable", UNDO_UNIT + ".timer"])
-    sh(["systemctl", "restart", UNDO_UNIT + ".timer"])
+    sh(["systemctl", "enable", UNDO_UNIT + ".timer", UNDO_BOOT_UNIT + ".timer"])     # enable alone does not start
+    sh(["systemctl", "restart", UNDO_UNIT + ".timer"])                               # the boot timer waits for a boot
     return "armed: undone in %s (or 5 minutes after a restart) unless sudo nxlx-convert --confirm" % UNDO_AFTER
 
 
@@ -1286,8 +1308,8 @@ BUSY = "another nxlx-convert (a run, an undo or a confirm) is working on this no
 def disarm_undo(node, inside=False):
     """Take the timer away. The undo service itself is never stopped: an undo that has begun finishes."""
     if not node.stage:
-        sh(["systemctl", "disable", "--now", UNDO_UNIT + ".timer"], check=False)
-    for rel in (UNDO_WANTS, UNDO_TIMER, UNDO_SERVICE):
+        sh(["systemctl", "disable", "--now", UNDO_UNIT + ".timer", UNDO_BOOT_UNIT + ".timer"], check=False)
+    for rel in (UNDO_WANTS, UNDO_BOOT_WANTS, UNDO_TIMER, UNDO_BOOT_TIMER, UNDO_SERVICE):
         if os.path.lexists(node.p(rel)):
             os.unlink(node.p(rel))
     try:
@@ -1650,7 +1672,7 @@ def undo_blocks(done):
 
 
 def timer_left(node):
-    return any(os.path.lexists(node.p(rel)) for rel in (UNDO_TIMER, UNDO_WANTS, UNDO_SERVICE))
+    return any(os.path.lexists(node.p(rel)) for rel in (UNDO_TIMER, UNDO_WANTS, UNDO_BOOT_TIMER, UNDO_BOOT_WANTS, UNDO_SERVICE))
 
 
 def disarm_left_timer(node, inside=False):
