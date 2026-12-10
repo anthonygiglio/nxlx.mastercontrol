@@ -691,6 +691,32 @@ class ReviewFixes(Base):
         r = subprocess.run([CONVERT, "--root", self.root, "--stale-names"], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout), (4, "/etc/nxlx/nxlx.env: PVJ_PORT\n"))
 
+    def test_disarming_a_node_armed_by_the_release_before_the_boot_timer_stops_the_main_timer(self):
+        # The boot timer's file is missing there; systemctl fails a call that names a missing unit and then does not
+        # stop the other one, so each unit gets its own call.
+        conv = load_converter()
+        root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, root)
+        write(root, conv.UNDO_TIMER, "[Timer]\n")
+        write(root, conv.UNDO_SERVICE, "[Service]\n")
+        calls = []
+
+        def fake(cmd, check=True):
+            calls.append(cmd)
+            return type("R", (), {"returncode": 0, "stderr": "", "stdout": ""})()
+        node = conv.Node(root)
+        node.stage = False                      # as on a real node: systemctl is called
+        old = conv.sh
+        conv.sh = fake
+        try:
+            conv.disarm_undo(node)
+        finally:
+            conv.sh = old
+        disables = [c for c in calls if c[1] == "disable"]
+        self.assertEqual(sorted(len(c) for c in disables), [4, 4], disables)
+        self.assertIn(["systemctl", "disable", "--now", "nxlx-convert-undo.timer"], disables)
+        self.assertFalse(os.path.lexists(os.path.join(root, conv.UNDO_TIMER)))
+
     def test_the_undo_does_not_stop_the_usb_drives_mount_instances_either(self):
         conv = load_converter()
         fake = type("R", (), {"returncode": 0, "stderr": "", "stdout": "nxlx-web.service loaded active running x\n"

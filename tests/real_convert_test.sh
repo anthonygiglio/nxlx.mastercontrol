@@ -210,5 +210,6 @@ wait_player_idle          # restarted a moment ago, above
 systemctl start nxlx-convert-undo.service || fail "the timed undo failed"
 { has_user pvj-dev && [ -d /opt/pvj ]; } || fail "the timed undo did not put the old names back"
 [ ! -e /etc/systemd/system/nxlx-convert-undo.timer ] || fail "the timed undo left its timer"
+[ ! -e /etc/systemd/system/nxlx-convert-undo-boot.timer ] || fail "the timed undo left its boot timer"
 
 step "done"

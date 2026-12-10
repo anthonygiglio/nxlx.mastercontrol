@@ -1235,7 +1235,8 @@ WantedBy=timers.target
 """ % UNDO_AFTER
 # The boot-only half. OnBootSec must not be in the main timer: systemd fires an OnBootSec timer at once when it is
 # started on a machine that has been up longer than that. This one is enabled but never started during the run, so it
-# only becomes active at the next boot, and then fires five minutes after it.
+# only becomes active at the next boot, and then fires five minutes after it. (`systemctl soft-reboot` keeps the
+# uptime clock, so after one this timer would fire at once; acceptable, the conversion is unconfirmed anyway.)
 UNDO_BOOT_TIMER_TEXT = """# Written by nxlx-convert --run, removed by --confirm or --undo (D136). Enabled, not started: it only comes alive at
 # the next boot, so a node that loses power in the middle of a run is undone five minutes after it comes back.
 [Unit]
@@ -1308,7 +1309,11 @@ BUSY = "another nxlx-convert (a run, an undo or a confirm) is working on this no
 def disarm_undo(node, inside=False):
     """Take the timer away. The undo service itself is never stopped: an undo that has begun finishes."""
     if not node.stage:
-        sh(["systemctl", "disable", "--now", UNDO_UNIT + ".timer", UNDO_BOOT_UNIT + ".timer"], check=False)
+        # One call per unit: with two names in one call, a missing one (a node converted by the release before the
+        # boot timer existed) makes systemctl fail the whole call and leave the main timer running.
+        for unit in (UNDO_UNIT, UNDO_BOOT_UNIT):
+            sh(["systemctl", "disable", "--now", unit + ".timer"], check=False)
+            sh(["systemctl", "reset-failed", unit + ".timer"], check=False)
     for rel in (UNDO_WANTS, UNDO_BOOT_WANTS, UNDO_TIMER, UNDO_BOOT_TIMER, UNDO_SERVICE):
         if os.path.lexists(node.p(rel)):
             os.unlink(node.p(rel))
