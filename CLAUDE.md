@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
      SPDX-License-Identifier: Apache-2.0 -->
-# Notes for AI sessions
+# Notes for contributors
 
 Read first: [HANDOFF.md](HANDOFF.md), then [project-log/](project-log/README.md). The decisions, lessons and open items are there.
 
@@ -11,7 +11,7 @@ Read first: [HANDOFF.md](HANDOFF.md), then [project-log/](project-log/README.md)
 - Ask before destructive or outward actions. Report outcomes faithfully, and never claim hardware behaviour that was not tested on hardware.
 - Tests: `python3 -m unittest discover -s tests`; browser test `node tests/ui/panel.test.js`.
 
-## Rules for agents (so a brief does not have to repeat them)
+## Working rules (so a brief does not have to repeat them)
 
 - Work in your own `git worktree` on a branch from `origin/master` (`git fetch` first). Never check out or edit in the shared main folder.
 - Open the pull request after the first commit, then commit and push after every step. A session can be cut off at any moment; unpushed work is lost. Merge `origin/master` in when it moves; no rebase, no force-push. Do not merge your own pull request unless told to.
@@ -19,7 +19,7 @@ Read first: [HANDOFF.md](HANDOFF.md), then [project-log/](project-log/README.md)
 - Do not rerun a baseline: on the dev Mac (no mpv, no Playwright, BSD tools) these fail on master and are not yours: `tests.test_update` (10), `tests.test_install` (6), `tests.test_netd` (4), `tests.test_release` (3). Run only the test modules you touched, one at a time; CI (real mpv, Playwright) is the judge. Fix a red check at its cause; never loosen an assertion.
 - Python is standard library only. Panel code is plain JavaScript with no build step, a strict CSP and `textContent` only. `node --check` what you touch.
 - Scratch files go in a private folder from `mktemp -d`. Look at `git status` before each commit.
-- Keep scratch files small and delete them when you finish: the dev Mac has little free disk, and a full disk stops every agent.
+- Keep scratch files small and delete them when you finish: the dev Mac has little free disk, and a full disk stops every running job.
 - Tests and probes use loopback only. Do not touch the test Pi, a projector or the network unless the brief says so.
 - Anything that takes network input, reads devices, handles uploads or auth, or runs as root gets an independent read-only review before merging, and every finding gets a test.
 - The panel's shared patterns (page shell, the real switch, state chips, inline confirm, list rows, apply on tap or Save) are in D42 and D43; a page holds its own controls by default, and a link to another page is fine where that is clearer (D52); pages for intense work need a laptop layout. Say server and client.

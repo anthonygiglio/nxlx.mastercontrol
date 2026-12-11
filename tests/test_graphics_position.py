@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Where a graphic lands (D129): every place the selector offers, on both drawing paths, after every motion.
 
-Anthony found on 2026-11-09 that the place selector "doesn't align properly" after a crawl. No stale offset was found in
+On 2026-11-09 it was found that the place selector "doesn't align properly" after a crawl. No stale offset was found in
 the renderer, the engine or the panel (these tests hold that: with the engine and the real renderer, headless, every one
 of the nine places lands exactly where `graphics.position` says, fresh and after a crawl, a scroll, a fade and a typewriter,
 while a crawl or a scroll runs, and after Replay). What was found is that a scroll or a crawl that has run off the screen

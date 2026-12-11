@@ -923,7 +923,7 @@ html { scroll-padding-top: calc(var(--head, 0px) + var(--sub, 0px)); scroll-padd
 #mapsources .row > select { flex: 1 1 12em; min-width: 9em; max-width: 100%; }
 #mapsources .row > input[type=range] { flex: 1 1 8em; min-width: 6em; }
 /* ---- Now (2026-11-07): Needs you across the top, then four columns on a laptop, two on a tablet, one on a phone.
-   It uses the whole width (the owner: "make better use of all that screen real estate"). A row keeps its state and
+   It uses the whole width (requested: "make better use of all that screen real estate"). A row keeps its state and
    its button at the right of its words, at every width. ---- */
 .deskcol > .screen.nowscreen { max-width: none; }
 .nowgrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px 24px; align-items: start; }

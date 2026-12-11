@@ -2,7 +2,7 @@
      SPDX-License-Identifier: Apache-2.0 -->
 # The panel as an app
 
-The owner, 2026-10-10: "i need to make sure that the control panel can be saved as a webapp on all major devices." On 2026-11-22 he decided how: staff at a venue add the panel to the home screen of their phone or tablet and open it like an app (iPhone Safari, Android Chrome, the Amazon Fire tablet's Silk), now that a node can run on https:// with his own root certificate ([HTTPS.md](HTTPS.md)). The decision is D151.
+Requirement, 2026-10-10: "i need to make sure that the control panel can be saved as a webapp on all major devices." On 2026-11-22 the approach was decided: staff at a venue add the panel to the home screen of their phone or tablet and open it like an app (iPhone Safari, Android Chrome, the Amazon Fire tablet's Silk), now that a node can run on https:// with the owner's own root certificate ([HTTPS.md](HTTPS.md)). The decision is D151.
 
 **Nothing on this page was tried on a real phone, tablet or laptop.** What the browsers do is what their makers' pages say (read 2026-10-10, listed in the table), or is marked as not confirmed. The checks that did run are the tests in `tests/test_webapp.py`, which run the node's side and the two scripts against stand-ins for a browser. The rows to try on real devices are in [tools/DEVICE-TESTING.md](../tools/DEVICE-TESTING.md), "The panel saved as an app (D151)".
 

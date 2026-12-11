@@ -151,7 +151,7 @@ class OldFamilyLocksTest(LayerBase):
 
 
 class OldFamilyStateTest(FeedbackBase):
-    """The coordinator's rule for the bridge release (D138): state goes out in the family the target asked with."""
+    """The rule for the bridge release (D138): state goes out in the family the target asked with."""
 
     def setUp(self):
         super().setUp()

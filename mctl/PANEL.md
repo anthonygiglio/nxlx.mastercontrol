@@ -131,7 +131,7 @@ Built once by `render()` and `chrome()` in `app.js`:
   for Operator and up; a Guest with open controls gets Previous, Next, Stop and Blackout only; a watching device gets
   none. The strip is built once and kept across redraws, so a finger on a slider is never cut off.
 - **Node sheet** (`#nodesheet`, 2026-11-09): a dialog called Nodes that comes down from the top. Nodes in the title bar
-  opens it, and so does the pill, which is a button. There is no swipe (the owner: "I do not like the swipe up panel").
+  opens it, and so does the pill, which is a button. There is no swipe (decided: "I do not like the swipe up panel").
   This node first (its address, temperature and player; what is on the screen; Health with Open; the owner,
   2026-11-11: the node being looked at goes at the top), then Nodes on this network (the list itself, with Look again
   and the switch for looking; Owner and Operator, and the sheet is called This node without it), This device (name, role, secure or not), Tools (Reload, Full screen and Keep the screen on where the browser can, Look for the

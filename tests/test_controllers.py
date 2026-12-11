@@ -61,7 +61,7 @@ class ProfileFilesTest(unittest.TestCase):
                              ["opacity", "volume", "speed", "shader_speed", "shader_hue", "shader_brightness", "effect_amount", None])
         # the size (zoom) and the two positions side by side, on both (D75: "especially, the zoom and x/y position")
         # (on the MIDI Mix as its middle row's first three knobs; on the nanoKONTROL2 as the first three knobs of its
-        # geometry layer, since the owner wants all eight knobs on the shader: "use a button to switch to the geometry controls")
+        # geometry layer, since all eight knobs are wanted on the shader: "use a button to switch to the geometry controls")
         for p, three in ((NANO, ("knob1", "knob2", "knob3")), (MIX, ("knob_b1", "knob_b2", "knob_b3"))):
             self.assertEqual([control(p, i)["layers"]["geometry"] if p == NANO else control(p, i)["action"] for i in three],
                              [{"action": "size"}, {"action": "position"}, {"action": "position_y"}])

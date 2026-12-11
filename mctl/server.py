@@ -53,7 +53,7 @@ SECURE_COOKIE = "__Host-mctl_token"      # over TLS only (D79): the prefix force
 CSRF_HEADER = "X-MCTL-Request"
 NO_ADDRESS_LOG = frozenset([("GET", "/feedback"), ("HEAD", "/feedback"), ("GET", "/feedback.html"), ("HEAD", "/feedback.html"),
                             ("POST", "/api/feedback/visitor")])     # the access log line of these names no address (D147 addendum)
-# The names before the rename, read for one release and never written (D138, the owner's decision A: nobody is signed
+# The names before the rename, read for one release and never written (D138, decision A: nobody is signed
 # out by the rename). Remove these three and their uses in the release after the cutover.
 OLD_CSRF_HEADER = "X-PVJ-Request"
 OLD_COOKIE = "pvj_token"

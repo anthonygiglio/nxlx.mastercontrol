@@ -766,7 +766,7 @@ class NdiUnitTest(unittest.TestCase):
         self.assertNotRegex(self.py, r"libndi|ndi\.(video|tv)|downloads\.ndi|curl|wget|urllib|http")      # nor does the opt-in: it is handed the file
 
     def test_a_plain_install_and_the_image_set_nothing_of_ndi_up(self):
-        """The owner's answer of 2026-10-08: the helper is opt-in. The installer may only act on NDI behind the mark
+        """Decision of 2026-10-08: the helper is opt-in. The installer may only act on NDI behind the mark
         that the opt-in command leaves, and the image build never opts in."""
         self.assertFalse(os.path.exists(os.path.join(REPO, "install", "nxlx-ndi.service")))     # not among the units the installer writes
         self.assertTrue(os.path.isfile(self.setup.TEMPLATE))

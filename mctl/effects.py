@@ -219,7 +219,7 @@ HALF_LINES = 540                # what the superseded control "half": true means
 #        filter drops frames over a 1080 line clip; at 720 lines every one holds but isf-edge-blowout (1.6 dropped a
 #        second), which holds at 540 lines; at 540 lines all hold with nothing dropped. So 720, with that one filter
 #        at 540. An upload works at 540: nobody measured it, and the count from its text did not predict a cost.
-#        Two more are in "lower" at 540 by the owner's choice and not by the rule: they held at 720 lines with the
+#        Two more are in "lower" at 540 by decision and not by the rule: they held at 720 lines with the
 #        GPU nearly full (PI4_HEADROOM below).
 #   pi3: NOT MEASURED, and effects are not offered on a Pi 3 today (mctl/modules.d/shaders.json). The careful value,
 #        should they ever be: its GPU is the weaker one.

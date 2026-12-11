@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""The NDI input is opt-in per box (D62, the owner's answers of 2026-10-08): what root's one command does and in
+"""The NDI input is opt-in per box (D62, decided 2026-10-08): what root's one command does and in
 which order, what a box that did not opt in looks like to the panel, and that a support session is treated for NDI
 exactly as for Streams. Driven with a fake root folder and fake commands: NOTHING here ran groupadd, apt-get or
 systemctl, and nothing ran on Linux or a Pi. The real commands under a real systemd are tests/real_install_test.sh
@@ -1140,7 +1140,7 @@ class ApiNotSetUpTest(ServerBase):
 
 
 class TunnelSameAsStreamsTest(SupportBase):
-    """The owner's answer of 2026-10-08: a full-access support session may change NDI settings exactly as it may
+    """Decision of 2026-10-08: a full-access support session may change NDI settings exactly as it may
     change Streams. Nothing had to change for it; this pins that the two stay the same."""
 
     PAIRS = ((("GET", "/api/streams"), ("GET", "/api/ndi")), (("POST", "/api/streams"), ("POST", "/api/ndi")))

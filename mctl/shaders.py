@@ -132,7 +132,7 @@ _INPUT_RENAMED = ("color",)             # as an input's name, in any letter case
 # they are refused in any letter case, `color` apart (above). Every other reserved word is the language's or ISF's
 # and means something in its exact spelling only: see renamed().
 _PLAYER_WORDS = frozenset("main hook frame random input_size target_size tex_offset pixel_size color".split())
-# The only texts a bool input's DEFAULT may be, besides true, false and the numbers 0 and 1 (D66, the owner's choice).
+# The only texts a bool input's DEFAULT may be, besides true, false and the numbers 0 and 1 (D66).
 _BOOL_TEXT = {"0": False, "1": True, "false": False, "true": True}
 _BLANK = " \t\n\x0b\x0c"               # what may stand between the comments before the header (line ends are \n by then)
 

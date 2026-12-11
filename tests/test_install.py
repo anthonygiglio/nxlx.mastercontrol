@@ -337,7 +337,7 @@ class InstallTest(unittest.TestCase):
         install(self.src, self.stage, "--uninstall", "--purge")
         self.assertFalse(os.path.exists(self.p("etc/nxlx")))
 
-    # ---- the NDI input is opt-in per box (D62, the owner's answer of 2026-10-08) ----
+    # ---- the NDI input is opt-in per box (D62, decided 2026-10-08) ----
     NDI_FILES = ("etc/systemd/system/nxlx-ndi.service", "etc/systemd/system/nxlx-web.service.d/50-nxlx-ndi.conf",
                  "etc/systemd/system/nxlx-player.service.d/50-nxlx-ndi.conf", "etc/tmpfiles.d/nxlx-ndi.conf")
 

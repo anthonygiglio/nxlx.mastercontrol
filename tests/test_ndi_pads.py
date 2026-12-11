@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""A pad that holds an NDI source (D62, the owner's words of 2026-10-11: "i want pads to hold NDI sources"): what it
+"""A pad that holds an NDI source (D62, the decision of 2026-10-11: "i want pads to hold NDI sources"): what it
 stores, who may put a source on a pad, what a press does for every identity, and what an older release makes of it."""
 import json
 import os

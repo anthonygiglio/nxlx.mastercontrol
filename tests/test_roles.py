@@ -75,7 +75,7 @@ ROWS = {
     ("GET", "/api/streams"): KINDS["read"],
     # NDI (D62, after D80): the list of senders and choosing one (through /api/play, below) are running the room, the
     # Operator's; a controller or a support session below full gains nothing. Addresses the box asks on the network
-    # and the sound switch are the Owner's, and a full support session's, as Streams (the owner's choice in D63).
+    # and the sound switch are the Owner's, and a full support session's, as Streams (D63).
     ("GET", "/api/ndi"): KINDS["op"],
     ("GET", "/api/nodes"): STUDIO("op"),                    # D127: the other nodes on the network
     ("POST", "/api/nodes/discovery"): STUDIO("owner"),
@@ -987,7 +987,7 @@ PLAIN_PROFILE = {"controls": FAKE_PROFILE["controls"][1:]}
 
 
 class OwnerAnswersTest(RolesBase):
-    """What the owner decided on 2026-10-10 after the first build (D80 has his words)."""
+    """What the owner decided on 2026-10-10 after the first build (D80 has the wording)."""
     # -- a controller's join code: a Guest, or an Operator when the Owner chose so --
     def pair_from_controller(self, name="phone"):
         self.auth.create_controller_code("join")

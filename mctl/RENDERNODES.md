@@ -77,7 +77,7 @@ file holds no host.
 A profile is a tool's cues as address templates; a filled template is an ordinary cue and goes through the same
 checks. The shape is documented beside `PROFILES` in `mctl/render.py`.
 
-### max: the nxlx patch (the first, the owner's choice of 2026-10-16)
+### max: the nxlx patch (the first, the decision of 2026-10-16)
 
 Max has no OSC address space of its own, so this scheme is this project's. Add, never rename: every patch made from it
 depends on it. Default port 7400. The companion patch is `tools/max/nxlx-render-node.maxpat` (see its README).

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""The NDI discovery server on the box (D85). The owner's words (2026-10-11): "let's proceed with option 2 and build
+"""The NDI discovery server on the box (D85). Requested (2026-10-11): "let's proceed with option 2 and build
 the discovery server and bake into the box."
 
 NDI's Discovery Server is NDI's own closed program, `ndi-discovery-server`. Senders register with it and receivers

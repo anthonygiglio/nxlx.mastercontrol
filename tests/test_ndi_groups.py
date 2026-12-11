@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Which senders the box looks for (D62, the owner's words of 2026-10-11: "make sure to incorporate the NDI group and
+"""Which senders the box looks for (D62, the decision of 2026-10-11: "make sure to incorporate the NDI group and
 discovery policies. i can lock the NDI network with a group policy"): the groups reach the finder's structure
 exactly, the discovery servers reach the library's own configuration file exactly, only the Owner changes them, and
 an older release loads the file."""
