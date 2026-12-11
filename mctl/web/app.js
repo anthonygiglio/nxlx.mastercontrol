@@ -2408,10 +2408,10 @@
         ? h('button', { class: 'btn small', text: 'Play', 'aria-label': 'Play shader ' + label, disabled: !can('live') || !!d.error || !!d.unplayable, onclick: function () {
           act('POST', '/api/shaders/play', { id: label }, function () { say('Playing ' + label); poll(); });
         } })
-        : h('button', { class: 'btn small', text: 'Play', disabled: (!can('live') && !canGuest()) || isSvg, 'aria-label': isSvg ? label + ' is laid over the picture, not played' : 'Play ' + label, onclick: function (e) {
+        : h('button', Object.assign({ class: 'btn small', text: 'Play', disabled: (!can('live') && !canGuest()) || isSvg, onclick: function (e) {
           if (canGuest()) return guestSend('/api/play', { file: d.name }, 'Playing ' + label, e.currentTarget);      // a guest's own form (D80)
           act('POST', '/api/play', { file: d.name }, function () { say('Playing ' + label); poll(); });
-        } });
+        } }, group ? { 'aria-label': isSvg ? label + ' is laid over the picture, not played' : 'Play ' + label } : {}));      // the node's own list keeps the name Play
       var over = group === 'logos' && can('live') ? h('button', { class: 'btn small', text: 'Lay over picture', 'aria-label': 'Lay ' + label + ' over the picture', onclick: function () {
         // into the graphics store (the same checks as an upload), then a logo graphic that uses it; it is not shown until it is switched on
         act('POST', '/api/graphics/file', { import: d.name, replace: true }, function (r) {

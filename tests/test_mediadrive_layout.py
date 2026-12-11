@@ -1084,7 +1084,9 @@ class ShaderNamesTest(Base):
         for f in mediadrive.FOLDERS:
             os.mkdir(os.path.join(self.bind, f))
         self.status = os.path.join(self.state, "status.json")
-        mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=tempfile.mkdtemp())
+        self.root_state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root_state, True)
+        mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=self.root_state)
         mediadrive.write_status(self.status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
         self.api.drive_chooser = mediadrive.Chooser(self.media, self.bind, self.state, self.status, ttl=0,
                                                     ismount=lambda p: p == self.bind, exists=lambda p: True)
