@@ -39,7 +39,7 @@ DEFAULT_STATE = "/var/lib/nxlx"
 DEFAULT_ROOT_STATE = paths.ROOT_STATE_DIR       # root's own folder: the claim record (J-178)
 LOCK_SECONDS = 900          # a claim from a terminal waits this long for the lock (another stick's check is at most 600 s)
 # A media drive being mounted by its unit waits at most this long, so that this wait, the check (mediadrive.FSCK_SECONDS)
-# and the mounts stay well inside the unit's TimeoutStartSec (15 min); a test holds that sum.
+# and the mounts stay well inside the unit's TimeoutStartSec (20 min); a test holds that sum.
 MOUNT_LOCK_SECONDS = 60
 _ismount = os.path.ismount
 _exists = os.path.exists
@@ -143,6 +143,17 @@ def _check_device(devnode, mounts, system_disks):
 
 
 # --- where the media drive's private things live -------------------------------------------------------------------------
+LEGACY_BIND = "/media/nxlx-clips"            # where the media folder was bound before D152
+
+
+def _legacy_bind(env):
+    return env.get("NXLX_DRIVE_LEGACY_BIND", LEGACY_BIND)
+
+
+def _legacy_status(env):
+    return os.path.join(_run_dir(env), "clip-stick.json")
+
+
 def _run_dir(env):
     return env.get("NXLX_USB_RUN", paths.USB_DIR)
 
@@ -268,6 +279,12 @@ def mount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", 
     if not DEVNODE.match(devnode or ""):
         raise UsbError("refusing %r (not a USB disk device node)" % devnode)
     mounts = read_mounts(proc_mounts)
+    if any(dev == devnode for dev, p in mounts if p.rstrip("/") == _legacy_bind(env).rstrip("/")):
+        # The drive is up the way a release before D152 mounted it (its clips folder bound at the old place), for example
+        # after an update with the drive plugged in: take that down and mount it the new way, with no reboot.
+        log("%s is mounted the older way (at %s); mounting it again as a media drive" % (devnode, _legacy_bind(env)))
+        unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log)
+        mounts = read_mounts(proc_mounts)
     if any(dev == devnode for dev, _ in mounts):
         log("%s is already mounted" % devnode)
         return None
@@ -296,10 +313,11 @@ def mount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", 
 
 
 def _claimed_here(info, env):
-    """True for an exFAT partition with the label and volume serial of this node's claim record."""
+    """True for an exFAT partition that is this node's claimed drive: the claim record's number and volume serial, under
+    the label Nxx-MEDIA or the older Nxx-CLIPS (so a drive stays locked while a relabel is half done)."""
     if not mediadrive.candidate(info):
         return False
-    return mediadrive.record_matches(mediadrive.read_record(env.get("NXLX_ROOT_STATE_DIR", DEFAULT_ROOT_STATE)), info.get("LABEL"), info.get("UUID", ""))
+    return mediadrive.same_drive(mediadrive.read_record(env.get("NXLX_ROOT_STATE_DIR", DEFAULT_ROOT_STATE)), info.get("LABEL"), info.get("UUID", ""))
 
 
 def _mount_plain(devnode, info, env, runner, proc_mounts, log, force_ro=False):
@@ -406,7 +424,7 @@ def _mount_media_drive(devnode, info, env, runner, log, proc_mounts="/proc/mount
                 mediadrive.ensure_media_folder(priv)
                 if not mediadrive.has_new_marker(priv):         # a drive made before D152: the new marker replaces the old
                     mediadrive.write_marker(priv, dict(marker, label=label))
-                mediadrive.migrate_flat(priv, runner, log)      # its flat clips folder moves into the layout, once
+                mediadrive.migrate_flat(priv, log=log)      # its flat clips folder moves into the layout, once
             except (OSError, mediadrive.MediaDriveError) as e:
                 log("media drive %s: could not make the media folder (%s)" % (label, e))
                 writable, why = False, "no media folder"
@@ -464,31 +482,44 @@ def _point_link(link, point, log):
         log("could not update %s: %s" % (link, e))
 
 
-def unmount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", log=print):
+def unmount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", log=print, strict=False):
+    """Take everything of `devnode` down. Lazily by default (the device may be gone). With `strict` (a claim or a relabel,
+    which are about to write to the drive) each unmount is a plain one, and a drive that is in use stops it with an
+    UsbError before anything is written."""
     env = os.environ if env is None else env
     if not DEVNODE.match(devnode or ""):
         raise UsbError("refusing %r" % devnode)
     link = env.get("NXLX_USB_LINK", DEFAULT_LINK)
     base = env.get("NXLX_USB_BASE", DEFAULT_BASE)
-    bind_dir = _bind_dir(env).rstrip("/")
+    bind_dirs = {_bind_dir(env).rstrip("/"), _legacy_bind(env).rstrip("/")}      # the legacy place is known too (D152)
     mnt = os.path.join(_run_dir(env), "mnt")
     peek = os.path.join(_run_dir(env), "peek")
-    mediadrive.clear_status(_status_path(env), devnode)          # the library goes back to the SD first
+    if not strict:
+        mediadrive.clear_status(_status_path(env), devnode)          # the library goes back to the SD first
+        mediadrive.clear_status(_legacy_status(env), devnode)
     points = [p for dev, p in read_mounts(proc_mounts) if dev == devnode]
     # The media binding first (it sits on the private mount), then the private mount, then a look left over, then the
     # ordinary folders.
-    order = sorted(points, key=lambda p: 0 if p.rstrip("/") == bind_dir else 1 if os.path.dirname(p.rstrip("/")) == mnt else 2)
+    order = sorted(points, key=lambda p: 0 if p.rstrip("/") in bind_dirs else 1 if os.path.dirname(p.rstrip("/")) == mnt else 2)
     for point in order:
         parent = os.path.dirname(point.rstrip("/"))
-        if point.rstrip("/") != bind_dir and parent not in (base.rstrip("/"), mnt, peek):
+        if point.rstrip("/") not in bind_dirs and parent not in (base.rstrip("/"), mnt, peek):
             log("not unmounting %s: outside %s" % (point, base))
             continue
-        _run(runner, ["umount", "-l", point], 30, log)            # lazy: the device may be gone
-        if point.rstrip("/") != bind_dir:
+        if strict:
+            r = _run(runner, ["umount", point], 60, log)
+            if not _ok(r):
+                raise UsbError("the drive is in use; stop playback and try again (%s: %s)" % (point, (r.stderr or r.stdout).strip() or "busy"))
+        else:
+            _run(runner, ["umount", "-l", point], 30, log)            # lazy: the device may be gone
+        if point.rstrip("/") not in bind_dirs:
             _rmdir(point)
         if os.path.islink(link) and os.readlink(link) == point:
             os.unlink(link)
         log("unmounted %s from %s" % (devnode, point))
+    if strict:
+        mediadrive.clear_status(_status_path(env), devnode)
+        mediadrive.clear_status(_legacy_status(env), devnode)
     return points
 
 
@@ -496,7 +527,8 @@ def forget_media_drive(env=None, proc_mounts="/proc/mounts"):
     """Remove this node's claim. Refused while the media drive is mounted: unplug it first (its unit then unmounts it)."""
     env = os.environ if env is None else env
     mnt = os.path.join(_run_dir(env), "mnt")
-    busy = _ismount(_bind_dir(env)) or mediadrive.read_status(_status_path(env)) is not None or any(
+    busy = _ismount(_bind_dir(env)) or _ismount(_legacy_bind(env)) or mediadrive.read_status(_status_path(env)) is not None \
+        or mediadrive.read_status(_legacy_status(env)) is not None or any(
         os.path.dirname(p.rstrip("/")) == mnt for _, p in read_mounts(proc_mounts))
     if busy:
         raise UsbError("the media drive is still in; unplug it, then run this again")
@@ -526,7 +558,7 @@ def claim(devnode, force=False, env=None, runner=subprocess.run, proc_mounts="/p
         raise UsbError("this node has no id in %s yet; start the panel once (nxlx-web), then claim the stick" % state)
     with _Lock(env):
         if any(dev == devnode for dev, _ in read_mounts(proc_mounts)):
-            unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log)
+            unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log, strict=True)
             if any(dev == devnode for dev, _ in read_mounts(proc_mounts)):
                 raise UsbError("%s is still mounted; unmount it first" % devnode)
         ok, why = mediadrive.fsck(devnode, runner, log)
@@ -547,9 +579,9 @@ def claim(devnode, force=False, env=None, runner=subprocess.run, proc_mounts="/p
             if node_name is None:
                 import socket
                 node_name = socket.gethostname().split(".")[0]
-            mediadrive.write_marker(peek, mediadrive.make_marker(node_id, node_name, label, token))
+            mediadrive.write_marker(peek, mediadrive.make_marker(node_id, node_name, label, token), retire_old=True)
             mediadrive.ensure_media_folder(peek)
-            mediadrive.migrate_flat(peek, runner, log)      # an older drive's flat clips folder moves into the layout
+            mediadrive.migrate_flat(peek, log=log)      # an older drive's flat clips folder moves into the layout
         except mediadrive.MediaDriveError as e:
             raise UsbError(str(e))
         finally:
@@ -558,7 +590,8 @@ def claim(devnode, force=False, env=None, runner=subprocess.run, proc_mounts="/p
         if not done:
             raise UsbError("the stick could not be unmounted after the claim; pull it, plug it in and claim it again")
         try:
-            mediadrive.write_claim(state, label, info.get("UUID", ""), token, root_dir=env.get("NXLX_ROOT_STATE_DIR", DEFAULT_ROOT_STATE))
+            mediadrive.write_claim(state, label, info.get("UUID", ""), token, root_dir=env.get("NXLX_ROOT_STATE_DIR", DEFAULT_ROOT_STATE),
+                                   retire_old=True)
         except mediadrive.MediaDriveError as e:
             raise UsbError(str(e))
         log("claimed %s (%s) as this node's media drive" % (devnode, label))
@@ -568,7 +601,7 @@ def claim(devnode, force=False, env=None, runner=subprocess.run, proc_mounts="/p
     # Out of the lock: the unit's own mount takes it. The unit mounts the stick, so unplugging it runs the unit's
     # ExecStop and ExecStopPost (a mount made here would belong to no unit and outlive the stick).
     unit = "nxlx-usb@%s.service" % os.path.basename(devnode)     # the kernel name, as the udev rule names it (%k)
-    r = _run(runner, ["systemctl", "restart", unit], 20 * 60, log)
+    r = _run(runner, ["systemctl", "restart", unit], 22 * 60, log)
     if not _ok(r):
         raise UsbError("the stick is claimed, but %s did not start (%s); pull the stick and plug it in again"
                        % (unit, (r.stderr or r.stdout).strip()))
@@ -603,7 +636,7 @@ def relabel(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts"
     target = mediadrive.new_label(label)
     with _Lock(env):
         if any(dev == devnode for dev, _ in read_mounts(proc_mounts)):
-            unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log)
+            unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log, strict=True)
             if any(dev == devnode for dev, _ in read_mounts(proc_mounts)):
                 raise UsbError("%s is still mounted; unmount it first" % devnode)
         ok, why = mediadrive.fsck(devnode, runner, log)
@@ -626,9 +659,9 @@ def relabel(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts"
             if not mediadrive.marker_is_ours(marker, node_id, record):
                 raise UsbError("the marker on %s is not this node's; nothing was changed but the label. Claim it again: "
                                "sudo nxlx-usb claim %s" % (devnode, devnode))
-            mediadrive.write_marker(peek, dict(marker, label=target))
+            mediadrive.write_marker(peek, dict(marker, label=target), retire_old=True)
             mediadrive.ensure_media_folder(peek)
-            mediadrive.migrate_flat(peek, runner, log)
+            mediadrive.migrate_flat(peek, log=log)
         except mediadrive.MediaDriveError as e:
             raise UsbError(str(e))
         finally:
@@ -637,12 +670,12 @@ def relabel(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts"
         if not closed:
             raise UsbError("the drive could not be unmounted after the change; pull it, plug it in and run this again")
         try:
-            mediadrive.write_claim(state, target, uuid, record["token"], root_dir=root_dir, claimed=record.get("claimed"))
+            mediadrive.write_claim(state, target, uuid, record["token"], root_dir=root_dir, claimed=record.get("claimed"), retire_old=True)
         except mediadrive.MediaDriveError as e:
             raise UsbError(str(e))
         log("%s is now %s; its files were not touched" % (devnode, target))
     unit = "nxlx-usb@%s.service" % os.path.basename(devnode)
-    r = _run(runner, ["systemctl", "restart", unit], 20 * 60, log)
+    r = _run(runner, ["systemctl", "restart", unit], 22 * 60, log)
     if not _ok(r):
         raise UsbError("the label is changed, but %s did not start (%s); pull the drive and plug it in again"
                        % (unit, (r.stderr or r.stdout).strip()))

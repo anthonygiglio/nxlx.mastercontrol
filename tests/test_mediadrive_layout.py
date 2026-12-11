@@ -128,9 +128,9 @@ class MigrationTest(MountBase):
         return stick
 
     def test_an_older_drive_mounts_and_its_files_move_into_the_layout_once(self):
-        stick = self.old_stick({"loop1.mp4": b"a", "talk.mov": b"b", "photo.jpg": b"c", "song.mp3": b"d", "notes.txt": b"e"},
-                               durations={"loop1.mp4": 30.0, "talk.mov": 3600.0, "song.mp3": 200.0})
-        self.assertEqual(self.mount(stick), self.bind)
+        stick = self.old_stick({"loop1.mp4": b"a", "talk.mov": b"b", "photo.jpg": b"c", "song.mp3": b"d", "notes.txt": b"e"})
+        with self.big("talk.mov"):
+            self.assertEqual(self.mount(stick), self.bind)
         self.assertEqual(self.status_file()["state"], "in")
         self.mounted_at_proc(stick)
         self.mount_down(stick)
@@ -142,19 +142,35 @@ class MigrationTest(MountBase):
         self.assertEqual(top["media/logos"] | top["media/shaders"], set())
         self.assertTrue(stick.has(mediadrive.README))
         self.assertTrue(stick.rw, "the move needs the writable mount")
-        # the marker is the new one now: the old file is gone and the secret is the same
+        # the new marker is there with the same secret, and the old one stays so an older release still knows the drive
         self.assertTrue(stick.has(mediadrive.MARKER))
-        self.assertFalse(stick.has(mediadrive.OLD_MARKER))
+        self.assertTrue(stick.has(mediadrive.OLD_MARKER))
         new = json.loads(stick.read(mediadrive.MARKER))
         self.assertEqual((new["nxlx_media_drive"], new["token"], new["label"]), (1, SECRET, "N01-CLIPS"))
-        # the claim record is carried over: same secret and time, under the new names; the old names are gone
+        # the claim record is carried over: same secret and time, under the new names; the old ones stay for a rollback,
+        # and the secret is readable by root only in both
         rec = mediadrive.read_record(self.root_state)
         self.assertEqual((rec["label"], rec["token"], rec["claimed"]), ("N01-CLIPS", SECRET, "2026-11-17T12:00:00Z"))
         self.assertFalse(mediadrive.record_is_old(self.root_state))
-        self.assertTrue(os.path.exists(os.path.join(self.root_state, mediadrive.CLAIM_FILE)))
-        self.assertFalse(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
+        for name in (mediadrive.CLAIM_FILE, mediadrive.OLD_CLAIM_FILE):
+            path = os.path.join(self.root_state, name)
+            self.assertTrue(os.path.exists(path), name)
+            self.assertEqual(os.stat(path).st_mode & 0o077, 0, name + " is private")
         self.assertEqual(mediadrive.claimed_label(self.state), "N01-CLIPS")
-        self.assertFalse(os.path.exists(os.path.join(self.state, mediadrive.OLD_LABEL_FILE)))
+        self.assertTrue(os.path.exists(os.path.join(self.state, mediadrive.OLD_LABEL_FILE)))
+        self.assertEqual([c for c in stick.calls if c[0] == "ffprobe"], [], "no program is run on the drive's files")
+
+    def big(self, *names):
+        """The files with these names look larger than the movie limit to the move."""
+        real = os.stat
+
+        def fake(path, *a, **k):
+            r = real(path, *a, **k)
+            if os.path.basename(str(path)) in names:
+                return os.stat_result((r.st_mode, r.st_ino, r.st_dev, r.st_nlink, r.st_uid, r.st_gid, mediadrive.MOVIE_FALLBACK_BYTES + 1,
+                                       r.st_atime, r.st_mtime, r.st_ctime))
+            return r
+        return mock.patch.object(mediadrive.os, "stat", fake)
 
     def mount_down(self, stick):
         """Pull the stick: the unit's unmount, which copies what is on it back to the stand-in."""
@@ -163,53 +179,49 @@ class MigrationTest(MountBase):
     def mounted_at_proc(self, stick):
         self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n" + "".join("/dev/sdb2 %s exfat rw 0 0\n" % t for t in stick.mounted))
 
-    def test_movies_are_the_files_longer_than_twenty_minutes(self):
-        stick = self.old_stick({"short.mp4": b"a", "edge.mp4": b"b", "long.mp4": b"c"},
-                               durations={"short.mp4": 1199.9, "edge.mp4": 1200.0, "long.mp4": 1200.1})
-        self.mount(stick)
-        self.mounted_at_proc(stick)
-        self.mount_down(stick)
-        top = stick.tree()
-        self.assertEqual(top["media/loops"], {"short.mp4", "edge.mp4"})
-        self.assertEqual(top["media/movies"], {"long.mp4"})
-        self.assertNotIn("clips", top, "an empty clips folder is removed")
-
-    def test_without_ffprobe_the_size_decides(self):
-        stick = self.old_stick({"small.mp4": b"a", "huge.mp4": b"b"}, no_ffprobe=True)
-        real = os.stat
-
-        def fake(path, *a, **k):
-            r = real(path, *a, **k)
-            if os.path.basename(str(path)) == "huge.mp4":
-                return os.stat_result((r.st_mode, r.st_ino, r.st_dev, r.st_nlink, r.st_uid, r.st_gid, mediadrive.MOVIE_FALLBACK_BYTES + 1,
-                                       r.st_atime, r.st_mtime, r.st_ctime))
-            return r
-        with mock.patch.object(mediadrive.os, "stat", fake):
+    def test_movies_are_the_video_and_sound_over_two_gib_and_nothing_is_run_on_them(self):
+        stick = self.old_stick({"small.mp4": b"a", "edge.mp4": b"b", "huge.mp4": b"c", "huge.wav": b"d", "huge.jpg": b"e"})
+        with self.big("huge.mp4", "huge.wav", "huge.jpg"):
             self.mount(stick)
         self.mounted_at_proc(stick)
         self.mount_down(stick)
         top = stick.tree()
-        self.assertEqual((top["media/loops"], top["media/movies"]), ({"small.mp4"}, {"huge.mp4"}))
-        self.assertTrue([c for c in stick.calls if c[0] == "ffprobe"], "it tried ffprobe first")
+        self.assertEqual(top["media/loops"], {"small.mp4", "edge.mp4"})
+        self.assertEqual(top["media/movies"], {"huge.mp4", "huge.wav"})
+        self.assertEqual(top["media/stills"], {"huge.jpg"}, "a picture is a still, whatever its size")
+        self.assertNotIn("clips", top, "an empty clips folder is removed")
+        self.assertEqual([c for c in stick.calls if c[0] == "ffprobe"], [])
+        import inspect
+        self.assertNotIn("ffprobe", inspect.getsource(mediadrive.migrate_flat) + inspect.getsource(mediadrive.folder_for))
 
-    def test_a_duration_ffprobe_cannot_give_falls_back_to_the_size(self):
-        stick = self.old_stick({"odd.mp4": b"a"}, durations={})                # ffprobe answers with a failure
-        self.mount(stick)
-        self.mounted_at_proc(stick)
-        self.mount_down(stick)
-        self.assertEqual(stick.tree()["media/loops"], {"odd.mp4"})
+    def test_the_move_stops_at_its_time_budget_and_finishes_at_the_next_mount(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, "clips"))
+        for n in ("a.mp4", "b.mp4", "c.mp4"):
+            open(os.path.join(tmp, "clips", n), "w").close()
+        ticks = iter([0, 0, 0, 1000, 1000, 1000, 1000])
+        logs = []
+        got = mediadrive.migrate_flat(tmp, log=logs.append, clock=lambda: next(ticks), budget=10)
+        self.assertEqual(got, {"moved": 2, "left": 1})
+        self.assertTrue(os.path.isdir(os.path.join(tmp, "clips")), "the folder stays while files are left")
+        self.assertTrue(any("time limit" in m for m in logs))
+        self.assertEqual(mediadrive.migrate_flat(tmp, log=logs.append), {"moved": 1, "left": 0})
+        self.assertFalse(os.path.exists(os.path.join(tmp, "clips")))
+        self.assertLess(mediadrive.MIGRATE_SECONDS, 5 * 60)
 
     def test_a_name_taken_in_the_folder_is_not_overwritten(self):
-        stick = self.old_stick({"same.mp4": b"old"}, durations={"same.mp4": 5})
+        stick = self.old_stick({"same.mp4": b"old"})
         stick.write("media/loops/same.mp4", b"already there")
         self.mount(stick)
         self.mounted_at_proc(stick)
         self.mount_down(stick)
         self.assertEqual(stick.tree()["media/loops"], {"same.mp4", "same (2).mp4"})
         self.assertEqual(stick.read("media/loops/same.mp4"), b"already there")
+        self.assertTrue(any("same.mp4 was renamed to same (2).mp4" in m for m in self.logs), self.logs)
 
     def test_a_second_mount_has_nothing_left_to_move(self):
-        stick = self.old_stick({"a.mp4": b"a"}, durations={"a.mp4": 10})
+        stick = self.old_stick({"a.mp4": b"a"})
         self.mount(stick)
         self.mounted_at_proc(stick)
         self.mount_down(stick)
@@ -217,7 +229,6 @@ class MigrationTest(MountBase):
         mediadrive.clear_status(self.status)
         self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n")
         self.mount(stick)
-        self.assertEqual([c for c in stick.calls if c[0] == "ffprobe"], [])
         self.mounted_at_proc(stick)
         self.mount_down(stick)
         self.assertEqual(stick.tree()["media/loops"], {"a.mp4"})
@@ -233,12 +244,16 @@ class MigrationTest(MountBase):
         self.assertFalse(stick.rw)
 
     def test_hidden_files_in_the_old_folder_are_left_alone(self):
-        stick = self.old_stick({".upload-x": b"tmp", "ok.mp4": b"a"}, durations={"ok.mp4": 5})
+        stick = self.old_stick({".upload-x": b"tmp", "ok.mp4": b"a", "sub/inner.mp4": b"i"})
         self.mount(stick)
         self.mounted_at_proc(stick)
         self.mount_down(stick)
         self.assertEqual(stick.tree()["clips"], {".upload-x"})
+        self.assertEqual(stick.tree()["clips/sub"], {"inner.mp4"}, "a subfolder stays")
         self.assertEqual(stick.tree()["media/loops"], {"ok.mp4"})
+        text = " ".join(mediadrive.README_TEXT.split())
+        for phrase in ('A folder named "clips" at the top', "Files in it that are not media, and its subfolders, stay in"):
+            self.assertIn(phrase, text)
 
 
 class RelabelTest(MountBase):
@@ -259,7 +274,7 @@ class RelabelTest(MountBase):
         return stick
 
     def test_relabel_changes_the_label_and_keeps_every_file(self):
-        stick = self.stick(durations={"keep.mp4": 10})
+        stick = self.stick()
         self.assertEqual(self.relabel(stick), "in")
         self.assertIn("LABEL=N01-MEDIA", stick.blkid["/dev/sdb2"])
         self.assertIn(["exfatlabel", "/dev/sdb2", "N01-MEDIA"], stick.calls)
@@ -272,7 +287,8 @@ class RelabelTest(MountBase):
         self.assertEqual(mediadrive.claimed_label(self.state), "N01-MEDIA")
         marker = json.loads(stick.read(mediadrive.MARKER))
         self.assertEqual((marker["label"], marker["token"]), ("N01-MEDIA", SECRET))
-        self.assertFalse(stick.has(mediadrive.OLD_MARKER))
+        self.assertFalse(stick.has(mediadrive.OLD_MARKER), "relabel retires the old marker")
+        self.assertFalse(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
         self.assertLess(stick.kinds().index("fsck.exfat"), [c[0] for c in stick.calls].index("exfatlabel"), "checked first")
         self.assertFalse(any(SECRET in m for m in self.logs))
 
@@ -478,7 +494,7 @@ class LibraryTest(LibraryBase):
         self.put("loops/a.mp4")
         self.put("stills/pic.png")
         self.assertEqual(self.api.resolve_media("loops/a.mp4"), os.path.join(self.bind, "loops", "a.mp4"))
-        for bad in ("loops/pic.png", "movies/a.mp4", "loops/../stills/pic.png", "loops/missing.mp4", "shaders/glow.fs", "a.mp4"):
+        for bad in ("loops/pic.png", "movies/a.mp4", "loops/../stills/pic.png", "loops/missing.mp4", "shaders/glow.fs", "missing.mp4", "pic.svg"):
             with self.assertRaises(ApiError, msg=bad):
                 self.api.resolve_media(bad)
         outside = os.path.join(self.state, "secret.mp4")
@@ -748,6 +764,205 @@ class ShaderTest(Base):
         self.put("mine.fs", GOOD)
         self.engine.delete("mine.fs")
         self.assertEqual(os.listdir(os.path.join(self.bind, "shaders")), [])
+
+
+class OldNamesTest(LibraryBase):
+    """A name with no folder (a pad, a schedule entry, an old client) still finds its file on a drive."""
+
+    def test_a_plain_name_is_looked_for_in_loops_then_movies_then_stills(self):
+        self.put("stills/x.png")
+        self.put("movies/x.mp4")
+        self.put("loops/x.mp4", b"loop")
+        self.put("movies/only-movie.mp4")
+        self.put("stills/only-still.png")
+        self.put("logos/only-logo.png", PNG)
+        self.assertEqual(self.api.resolve_media("x.mp4"), os.path.join(self.bind, "loops", "x.mp4"))
+        os.unlink(os.path.join(self.bind, "loops", "x.mp4"))
+        self.assertEqual(self.api.resolve_media("x.mp4"), os.path.join(self.bind, "movies", "x.mp4"))
+        self.assertEqual(self.api.resolve_media("x.png"), os.path.join(self.bind, "stills", "x.png"))
+        self.assertEqual(self.api.resolve_media("only-movie.mp4"), os.path.join(self.bind, "movies", "only-movie.mp4"))
+        self.assertEqual(self.api.resolve_media("only-still.png"), os.path.join(self.bind, "stills", "only-still.png"))
+        for bad in ("only-logo.png", "nothing.mp4", "x.svg"):
+            with self.assertRaises(ApiError, msg=bad):
+                self.api.resolve_media(bad)
+
+    def test_pads_play_info_rename_and_delete_work_with_plain_names(self):
+        self.put("loops/a.mp4")
+        self.api.settings.data["pads"]["banks"][0]["pads"][0]["file"] = "a.mp4"
+        st, body, _ = self.call("POST", "/api/play", {"pad": [0, 0]}, token=self.token)
+        self.assertEqual(st, 200, body)
+        st, body, _ = self.call("POST", "/api/play", {"file": "a.mp4"}, token=self.token)
+        self.assertEqual(st, 200, body)
+        st, body, _ = self.call("POST", "/api/media/rename", {"name": "a.mp4", "new": "b.mp4"}, token=self.token)
+        self.assertEqual((st, body["name"]), (200, "b.mp4"))
+        self.assertTrue(os.path.isfile(os.path.join(self.bind, "loops", "b.mp4")))
+        self.assertEqual(self.api.settings.data["pads"]["banks"][0]["pads"][0]["file"], "b.mp4")
+        st, body, _ = self.call("POST", "/api/media/delete", {"name": "b.mp4"}, token=self.token)
+        self.assertEqual(st, 200, body)
+        self.assertEqual(os.listdir(os.path.join(self.bind, "loops")), [])
+
+    def test_the_old_key_keeps_the_old_state_word(self):
+        mediadrive.write_status(self.status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "no-media", "why": "x"})
+        body = self.call("GET", "/api/media", token=self.token)[1]
+        self.assertEqual((body["media_drive"]["state"], body["clip_stick"]["state"]), ("no-media", "no-clips"))
+        self.assertNotIn("groups", body)
+        mediadrive.write_status(self.status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
+        body = self.call("GET", "/api/media", token=self.token)[1]
+        self.assertEqual((body["media_drive"]["state"], body["clip_stick"]["state"]), ("in", "in"))
+
+
+class UpgradeAndLockTest(MountBase):
+    """The drive plugged in while the node is updated, a drive in use at a claim or relabel, and a relabel half done."""
+
+    def stick(self, blkid=None, **kw):
+        files = {mediadrive.MARKER: marker_bytes()}
+        stick = DriveStick(dict(blkid or EXFAT_N01), files, mounts_file=self.mounts, **kw)
+        self.addCleanup(stick.close)
+        return stick
+
+    def test_a_drive_mounted_the_older_way_is_taken_down_and_mounted_the_new_way(self):
+        old_bind = os.path.join(self.tmp, "nxlx-clips")
+        priv = os.path.join(self.run, "mnt", "sdb2")
+        os.makedirs(old_bind)
+        os.makedirs(priv)
+        env = dict(self.env, NXLX_DRIVE_LEGACY_BIND=old_bind)
+        old_status = os.path.join(self.run, "clip-stick.json")
+        mediadrive.write_status(old_status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
+        stick = self.stick()
+        stick.mounted[priv] = "rw"
+        stick.mounted[old_bind] = "rw"
+        shutil.copytree(stick.store, priv, dirs_exist_ok=True)
+        self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n" % (priv, old_bind))
+        stick.on_umount_done = None
+        point = usb.mount("/dev/sdb2", env=env, runner=stick, proc_mounts=self.mounts, log=self.logs.append, system_disks=set())
+        self.assertEqual(point, self.bind, "mounted the new way, with no reboot")
+        self.assertIn(["umount", "-l", old_bind], stick.calls, "the old binding came down first")
+        self.assertLess(stick.calls.index(["umount", "-l", old_bind]), stick.calls.index(["umount", "-l", priv]))
+        self.assertFalse(os.path.exists(old_status), "the old status file is gone")
+        self.assertEqual(self.status_file()["state"], "in")
+        self.assertTrue(any("mounted the older way" in m for m in self.logs))
+
+    def test_forgetting_waits_while_the_old_status_is_still_there(self):
+        env = dict(self.env)
+        mediadrive.write_status(os.path.join(self.run, "clip-stick.json"), {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
+        with self.assertRaises(usb.UsbError):
+            usb.forget_media_drive(env, proc_mounts=self.mounts)
+
+    def busy(self, stick):
+        real = stick.__call__
+
+        def call(cmd, **kw):
+            if cmd[0] == "umount" and "-l" not in cmd:
+                stick.calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 32, "", "umount: target is busy")
+            return real(cmd, **kw)
+        return call
+
+    def test_a_claim_of_a_drive_in_use_is_refused_before_anything_is_written(self):
+        mediadrive.forget_claim(self.state, self.root_state)
+        priv = os.path.join(self.run, "mnt", "sdb2")
+        os.makedirs(priv)
+        stick = self.stick()
+        stick.mounted[priv] = "rw"
+        self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n" % priv)
+        with self.assertRaises(usb.UsbError) as e:
+            usb.claim("/dev/sdb2", env=self.env, runner=self.busy(stick), proc_mounts=self.mounts, log=self.logs.append,
+                      system_disks=set(), node_name="n")
+        self.assertIn("the drive is in use; stop playback and try again", str(e.exception))
+        self.assertNotIn("fsck.exfat", stick.kinds())
+        self.assertEqual([c for c in stick.calls if c[0] == "umount" and "-l" in c], [], "never a lazy unmount before a write")
+        self.assertIsNone(mediadrive.read_record(self.root_state))
+
+    def test_a_relabel_of_a_drive_in_use_is_refused_and_the_label_is_not_changed(self):
+        mediadrive.forget_claim(self.state, self.root_state)
+        mediadrive.write_claim(self.state, "N01-CLIPS", UUID, SECRET, root_dir=self.root_state)
+        priv = os.path.join(self.run, "mnt", "sdb2")
+        os.makedirs(priv)
+        stick = self.stick(blkid=OLD_BLKID)
+        stick.mounted[priv] = "rw"
+        self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n" % priv)
+        with self.assertRaises(usb.UsbError) as e:
+            usb.relabel("/dev/sdb2", env=self.env, runner=self.busy(stick), proc_mounts=self.mounts, log=self.logs.append, system_disks=set())
+        self.assertIn("the drive is in use; stop playback and try again", str(e.exception))
+        self.assertEqual([c[0] for c in stick.calls if c[0] in ("fsck.exfat", "exfatlabel", "tune.exfat")], [])
+        self.assertIn("LABEL=N01-CLIPS", stick.blkid["/dev/sdb2"])
+
+    def test_a_drive_whose_relabel_is_half_done_stays_locked(self):
+        """The partition says N01-MEDIA but the record and marker still say N01-CLIPS (or the other way round): it is the
+        claimed drive, so it is mounted nowhere but under root's folder, and never as an ordinary stick."""
+        mediadrive.forget_claim(self.state, self.root_state)
+        mediadrive.write_claim(self.state, "N01-CLIPS", UUID, SECRET, root_dir=self.root_state)
+        for blkid in (EXFAT_N01, OLD_BLKID):                # label changed, record not; and the reverse after a record written first
+            stick = self.stick(blkid=blkid, fsck_rc=0)
+            stick.write(mediadrive.MARKER, marker_bytes(label="N01-CLIPS"))
+            if blkid is EXFAT_N01:
+                with self.assertRaises(usb.UsbError):
+                    self.mount(stick)
+                self.assertEqual(stick.mounted, {})
+                self.assertFalse(os.path.exists(self.base) and os.listdir(self.base), "never under the drive folder")
+                self.assertFalse([c for c in stick.calls if c[0] == "mount" and c[1] == "-t" and c[-1].startswith(self.base)])
+            mediadrive.clear_status(self.status)
+        mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=self.root_state)      # record ahead of the label
+        stick = self.stick(blkid=OLD_BLKID)
+        stick.write(mediadrive.MARKER, marker_bytes(label="N01-CLIPS"))
+        with self.assertRaises(usb.UsbError):
+            self.mount(stick)
+        self.assertFalse([c for c in stick.calls if c[0] == "mount" and c[1] == "-t" and c[-1].startswith(self.base)])
+        other = self.stick(blkid={"/dev/sdb2": "TYPE=exfat\nLABEL=N02-MEDIA\nUUID=%s\n" % UUID})       # another number is any other stick
+        self.mount(other)
+        self.assertTrue([c for c in other.calls if c[0] == "mount" and c[1] == "-t" and c[-1].startswith(self.base)])
+
+    def test_the_old_claim_and_marker_are_kept_until_a_new_claim_or_a_relabel(self):
+        mediadrive.forget_claim(self.state, self.root_state)
+        old = {"label": "N01-CLIPS", "uuid": UUID, "token": SECRET, "claimed": "2026-11-17T12:00:00Z"}
+        with open(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE), "w") as f:
+            json.dump(old, f)
+        os.chmod(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE), 0o600)
+        mediadrive.write_claim(self.state, "N01-CLIPS", UUID, SECRET, root_dir=self.root_state)
+        self.assertTrue(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
+        mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=self.root_state, retire_old=True)
+        self.assertFalse(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
+
+
+class ShaderNamesTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.state = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.state, True)
+        self.bind = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.bind, True)
+        for f in mediadrive.FOLDERS:
+            os.mkdir(os.path.join(self.bind, f))
+        self.status = os.path.join(self.state, "status.json")
+        mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=tempfile.mkdtemp())
+        mediadrive.write_status(self.status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
+        self.api.drive_chooser = mediadrive.Chooser(self.media, self.bind, self.state, self.status, ttl=0,
+                                                    ismount=lambda p: p == self.bind, exists=lambda p: True)
+        self.token = self.call("POST", "/api/pair", {"pin": self.pin, "name": "t"})[1]["token"]
+
+    def test_the_check_cache_holds_a_whole_list_of_the_library(self):
+        self.assertGreaterEqual(S.DRIVE_CHECK_CACHE, self.api.DRIVE_FOLDER_LIMIT)
+        self.assertGreaterEqual(S.DRIVE_CHECK_CACHE, S.MAX_UPLOADS + 64)
+
+    def test_a_name_the_library_does_not_take_or_that_another_shader_has_is_not_playable(self):
+        with open(os.path.join(self.bind, "shaders", "nxlx-aurora.fs"), "w") as f:
+            f.write(GOOD)
+        with open(os.path.join(self.bind, "shaders", "bad name!.fs"), "w") as f:
+            f.write(GOOD)
+        with open(os.path.join(self.bind, "shaders", "fine.fs"), "w") as f:
+            f.write(GOOD)
+        self.assertEqual(self.engine.upload("mine.fs", GOOD), {"name": "mine.fs", "size": len(GOOD)})
+        with open(os.path.join(self.bind, "shaders", "mine.fs"), "w") as f:
+            f.write(GOOD)
+        body = self.call("GET", "/api/media", token=self.token)[1]
+        rows = {f["label"]: f for g in body["groups"] if g["id"] == "shaders" for f in g["files"]}
+        self.assertIn("bundled shader", rows["nxlx-aurora.fs"]["unplayable"])
+        self.assertIn("uploaded shader", rows["mine.fs"]["unplayable"])
+        self.assertIn("letters, digits", rows["bad name!.fs"]["unplayable"])
+        self.assertIsNone(rows["fine.fs"]["unplayable"])
+
+
+from mctl import shaders as S   # noqa: E402
 
 
 from mctl.shaders import ShaderError as S_ERROR   # noqa: E402

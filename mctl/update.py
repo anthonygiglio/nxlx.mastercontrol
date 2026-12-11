@@ -573,7 +573,7 @@ class Updater:
 
     def migrate_legacy_state(self, log=print):
         """Move root's two things out of the panel's state folder, once (J-178): the settings copies in `backups` and the
-        clip stick's claim record `clip-stick.json`. The panel's account can rename anything in its own folder, so what
+        media drive's claim record `clip-stick.json`. The panel's account can rename anything in its own folder, so what
         stayed there could be hidden before a factory reset and put back after it.
 
         Everything is done on descriptors (O_NOFOLLOW|O_DIRECTORY, names relative to the open folder). A copy or the record
@@ -641,7 +641,7 @@ class Updater:
                     if ok and not have:
                         self._write_new(nfd, self.LEGACY_CLAIM, data, 0o600)
                         moved += 1
-                        log("the clip stick claim was moved out of the panel's folder (a release older than this one reads it in the panel's folder and will not find it: claim the stick again with sudo nxlx-usb claim after such a rollback)")
+                        log("the media drive claim was moved out of the panel's folder (a release older than this one reads it in the panel's folder and will not find it: claim the drive again with sudo nxlx-usb claim after such a rollback)")
                     elif not ok:
                         log("clip-stick.json in the panel's folder is not a file of root's that only root can use, so it was dropped, not moved")
                     try:

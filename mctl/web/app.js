@@ -2405,7 +2405,7 @@
       var label = d.label || d.name;
       var isShader = group === 'shaders', isSvg = /\.svg$/i.test(label);
       var play = isShader
-        ? h('button', { class: 'btn small', text: 'Play', 'aria-label': 'Play shader ' + label, disabled: !can('live') || !!d.error, onclick: function () {
+        ? h('button', { class: 'btn small', text: 'Play', 'aria-label': 'Play shader ' + label, disabled: !can('live') || !!d.error || !!d.unplayable, onclick: function () {
           act('POST', '/api/shaders/play', { id: label }, function () { say('Playing ' + label); poll(); });
         } })
         : h('button', { class: 'btn small', text: 'Play', disabled: (!can('live') && !canGuest()) || isSvg, 'aria-label': isSvg ? label + ' is laid over the picture, not played' : 'Play ' + label, onclick: function (e) {
@@ -2422,7 +2422,8 @@
       } }) : null;
       return h('div', { class: 'item', 'data-file': d.name },
         h('span', {}, label, h('br'), h('span', { class: 'k', text: d.size ? megabytes(d.size) : '' }),
-          d.error ? h('div', { class: 'k err', text: 'Not loaded: ' + d.error }) : null),
+          d.error ? h('div', { class: 'k err', text: 'Not loaded: ' + d.error }) : null,
+          d.unplayable ? h('div', { class: 'k err', text: 'Cannot be played: ' + d.unplayable }) : null),
         h('span', { class: 'row' }, play, over,
           isShader || isSvg ? null : h('button', { class: 'btn small', text: 'Info', 'aria-label': 'Details of ' + label, onclick: function () {
             say('Reading ' + label + '...');

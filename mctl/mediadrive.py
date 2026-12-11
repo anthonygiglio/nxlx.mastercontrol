@@ -32,10 +32,10 @@ The claim record, `media-drive.json` in root's own folder (paths.ROOT_STATE_DIR,
 without reading the secret. The secret is never logged, never in the status file, never sent by the panel. Records
 under the older names (`clip-stick.json`, `clip-stick-label.json`) are read too and written again under the new ones.
 
-An older drive keeps its files in a flat `clips` folder. On the first writable mount they are moved once into the
-layout (see migrate_flat): a picture goes to stills; a video or sound goes to movies when it is longer than
-MOVIE_SECONDS (20 minutes) by ffprobe, or when ffprobe is missing or cannot say and the file is larger than
-MOVIE_FALLBACK_BYTES (2 GiB); everything else goes to loops.
+An older drive keeps its files in a flat `clips` folder at its top. On the first writable mount they are moved once
+into the layout (see migrate_flat), by type and size only (no program is run on the drive's files): a picture goes to
+stills; a video or sound larger than MOVIE_FALLBACK_BYTES (2 GiB) goes to movies; everything else goes to loops. The old
+marker and claim record are kept so that an older release still knows the drive; relabel and a new claim retire them.
 
 Nothing here ever makes a recovery file (D81) on a drive.
 """
@@ -86,22 +86,25 @@ TITLES = {"loops": "Loops", "movies": "Movies", "stills": "Stills", "logos": "Lo
 EXTENSIONS = {"loops": VIDEO_EXTENSIONS + AUDIO_EXTENSIONS, "movies": VIDEO_EXTENSIONS + AUDIO_EXTENSIONS,
               "stills": IMAGE_EXTENSIONS, "logos": (".png", ".svg"), "shaders": (".fs",)}
 PLAYABLE_FOLDERS = ("loops", "movies", "stills", "logos")      # what the player can show as a file (an SVG is laid over, not played)
-MOVIE_SECONDS = 20 * 60                   # longer than this goes to movies when an old drive is moved into the layout
-MOVIE_FALLBACK_BYTES = 2 * 1024 * 1024 * 1024    # no duration to read: a file larger than this goes to movies
-PROBE_SECONDS = 20
+MOVIE_FALLBACK_BYTES = 2 * 1024 * 1024 * 1024    # a video or sound larger than this goes to movies when an old drive is moved
+MIGRATE_SECONDS = 120                     # the move out of the old clips folder stops after this long (it is inside the unit's start time)
+MIGRATE_MAX_FILES = 5000
 
 README_TEXT = """This is a media drive for an NXLX node.
 
 Put your files in the folders inside "media". The node reads and writes only that folder.
 
   media/loops     short clips that repeat
-  media/movies    long videos (over 20 minutes)
+  media/movies    long videos
   media/stills    pictures
   media/logos     PNG or SVG pictures with transparency, to lay over the picture
   media/shaders   ISF shader files (.fs); the node checks each one before it plays
 
 Do not rename or remove nxlx-media-drive.json. The node uses it to know this is its drive.
-Files at the top of the drive, or anywhere outside "media", are never shown or changed by the node.
+A folder named "clips" at the top of an older drive is emptied into these folders the first time the node
+mounts the drive (pictures to stills, files over 2 GiB to movies, the rest to loops). Files in it that are
+not media, and its subfolders, stay in "clips". Apart from that, the node never shows or changes anything
+outside "media".
 """
 
 
@@ -270,14 +273,16 @@ def write_file(folder, name, data, mode=None):
     fsync_dir(folder)
 
 
-def write_marker(point, marker):
-    """The marker under its present name. The older marker file is taken away after the new one is safely written."""
+def write_marker(point, marker, retire_old=False):
+    """The marker under its present name. The older marker file stays (an older release still knows the drive by it)
+    unless `retire_old`, which takes it away after the new one is safely written (a claim or a relabel)."""
     write_file(point, MARKER, (json.dumps(marker, indent=1, sort_keys=True) + "\n").encode("utf-8"))
-    try:
-        os.unlink(os.path.join(point, OLD_MARKER))
-        fsync_dir(point)
-    except OSError:
-        pass
+    if retire_old:
+        try:
+            os.unlink(os.path.join(point, OLD_MARKER))
+            fsync_dir(point)
+        except OSError:
+            pass
 
 
 # --- the layout ---------------------------------------------------------------------------------------------------------
@@ -311,30 +316,12 @@ def has_old_clips(point):
     return _real_folder(os.path.join(point, OLD_CLIP_FOLDER))
 
 
-def ffprobe_seconds(path, runner=subprocess.run):
-    """The duration of a file in seconds by ffprobe, or None (no ffprobe, no answer in time, or no duration)."""
-    try:
-        r = runner(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", path],
-                   capture_output=True, text=True, timeout=PROBE_SECONDS)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if r.returncode != 0:
-        return None
-    try:
-        value = float((r.stdout or "").strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return None
-    return value if value == value and value >= 0 else None
-
-
-def folder_for(path, name, runner=subprocess.run):
-    """loops, movies or stills for one file of an older drive's flat folder (see the module text)."""
-    lower = name.lower()
-    if lower.endswith(IMAGE_EXTENSIONS):
+def folder_for(path, name):
+    """stills, movies or loops for one file of an older drive's flat folder, by type and size only (no program is run
+    on a file of the drive): a picture goes to stills; a video or sound larger than MOVIE_FALLBACK_BYTES goes to
+    movies; the rest goes to loops."""
+    if name.lower().endswith(IMAGE_EXTENSIONS):
         return "stills"
-    seconds = ffprobe_seconds(path, runner)
-    if seconds is not None:
-        return "movies" if seconds > MOVIE_SECONDS else "loops"
     try:
         return "movies" if os.stat(path).st_size > MOVIE_FALLBACK_BYTES else "loops"
     except OSError:
@@ -351,26 +338,35 @@ def _free_name(folder, name):
     return "%s (%d)%s" % (stem, n, ext)
 
 
-def migrate_flat(point, runner=subprocess.run, log=print):
-    """Move the media files of an older drive's flat `clips` folder into the layout, once. Only plain files with a
-    media extension move; each is renamed (no copy), so a power cut leaves every file in one place or the other.
-    Anything else stays where it is, and the old folder is removed only when it is empty. Returns {"moved", "left"}."""
+def migrate_flat(point, log=print, clock=time.monotonic, budget=None):
+    """Move the media files of an older drive's flat `clips` folder (at the top of the drive) into the layout, once. Only
+    plain files with a media extension move; each is renamed (no copy), so a power cut leaves every file in one place or
+    the other. Anything else (other files, hidden files, links, subfolders) stays where it is, and the old folder is
+    removed only when it is empty. The move stops after MIGRATE_SECONDS (or MIGRATE_MAX_FILES files) so that it stays
+    inside the unit's start time; what is left moves at the next mount. A name taken in the target gets " (2)" and the
+    log says so. Returns {"moved", "left"}."""
     old = os.path.join(point, OLD_CLIP_FOLDER)
     if not has_old_clips(point):
         return {"moved": 0, "left": 0}
     media = ensure_media_folder(point)
     moved = left = 0
     allowed = VIDEO_EXTENSIONS + IMAGE_EXTENSIONS + AUDIO_EXTENSIONS
+    deadline = clock() + (MIGRATE_SECONDS if budget is None else budget)
     try:
         names = sorted(os.listdir(old), key=str.lower)
     except OSError as e:
         raise MediaDriveError("the older clips folder could not be read: %s" % (e.strerror or e))
+    stopped = False
     for name in names:
         src = os.path.join(old, name)
         if name.startswith(".") or not name.lower().endswith(allowed) or os.path.islink(src) or not os.path.isfile(src):
             left += 1
             continue
-        target = os.path.join(media, folder_for(src, name, runner))
+        if moved >= MIGRATE_MAX_FILES or clock() > deadline:
+            stopped = True
+            left += 1
+            continue
+        target = os.path.join(media, folder_for(src, name))
         final = _free_name(target, name)
         try:
             os.rename(src, os.path.join(target, final))
@@ -378,6 +374,8 @@ def migrate_flat(point, runner=subprocess.run, log=print):
             log("could not move %s into %s: %s" % (name, os.path.basename(target), e.strerror or e))
             left += 1
             continue
+        if final != name:
+            log("%s was renamed to %s while it moved into %s, because that name was taken" % (name, final, os.path.basename(target)))
         moved += 1
     for folder in {old, media} | {os.path.join(media, f) for f in FOLDERS}:
         fsync_dir(folder)
@@ -386,6 +384,8 @@ def migrate_flat(point, runner=subprocess.run, log=print):
         fsync_dir(point)
     except OSError:
         pass
+    if stopped:
+        log("the move out of the older clips folder stopped at its time limit; the rest moves at the next mount")
     if moved or left:
         log("moved %d file(s) from the older clips folder into the media folder (%d left where they were)" % (moved, left))
     return {"moved": moved, "left": left}
@@ -503,10 +503,18 @@ def _root_folder(root_dir):
         raise MediaDriveError("%s is not a folder of this user's that only this user can write" % root_dir)
 
 
-def write_claim(state_dir, label, uuid, token, now=None, *, root_dir, claimed=None):
+def same_drive(record, label, uuid):
+    """The partition is the claimed drive, whether its label is the old Nxx-CLIPS or the new Nxx-MEDIA: the same number
+    and the same volume. This keeps a drive locked while a relabel is half done."""
+    return (isinstance(record, dict) and label_ok(label) and label_ok(record.get("label"))
+            and new_label(label) == new_label(record["label"]) and bool(TOKEN.fullmatch(str(record.get("token", ""))))
+            and volume_matches(record, uuid))
+
+
+def write_claim(state_dir, label, uuid, token, now=None, *, root_dir, claimed=None, retire_old=False):
     """The secret record goes into root's folder, the label (for the panel) into the state folder. The label is written
     first and taken back if the record cannot be written, so the panel never reports "none" for a claim that exists.
-    Files under the older names are taken away once the new ones are in place. `claimed` keeps an earlier time."""
+    Files under the older names stay (an older release reads them) unless `retire_old`. `claimed` keeps an earlier time."""
     stamp = claimed if isinstance(claimed, str) and claimed else _stamp(now)
     _root_folder(root_dir)
     write_file(state_dir, LABEL_FILE, (json.dumps({"label": label, "claimed": stamp}, sort_keys=True) + "\n").encode("utf-8"),
@@ -520,11 +528,12 @@ def write_claim(state_dir, label, uuid, token, now=None, *, root_dir, claimed=No
         except OSError:
             pass
         raise
-    for folder, name in ((root_dir, OLD_CLAIM_FILE), (state_dir, OLD_LABEL_FILE)):
-        try:
-            os.unlink(os.path.join(folder, name))
-        except OSError:
-            pass
+    if retire_old:
+        for folder, name in ((root_dir, OLD_CLAIM_FILE), (state_dir, OLD_LABEL_FILE)):
+            try:
+                os.unlink(os.path.join(folder, name))
+            except OSError:
+                pass
 
 
 def claimed_label(state_dir):
@@ -555,7 +564,7 @@ def forget_claim(state_dir, root_dir):
 
 MISSING_TEXT = ("The media drive %s is not plugged in. The library shows the test clips on the node's SD card; "
                 "plug the drive in to see and add your media.")
-CHECKING_STALE = FSCK_SECONDS + 300      # a "checking" status older than this was left by a unit that was killed
+CHECKING_STALE = FSCK_SECONDS + MIGRATE_SECONDS + 300      # a "checking" status older than this was left by a unit that was killed
 DEVNODE = re.compile(r"^/dev/sd[a-z]{1,2}[0-9]{0,2}$")
 CHECKING_TEXT = ("Checking the media drive %s. The library shows the test clips on the node's SD card until the check "
                  "is done.")

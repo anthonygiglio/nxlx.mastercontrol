@@ -433,9 +433,11 @@ class MountTest(MountBase):
         with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "install", "nxlx-usb@.service")) as f:
             unit = f.read()
         limit = [l for l in unit.splitlines() if l.startswith("TimeoutStartSec=")]
-        self.assertEqual(limit, ["TimeoutStartSec=15min"])
-        # the wait, the longest check and three minutes for the look and the mounts, a minute inside the limit
-        self.assertLessEqual(usb.MOUNT_LOCK_SECONDS + mediadrive.FSCK_SECONDS + 3 * 60, 15 * 60 - 60)
+        self.assertEqual(limit, ["TimeoutStartSec=20min"])
+        # the wait, the longest check, the one-time move of an older drive's files and three minutes for the look and the
+        # mounts, a minute inside the limit
+        self.assertLessEqual(usb.MOUNT_LOCK_SECONDS + mediadrive.FSCK_SECONDS + mediadrive.MIGRATE_SECONDS + 3 * 60, 20 * 60 - 60)
+        self.assertLess(mediadrive.FSCK_SECONDS + mediadrive.MIGRATE_SECONDS, mediadrive.CHECKING_STALE)
         self.assertIn("ExecStopPost=-@NXLX_DIR@/bin/nxlx-usb unmount /dev/%I", unit)
 
     def test_a_binding_left_by_a_pulled_stick_is_taken_down_before_the_next_one(self):
@@ -706,7 +708,7 @@ class ChooserTest(unittest.TestCase):
         mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=self.root_state)
         self.put_status(state="checking")
         self.assertEqual(self.chooser().state()["state"], "checking")
-        later = _time.time() + mediadrive.FSCK_SECONDS + 301
+        later = _time.time() + mediadrive.CHECKING_STALE + 1
         self.assertEqual(self.chooser(now=lambda: later).state()["state"], "missing", "older than the longest check")
         self.assertEqual(self.chooser(exists=lambda p: False).state()["state"], "missing", "the device is gone")
         self.put_status(state="in")

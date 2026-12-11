@@ -60,6 +60,7 @@ BUNDLED_DIR = os.path.join(os.path.dirname(__file__), "shaders.d")
 # Packs: the project's own shaders lie in BUNDLED_DIR itself; each folder inside it is a pack of somebody else's
 # shaders under its own licence (see THIRD_PARTY_LICENSES.md). Uploads are listed as the pack "uploads".
 PACK_OWN, PACK_UPLOADS = "nxlx", "uploads"
+DRIVE_CHECK_CACHE = 1024         # checked drive shaders remembered: more than any list of the library or the media groups (500)
 PACK_DRIVE = "media drive"      # the shaders folder of the node's media drive (D152)
 PACK = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 MAX_PACKS = 16
@@ -1246,10 +1247,21 @@ class Engine:
                 message = "the file could not be checked (%s)" % type(e).__name__
         except OSError as e:
             return "cannot read the file: %s" % (e.strerror or e)
-        if len(self._drive_checked) > 4 * MAX_UPLOADS:
+        if len(self._drive_checked) >= DRIVE_CHECK_CACHE:
             self._drive_checked.clear()
         self._drive_checked[path] = (key, message)
         return message
+
+    def unplayable_reason(self, name):
+        """None when a shader file of the media drive can be played by this name, else the reason it cannot: a name the
+        library does not take, or the name of a bundled or uploaded shader (which plays instead, and so hides it)."""
+        if not isinstance(name, str) or not FILE.fullmatch(name) or not valid_name(name):
+            return "the name must use letters, digits, spaces or . _ - and end in .fs"
+        if self._bundled(name):
+            return "a bundled shader has this name and plays instead; rename this file"
+        if self._hidden_upload(name):
+            return "an uploaded shader has this name and plays instead; rename this file"
+        return None
 
     @staticmethod
     def max_source():

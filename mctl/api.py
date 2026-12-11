@@ -578,7 +578,9 @@ class Api:
 
     def resolve_media(self, name, root=None):
         """A media file by name, guaranteed to live inside the media folder (`root`, resolved, when the caller holds one).
-        On a media drive the name is "folder/name" (D152) and the file lives in that folder of the drive."""
+        On a media drive the name is "folder/name" (D152) and the file lives in that folder of the drive. A plain name
+        (a pad, a schedule entry or an old client from before the drive had folders) is looked for in loops, then movies,
+        then stills."""
         ref = split_ref(name)
         if ref is None:
             raise bad("invalid file name")
@@ -592,10 +594,28 @@ class Api:
             root = self._drive_folder(root, folder)
             if root is None:
                 raise ApiError(404, "file not found")
+        elif self.is_drive_root(root):
+            found = self._plain_on_drive(root, base)
+            if found is None:
+                raise ApiError(404, "file not found")
+            return found
         path = os.path.realpath(os.path.join(root, base))
         if os.path.dirname(path) != root or not os.path.isfile(path):
             raise ApiError(404, "file not found")
         return path
+
+    PLAIN_FOLDERS = ("loops", "movies", "stills")      # where a name with no folder is looked for on a media drive
+
+    def _plain_on_drive(self, root, base):
+        """The real path of the plain name `base` in the first of loops, movies and stills that holds it, or None."""
+        for folder in self.PLAIN_FOLDERS:
+            where = self._drive_folder(root, folder)
+            if where is None or not base.lower().endswith(mediadrive.EXTENSIONS[folder]):
+                continue
+            path = os.path.realpath(os.path.join(where, base))
+            if os.path.dirname(path) == where and os.path.isfile(path):
+                return path
+        return None
 
     def usb_drives(self):
         """Media files at the top level of each mounted USB drive: [{"drive": label, "files": [{"name", "size"}]}].
@@ -687,6 +707,7 @@ class Api:
                             item = {"name": folder + "/" + e.name, "label": e.name, "size": st.st_size, "modified": int(st.st_mtime)}
                             if folder == "shaders":
                                 item["error"] = self.shaders.drive_error(os.path.join(base, e.name))
+                                item["unplayable"] = self.shaders.unplayable_reason(e.name)
                             files.append(item)
                 except OSError:
                     pass
@@ -1185,7 +1206,8 @@ class Api:
                "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb"}
         if groups is not None:          # a media drive is in: its folders are the library's groups (D152)
             out["groups"] = groups
-        out["clip_stick"] = media_drive      # the key before D152, for clients that still read it
+        # the key before D152, for clients that still read it, with its own word for the state (it said no-clips)
+        out["clip_stick"] = dict(media_drive, state="no-clips" if media_drive.get("state") == "no-media" else media_drive.get("state"))
         return out
 
     def _safe_new_name(self, name):
@@ -1569,8 +1591,10 @@ class Api:
             if not os.path.isfile(plain):
                 raise ApiError(404, "file not found")
             return plain
-        self.resolve_media(name, root)
+        found = self.resolve_media(name, root)
         plain = os.path.join(root, name)
+        if ref is not None and ref[0] is None and self.is_drive_root(root):      # a plain name on a drive: where it was found
+            plain = os.path.join(os.path.dirname(found), name)
         if os.path.islink(plain):
             raise ApiError(409, "%s is a link; change it on the node, not from here" % name)
         return plain
