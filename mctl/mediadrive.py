@@ -172,17 +172,27 @@ def read_marker(point):
     """The marker at the top of a mounted partition, or None. The drive is untrusted: nothing in it is run, and only
     four fields are compared. The older marker file (key nxlx_clip_stick) is read as the same thing."""
     data = _read_small_json(os.path.join(point, MARKER), MARKER_MAX)
-    if data is not None:
-        return data
     old = _read_small_json(os.path.join(point, OLD_MARKER), MARKER_MAX)
     if old is not None and "nxlx_media_drive" not in old and "nxlx_clip_stick" in old:
         old = dict(old, nxlx_media_drive=old["nxlx_clip_stick"])
         del old["nxlx_clip_stick"]
-    return old
+    if data is not None and (old is None or _mtime(point, MARKER) >= _mtime(point, OLD_MARKER)):
+        return data
+    return old if old is not None else data
+
+
+def _mtime(point, name):
+    try:
+        return os.stat(os.path.join(point, name)).st_mtime_ns
+    except OSError:
+        return 0
 
 
 def has_new_marker(point):
-    return _read_small_json(os.path.join(point, MARKER), MARKER_MAX) is not None
+    """The new marker is there and is not older than the old one (an older release that claimed the drive again after a
+    rollback wrote the old one last: then the new one is stale and is written again from it)."""
+    return (_read_small_json(os.path.join(point, MARKER), MARKER_MAX) is not None
+            and _mtime(point, MARKER) >= _mtime(point, OLD_MARKER))
 
 
 def _same_secret(a, b):
@@ -348,10 +358,10 @@ def migrate_flat(point, log=print, clock=time.monotonic, budget=None):
     old = os.path.join(point, OLD_CLIP_FOLDER)
     if not has_old_clips(point):
         return {"moved": 0, "left": 0}
+    deadline = clock() + (MIGRATE_SECONDS if budget is None else budget)      # the budget starts before anything is listed
     media = ensure_media_folder(point)
     moved = left = 0
     allowed = VIDEO_EXTENSIONS + IMAGE_EXTENSIONS + AUDIO_EXTENSIONS
-    deadline = clock() + (MIGRATE_SECONDS if budget is None else budget)
     try:
         names = sorted(os.listdir(old), key=str.lower)
     except OSError as e:
@@ -469,21 +479,36 @@ def clear_status(path, devnode=None):
 def read_record(root_dir):
     """The claim record from root's folder, only when it is a small regular file of this process's user (root on a node)
     that its group and others cannot read or write; else None, and the node has no media drive. The file of the older
-    name is read when the new one is not there."""
-    data = None
+    name is read when the new one is not there, and the newer of the two when both are."""
+    found = []
     for name in (CLAIM_FILE, OLD_CLAIM_FILE):
-        data = _read_small_json(os.path.join(root_dir, name), MARKER_MAX, private=True)
-        if data is not None:
-            break
-    if data is None or not label_ok(data.get("label")) or not TOKEN.fullmatch(str(data.get("token", ""))):
+        path = os.path.join(root_dir, name)
+        data = _read_small_json(path, MARKER_MAX, private=True)
+        if data is not None and label_ok(data.get("label")) and TOKEN.fullmatch(str(data.get("token", ""))):
+            try:
+                found.append((os.stat(path).st_mtime_ns, data))
+            except OSError:
+                pass
+    if not found:
         return None
-    return data
+    # Both names can be there (the old one is kept for a rollback). A rollback, a new claim, then an upgrade leaves a
+    # new file older than the old one the older release wrote last, so the newer file is the node's claim.
+    return max(found, key=lambda f: f[0])[1] if len(found) > 1 else found[0][1]
 
 
 def record_is_old(root_dir):
     """True when the claim is only under the older file name (it is written again under the new one at the next mount)."""
-    return (_read_small_json(os.path.join(root_dir, CLAIM_FILE), MARKER_MAX, private=True) is None
-            and _read_small_json(os.path.join(root_dir, OLD_CLAIM_FILE), MARKER_MAX, private=True) is not None)
+    new = _read_small_json(os.path.join(root_dir, CLAIM_FILE), MARKER_MAX, private=True)
+    old = _read_small_json(os.path.join(root_dir, OLD_CLAIM_FILE), MARKER_MAX, private=True)
+    if new is None:
+        return old is not None
+    if old is None:
+        return False
+    try:        # both: the old one is the claim when it is the newer file and holds another secret (a rollback and a new claim)
+        newer = os.stat(os.path.join(root_dir, OLD_CLAIM_FILE)).st_mtime_ns > os.stat(os.path.join(root_dir, CLAIM_FILE)).st_mtime_ns
+    except OSError:
+        return False
+    return newer and old.get("token") != new.get("token")
 
 
 def _root_folder(root_dir):

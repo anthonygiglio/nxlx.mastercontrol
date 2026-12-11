@@ -704,15 +704,16 @@ class Api:
                                 st = e.stat()
                             except OSError:
                                 continue
-                            item = {"name": folder + "/" + e.name, "label": e.name, "size": st.st_size, "modified": int(st.st_mtime)}
-                            if folder == "shaders":
-                                item["error"] = self.shaders.drive_error(os.path.join(base, e.name))
-                                item["unplayable"] = self.shaders.unplayable_reason(e.name)
-                            files.append(item)
+                            files.append({"name": folder + "/" + e.name, "label": e.name, "size": st.st_size, "modified": int(st.st_mtime)})
                 except OSError:
                     pass
             files.sort(key=lambda f: f["label"].lower())
-            groups.append({"id": folder, "title": mediadrive.TITLES[folder], "files": files[:self.DRIVE_FOLDER_LIMIT],
+            shown = files[:self.DRIVE_FOLDER_LIMIT]            # cut first: only what is shown is checked (the check cache holds more)
+            if folder == "shaders":
+                for item in shown:
+                    item["error"] = self.shaders.drive_error(os.path.join(base, item["label"]))
+                    item["unplayable"] = self.shaders.unplayable_reason(item["label"])
+            groups.append({"id": folder, "title": mediadrive.TITLES[folder], "files": shown,
                            "truncated": seen > USB_SCAN_LIMIT or len(files) > self.DRIVE_FOLDER_LIMIT})
         return groups
 
@@ -1599,19 +1600,36 @@ class Api:
             raise ApiError(409, "%s is a link; change it on the node, not from here" % name)
         return plain
 
-    def _pads_using(self, name):
-        return [(b, i) for b, bank in enumerate(self.settings.data["pads"]["banks"])
-                for i, p in enumerate(bank["pads"]) if p.get("file") == name]
+    def _pads_using(self, name, path=None, root=None):
+        """The pads (bank, index) that hold the file `name`: by the same spelling, and, with the real `path` of the file
+        (a media drive), by any other spelling of it ("a.mp4" and "loops/a.mp4" are one file)."""
+        hits = []
+        for b, bank in enumerate(self.settings.data["pads"]["banks"]):
+            for i, p in enumerate(bank["pads"]):
+                f = p.get("file")
+                if not f:
+                    continue
+                if f == name:
+                    hits.append((b, i))
+                elif path is not None:
+                    try:
+                        if self.resolve_media(f, root) == path:
+                            hits.append((b, i))
+                    except ApiError:
+                        pass
+        return hits
 
     def delete_media(self, body, device, client):
         name = body.get("name")
         with self._media_lock:
-            path = self._real_media_file(name, os.path.realpath(self._media_now()[0]))
+            root = os.path.realpath(self._media_now()[0])
+            path = self._real_media_file(name, root)
+            using = self._pads_using(name, os.path.realpath(path), root)       # counted before the file is gone
             try:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
-        return {"deleted": name, "pads_using": len(self._pads_using(name))}
+        return {"deleted": name, "pads_using": len(using)}
 
     def rename_media(self, body, device, client):
         name = body.get("name")
@@ -1629,6 +1647,7 @@ class Api:
         with self._media_lock:
             root = os.path.realpath(self._media_now()[0])
             src = self._real_media_file(name, root)
+            using = self._pads_using(name, os.path.realpath(src), root)         # by every spelling of the file
             dst = os.path.join(os.path.dirname(src), new)
             try:
                 os.link(src, dst)  # fails if `new` exists: a rename must never overwrite
@@ -1646,12 +1665,13 @@ class Api:
             else:
                 os.unlink(src)
             self._fsync_dir(os.path.dirname(dst))
-        new = folder + "/" + new if folder is not None else new
-        with self.settings.lock:  # pads that used the old name follow the file
-            for b, i in self._pads_using(name):
-                self.settings.data["pads"]["banks"][b]["pads"][i]["file"] = new
+        answer = folder + "/" + new if folder is not None else new
+        with self.settings.lock:  # pads that used the old name follow the file, each in its own spelling
+            for b, i in using:
+                pad = self.settings.data["pads"]["banks"][b]["pads"][i]
+                pad["file"] = pad["file"].partition("/")[0] + "/" + new if "/" in pad["file"] else new
             self.settings.save()
-        return {"name": new}
+        return {"name": answer}
 
     def get_pads(self, body, device, client):
         return self._pads_answer(device)

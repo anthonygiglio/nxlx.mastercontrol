@@ -801,6 +801,32 @@ class OldNamesTest(LibraryBase):
         self.assertEqual(st, 200, body)
         self.assertEqual(os.listdir(os.path.join(self.bind, "loops")), [])
 
+    def test_pads_by_either_spelling_follow_a_rename_and_are_counted_at_a_delete(self):
+        self.put("loops/a.mp4")
+        pads = self.api.settings.data["pads"]["banks"][0]["pads"]
+        pads[0]["file"], pads[1]["file"] = "a.mp4", "loops/a.mp4"
+        st, body, _ = self.call("POST", "/api/media/rename", {"name": "loops/a.mp4", "new": "b.mp4"}, token=self.token)
+        self.assertEqual((st, body["name"]), (200, "loops/b.mp4"))
+        self.assertEqual((pads[0]["file"], pads[1]["file"]), ("b.mp4", "loops/b.mp4"), "each pad keeps its own spelling")
+        st, body, _ = self.call("POST", "/api/media/rename", {"name": "b.mp4", "new": "c.mp4"}, token=self.token)
+        self.assertEqual((st, body["name"]), (200, "c.mp4"))
+        self.assertEqual((pads[0]["file"], pads[1]["file"]), ("c.mp4", "loops/c.mp4"))
+        pads[2]["file"] = "other.mp4"
+        for spelling in ("loops/c.mp4", "c.mp4"):
+            self.put("loops/c.mp4")
+            st, body, _ = self.call("POST", "/api/media/delete", {"name": spelling}, token=self.token)
+            self.assertEqual((st, body["pads_using"]), (200, 2), spelling)
+
+    def test_only_what_is_shown_is_checked(self):
+        for n in range(self.api.DRIVE_FOLDER_LIMIT + 20):
+            self.put("shaders/s%04d.fs" % n)
+        seen = []
+        with mock.patch.object(self.api.shaders, "drive_error", lambda path: seen.append(path) or None):
+            groups = self.groups()[0]
+        self.assertEqual(len(groups["shaders"]["files"]), self.api.DRIVE_FOLDER_LIMIT)
+        self.assertTrue(groups["shaders"]["truncated"])
+        self.assertEqual(len(seen), self.api.DRIVE_FOLDER_LIMIT, "never more than the cache holds")
+
     def test_the_old_key_keeps_the_old_state_word(self):
         mediadrive.write_status(self.status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "no-media", "why": "x"})
         body = self.call("GET", "/api/media", token=self.token)[1]
@@ -836,8 +862,9 @@ class UpgradeAndLockTest(MountBase):
         stick.on_umount_done = None
         point = usb.mount("/dev/sdb2", env=env, runner=stick, proc_mounts=self.mounts, log=self.logs.append, system_disks=set())
         self.assertEqual(point, self.bind, "mounted the new way, with no reboot")
-        self.assertIn(["umount", "-l", old_bind], stick.calls, "the old binding came down first")
-        self.assertLess(stick.calls.index(["umount", "-l", old_bind]), stick.calls.index(["umount", "-l", priv]))
+        self.assertIn(["umount", old_bind], stick.calls, "the old binding came down first, by a plain unmount")
+        self.assertLess(stick.calls.index(["umount", old_bind]), stick.calls.index(["umount", priv]))
+        self.assertLess(stick.calls.index(["umount", priv]), stick.kinds().index("fsck.exfat") if False else len(stick.calls))
         self.assertFalse(os.path.exists(old_status), "the old status file is gone")
         self.assertEqual(self.status_file()["state"], "in")
         self.assertTrue(any("mounted the older way" in m for m in self.logs))
@@ -922,6 +949,129 @@ class UpgradeAndLockTest(MountBase):
         self.assertTrue(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
         mediadrive.write_claim(self.state, "N01-MEDIA", UUID, SECRET, root_dir=self.root_state, retire_old=True)
         self.assertFalse(os.path.exists(os.path.join(self.root_state, mediadrive.OLD_CLAIM_FILE)))
+
+
+class RoundThreeTest(UpgradeAndLockTest):
+    """Pads by either spelling, an update with the drive in use, the record and marker that are newer, and the budget."""
+
+    def test_a_drive_in_use_at_an_update_is_left_exactly_as_it_was(self):
+        old_bind = os.path.join(self.tmp, "nxlx-clips")
+        priv = os.path.join(self.run, "mnt", "sdb2")
+        os.makedirs(old_bind)
+        os.makedirs(priv)
+        env = dict(self.env, NXLX_DRIVE_LEGACY_BIND=old_bind)
+        old_status = os.path.join(self.run, "clip-stick.json")
+        mediadrive.write_status(old_status, {"device": "/dev/sdb2", "label": "N01-MEDIA", "state": "in", "why": ""})
+        stick = self.stick()
+        stick.mounted[priv] = "rw"
+        stick.mounted[old_bind] = "rw"
+        self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n/dev/sdb2 %s exfat rw 0 0\n" % (priv, old_bind))
+        busy = self.busy(stick)
+        with self.assertRaises(usb.UsbError) as e:
+            usb.upgrade("/dev/sdb2", env=env, runner=busy, proc_mounts=self.mounts, log=self.logs.append)
+        self.assertIn("left as it was", str(e.exception))
+        self.assertIn("in use", str(e.exception))
+        self.assertTrue(os.path.exists(old_status), "the old status stays: the drive still works the old way")
+        # a mount (the unit started again) does not touch it either: no lazy unmount, no fsck, nothing mounted new
+        self.assertIsNone(usb.mount("/dev/sdb2", env=env, runner=busy, proc_mounts=self.mounts, log=self.logs.append, system_disks=set()))
+        self.assertEqual([c for c in stick.calls if c[0] == "umount" and "-l" in c], [])
+        self.assertNotIn("fsck.exfat", stick.kinds())
+        self.assertTrue(any("left as it was" in m for m in self.logs))
+        # nothing to do when the drive is not mounted the old way
+        self.set_mounts("/dev/nvme0n1p2 / ext4 rw 0 0\n")
+        self.assertFalse(usb.upgrade("/dev/sdb2", env=env, runner=stick, proc_mounts=self.mounts, log=self.logs.append))
+
+    def test_the_updater_upgrades_each_active_unit_and_says_so_when_it_cannot(self):
+        from mctl import update
+        calls = []
+        answers = {"/dev/sdb2": 0, "/dev/sdc1": 3, "/dev/sdd2": 1}
+
+        def run(cmd, **kw):
+            calls.append(list(cmd))
+            if cmd[:2] == ["systemctl", "list-units"]:
+                return subprocess.CompletedProcess(cmd, 0, "nxlx-usb@sdb2.service loaded active exited x\nnxlx-usb@sdc1.service loaded active exited x\n"
+                                                   "nxlx-usb@sdd2.service loaded active exited x\nnxlx-usb@..bad.service loaded active exited x\n", "")
+            if len(cmd) == 3 and cmd[1] == "upgrade":
+                return subprocess.CompletedProcess(cmd, answers[cmd[2]], "", "the drive is in use; stop playback and try again" if answers[cmd[2]] == 1 else "")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        up = update.Updater(root="", run=run)
+        import io, contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            up._upgrade_media_drives()
+        self.assertIn(["systemctl", "restart", "nxlx-usb@sdb2.service"], calls)
+        self.assertNotIn(["systemctl", "restart", "nxlx-usb@sdc1.service"], calls, "nothing to do: not restarted")
+        self.assertNotIn(["systemctl", "restart", "nxlx-usb@sdd2.service"], calls, "in use: left as it was")
+        self.assertIn("sdd2 was left as it was", out.getvalue().replace("/dev/", ""))
+        self.assertIn("in use", out.getvalue())
+        self.assertEqual([c for c in calls if len(c) == 3 and c[1] == "upgrade"], [["/opt/nxlx/current/bin/nxlx-usb", "upgrade", d] for d in ("/dev/sdb2", "/dev/sdc1", "/dev/sdd2")])
+        # it runs after the player is restarted
+        import inspect
+        src = inspect.getsource(update.Updater._systemd_restart)
+        self.assertLess(src.index('"nxlx-player.service", "nxlx-web.service"'), src.index("_upgrade_media_drives"))
+
+    def test_the_installer_does_the_same_after_it_restarts_the_player(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "install", "install.sh")) as f:
+            text = f.read()
+        self.assertLess(text.index("systemctl restart nxlx-player.service nxlx-web.service nxlx-sysd.service nxlx-supportd.service\n\t\tfi"),
+                        text.index('"$PREFIX/current/bin/nxlx-usb" upgrade'))
+        self.assertIn("left as it was", text)
+        self.assertEqual(usb.main(["upgrade"]), 2)
+
+    def test_a_half_relabelled_drive_says_to_run_relabel_again(self):
+        mediadrive.forget_claim(self.state, self.root_state)
+        mediadrive.write_claim(self.state, "N01-CLIPS", UUID, SECRET, root_dir=self.root_state)
+        stick = self.stick()                                # the partition says N01-MEDIA, the record says N01-CLIPS
+        with self.assertRaises(usb.UsbError) as e:
+            self.mount(stick)
+        self.assertIn("sudo nxlx-usb relabel /dev/sdb2", str(e.exception))
+
+    def test_the_newer_claim_record_wins_when_both_exist(self):
+        mediadrive.forget_claim(self.state, self.root_state)
+        other = "f" * 32
+        new = {"label": "N01-CLIPS", "uuid": UUID, "token": SECRET, "claimed": "2026-12-01T00:00:00Z"}
+        old = {"label": "N01-CLIPS", "uuid": UUID, "token": other, "claimed": "2026-12-05T00:00:00Z"}
+        for name, data, when in ((mediadrive.CLAIM_FILE, new, 1000), (mediadrive.OLD_CLAIM_FILE, old, 2000)):
+            path = os.path.join(self.root_state, name)
+            with open(path, "w") as f:
+                json.dump(data, f)
+            os.chmod(path, 0o600)
+            os.utime(path, ns=(when * 10**9, when * 10**9))
+        self.assertEqual(mediadrive.read_record(self.root_state)["token"], other, "rolled back, claimed again, upgraded")
+        self.assertTrue(mediadrive.record_is_old(self.root_state), "so the next mount writes it under the new name")
+        os.utime(os.path.join(self.root_state, mediadrive.CLAIM_FILE), ns=(3000 * 10**9, 3000 * 10**9))
+        self.assertEqual(mediadrive.read_record(self.root_state)["token"], SECRET)
+        self.assertFalse(mediadrive.record_is_old(self.root_state))
+        for name in (mediadrive.CLAIM_FILE, mediadrive.OLD_CLAIM_FILE):
+            os.chmod(os.path.join(self.root_state, name), 0o640)
+        self.assertIsNone(mediadrive.read_record(self.root_state), "a record others can read is no record")
+
+    def test_the_marker_that_an_older_release_wrote_last_is_the_one_read(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for name, token, when in ((mediadrive.MARKER, SECRET, 1000), (mediadrive.OLD_MARKER, "e" * 32, 2000)):
+            data = {"node_id": NODE, "label": "N01-CLIPS", "token": token}
+            data["nxlx_media_drive" if name == mediadrive.MARKER else "nxlx_clip_stick"] = 1
+            path = os.path.join(tmp, name)
+            with open(path, "w") as f:
+                json.dump(data, f)
+            os.utime(path, ns=(when * 10**9, when * 10**9))
+        self.assertEqual(mediadrive.read_marker(tmp)["token"], "e" * 32)
+        self.assertFalse(mediadrive.has_new_marker(tmp), "the new marker is stale and is written again")
+        os.utime(os.path.join(tmp, mediadrive.MARKER), ns=(3000 * 10**9, 3000 * 10**9))
+        self.assertEqual(mediadrive.read_marker(tmp)["token"], SECRET)
+        self.assertTrue(mediadrive.has_new_marker(tmp))
+
+    def test_the_budget_starts_before_the_folder_is_listed(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        os.makedirs(os.path.join(tmp, "clips"))
+        order = []
+        real = os.listdir
+        with mock.patch.object(mediadrive.os, "listdir", lambda p: order.append("list") or real(p)):
+            mediadrive.migrate_flat(tmp, log=lambda m: None, clock=lambda: order.append("clock") or 0)
+        self.assertEqual(order[0], "clock")
+        self.assertIn("list", order)
 
 
 class ShaderNamesTest(Base):

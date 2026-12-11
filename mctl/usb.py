@@ -283,7 +283,11 @@ def mount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", 
         # The drive is up the way a release before D152 mounted it (its clips folder bound at the old place), for example
         # after an update with the drive plugged in: take that down and mount it the new way, with no reboot.
         log("%s is mounted the older way (at %s); mounting it again as a media drive" % (devnode, _legacy_bind(env)))
-        unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log)
+        try:
+            unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log, strict=True)
+        except UsbError as e:                  # in use: no lazy unmount and no check on a live mount
+            log("%s; %s is left as it was" % (e, devnode))
+            return None
         mounts = read_mounts(proc_mounts)
     if any(dev == devnode for dev, _ in mounts):
         log("%s is already mounted" % devnode)
@@ -306,6 +310,10 @@ def mount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", 
             log("%s was not accepted as this node's media drive (its marker does not match); it is not mounted" % info.get("LABEL"))
             return None
         if point is None:
+            record = mediadrive.read_record(env.get("NXLX_ROOT_STATE_DIR", DEFAULT_ROOT_STATE))
+            if record is not None and record.get("label") != info.get("LABEL"):
+                raise UsbError("%s is this node's media drive but its label and its record do not agree (a relabel that was not "
+                               "finished); it is not mounted. Run the relabel again: sudo nxlx-usb relabel %s" % (info.get("LABEL"), devnode))
             raise UsbError("%s has the label and volume of this node's media drive but did not pass as it; it is not "
                            "mounted (look at the lines above; plug it in again, or claim it again)" % info.get("LABEL"))
         return point
@@ -523,6 +531,24 @@ def unmount(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts"
     return points
 
 
+def upgrade(devnode, env=None, runner=subprocess.run, proc_mounts="/proc/mounts", log=print):
+    """For an update with the drive plugged in: True when `devnode` was mounted the way a release before D152 did (its
+    clips folder bound at /media/nxlx-clips) and that is now taken down, so its unit can be restarted and mount it the new
+    way; False when there is nothing to do. The unmounts are plain ones: a drive in use (a clip held open) raises UsbError
+    and is left as it was, working the old way, until it is plugged in again."""
+    env = os.environ if env is None else env
+    if not DEVNODE.match(devnode or ""):
+        raise UsbError("refusing %r" % devnode)
+    legacy = _legacy_bind(env).rstrip("/")
+    if not any(dev == devnode and p.rstrip("/") == legacy for dev, p in read_mounts(proc_mounts)):
+        return False
+    try:
+        unmount(devnode, env=env, runner=runner, proc_mounts=proc_mounts, log=log, strict=True)
+    except UsbError as e:
+        raise UsbError("%s; %s was left as it was" % (e, devnode))
+    return True
+
+
 def forget_media_drive(env=None, proc_mounts="/proc/mounts"):
     """Remove this node's claim. Refused while the media drive is mounted: unplug it first (its unit then unmounts it)."""
     env = os.environ if env is None else env
@@ -695,6 +721,9 @@ def main(argv=None):
             state = claim(argv[1], force=len(argv) == 3)
             if state != "in":
                 return 1
+        elif len(argv) == 2 and argv[0] == "upgrade":
+            if not upgrade(argv[1]):
+                return 3                     # nothing to do
         elif len(argv) == 2 and argv[0] == "relabel":
             if relabel(argv[1]) != "in":
                 return 1
@@ -707,7 +736,7 @@ def main(argv=None):
                 if os.path.dirname(point.rstrip("/")) == base.rstrip("/"):
                     print(dev, point)
         else:
-            print("usage: nxlx-usb mount DEV | unmount DEV | list | claim DEV [--force] | relabel DEV | forget-media-drive (or forget-clip-stick)",
+            print("usage: nxlx-usb mount DEV | unmount DEV | list | claim DEV [--force] | relabel DEV | upgrade DEV | forget-media-drive (or forget-clip-stick)",
                   file=sys.stderr)
             return 2
     except (UsbError, OSError) as e:

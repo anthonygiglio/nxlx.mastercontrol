@@ -958,6 +958,22 @@ if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
 			systemctl restart nxlx-player.service nxlx-web.service nxlx-sysd.service nxlx-supportd.service
 		fi
 	fi
+	# A media drive plugged in during an update is still mounted the way the release before D152 did (its clips folder bound at
+	# /media/nxlx-clips). Now that the player has been restarted and holds no clip, take that down with plain unmounts and restart
+	# its unit, which mounts it the new way. A drive in use is left as it was, and this says so. (An update from the panel
+	# does the same in mctl/update.py, after its own restart of the player.)
+	if [ "$START" = 1 ]; then
+		for usb_unit in $(systemctl list-units --plain --no-legend --state=active 'nxlx-usb@*.service' 2>/dev/null | awk '{print $1}'); do
+			usb_dev="/dev/${usb_unit#nxlx-usb@}"; usb_dev="${usb_dev%.service}"
+			usb_rc=0
+			"$PREFIX/current/bin/nxlx-usb" upgrade "$usb_dev" || usb_rc=$?
+			case "$usb_rc" in
+				0) systemctl restart "$usb_unit" || log "the media drive on $usb_dev did not mount again; plug it in again" ;;
+				3) ;;
+				*) log "the media drive on $usb_dev was left as it was (it is in use); it keeps working the old way until: sudo systemctl restart $usb_unit" ;;
+			esac
+		done
+	fi
 	# The sound service moves to the new program even with --no-start, and is started where it was not running
 	# (it is idle until the Owner chooses a device): a box updated from before D96 gets it at once.
 	if [ "$START" = 1 ]; then systemctl restart nxlx-sound.service || log "the sound service did not start; see: journalctl -u nxlx-sound -n 30"

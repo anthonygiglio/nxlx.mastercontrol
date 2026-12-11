@@ -1050,11 +1050,33 @@ class Updater:
             # panel cannot tell it off and it would stay on the network; the unit's condition keeps it down there.
             self.run(["systemctl", "try-restart", "nxlx-link.service"], capture_output=True)
             self.run(["systemctl", "restart", "nxlx-player.service", "nxlx-web.service"], capture_output=True)
+            self._upgrade_media_drives()          # after the player let go of its clip, so a drive is no longer in use
             # The root helper last (J-055): a running nxlx-sysd keeps the code it started with, so an action a new release adds
             # (clear_update_backups) would answer "unknown command" until the next start. Safe here: the update runs in its own unit
             # (nxlx-update-*@.service, a separate cgroup), not inside the helper, and the panel has been restarted already. --no-block:
             # nothing waits for it, and try-restart starts nothing where the helper is not running.
             self.run(["systemctl", "try-restart", "--no-block", "nxlx-sysd.service"], capture_output=True)
+
+    def _upgrade_media_drives(self):
+        """A media drive plugged in during the update is still mounted the way the old release did (D152). For each active
+        nxlx-usb unit whose drive is, take that down with plain unmounts and restart the unit, which mounts it the new way. A
+        drive that cannot be let go (in use) is left as it was, and the update log says so."""
+        r = self.run(["systemctl", "list-units", "--plain", "--no-legend", "--state=active", "nxlx-usb@*.service"],
+                     capture_output=True, text=True)
+        for line in (getattr(r, "stdout", "") or "").splitlines():
+            parts = line.split()
+            m = re.fullmatch(r"nxlx-usb@(sd[a-z]{1,2}[0-9]{0,2})\.service", parts[0]) if parts else None
+            if not m:
+                continue
+            dev, unit = "/dev/" + m.group(1), parts[0]
+            u = self.run([self.prefix + "/current/bin/nxlx-usb", "upgrade", dev], capture_output=True, text=True)
+            if u.returncode == 0:
+                self.run(["systemctl", "restart", unit], capture_output=True)
+                print("nxlx-update: the media drive on %s was mounted again the new way" % dev, flush=True)
+            elif u.returncode != 3:
+                print("nxlx-update: the media drive on %s was left as it was (%s). It keeps working the old way; plug it in again "
+                      "or restart its unit when nothing is playing from it: sudo systemctl restart %s"
+                      % (dev, ((u.stderr or u.stdout) or "").strip()[-200:] or "in use", unit), flush=True)
 
     def configured_port(self):
         """The panel's port as the service sees it: /etc/nxlx/nxlx.env, else our environment, else 80."""
