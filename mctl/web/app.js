@@ -2355,10 +2355,10 @@
   }
   // Results are kept so the redraw after the last upload does not wipe an error message.
   function note(text) { S.uploadNotes = (S.uploadNotes || []).concat(text).slice(-8); }
-  function uploadFile(file, bar, label) {
+  function uploadFile(file, bar, label, folder) {
     return new Promise(function (resolve) {
       var xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/media/upload?name=' + encodeURIComponent(file.name));
+      xhr.open('POST', '/api/media/upload?name=' + encodeURIComponent(file.name) + (folder ? '&folder=' + encodeURIComponent(folder) : ''));
       xhr.setRequestHeader('X-MCTL-Request', '1');
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.upload.onprogress = function (e) { if (e.lengthComputable) bar.style.width = Math.round(100 * e.loaded / e.total) + '%'; };
@@ -2385,38 +2385,58 @@
     var details = info.details || S.media.map(function (n) { return { name: n, size: 0 }; });
     var uploads = h('div', { class: 'list', id: 'uploads' });
     (S.uploadNotes || []).forEach(function (t) { uploads.appendChild(h('div', { class: 'item' }, h('div', { class: 'k', text: t }))); });
+    var pickFolder = '';          // the folder of a media drive the next files go into ('' picks it by the file's type)
     var picker = h('input', { type: 'file', id: 'filepick', multiple: true, hidden: true, 'aria-label': 'Choose video or image files',
       accept: 'video/*,image/*,audio/*,.mkv,.mov,.mp4,.avi,.webm,.m4v,.mpg,.mpeg,.ts,.wmv,.mp3,.wav,.flac,.ogg,.m4a,.aac,.opus' });
+    var acceptAll = picker.accept;
     picker.addEventListener('change', function () {
-      var files = Array.prototype.slice.call(picker.files);
+      var files = Array.prototype.slice.call(picker.files), folder = pickFolder;
       picker.value = '';
       S.uploading = (S.uploading || 0) + files.length;
       files.reduce(function (chain, file) {
         var bar = h('div', {}); var label = h('div', { class: 'k', text: file.name + ' (' + megabytes(file.size) + ')' });
         uploads.appendChild(h('div', { class: 'item' }, h('div', { class: 'grow' }, label, h('div', { class: 'progress' }, bar))));
-        return chain.then(function () { return uploadFile(file, bar, label); }).then(function () { S.uploading -= 1; });
+        return chain.then(function () { return uploadFile(file, bar, label, folder); }).then(function () { S.uploading -= 1; });
       }, Promise.resolve()).then(refreshMedia);
     });
-    var items = details.map(function (d) {
-      return h('div', { class: 'item' },
-        h('span', {}, d.name, h('br'), h('span', { class: 'k', text: d.size ? megabytes(d.size) : '' })),
-        h('span', { class: 'row' },
-          h('button', { class: 'btn small', text: 'Play', disabled: !can('live') && !canGuest(), onclick: function (e) {
-            if (canGuest()) return guestSend('/api/play', { file: d.name }, 'Playing ' + d.name, e.currentTarget);      // a guest's own form (D80)
-            act('POST', '/api/play', { file: d.name }, function () { say('Playing ' + d.name); poll(); });
-          } }),
-          h('button', { class: 'btn small', text: 'Info', 'aria-label': 'Details of ' + d.name, onclick: function () {
-            say('Reading ' + d.name + '...');
-            act('POST', '/api/media/info', { name: d.name }, function (i) { say(describeClip(d.name, i)); });
+    // One row of the library. `group` is the folder of a media drive ("loops", "logos", ...) or '' for the node's own
+    // media folder. d.name is what the node is told (it holds the folder); d.label is what is shown.
+    function mediaRow(d, group) {
+      var label = d.label || d.name;
+      var isShader = group === 'shaders', isSvg = /\.svg$/i.test(label);
+      var play = isShader
+        ? h('button', { class: 'btn small', text: 'Play', 'aria-label': 'Play shader ' + label, disabled: !can('live') || !!d.error || !!d.unplayable, onclick: function () {
+          act('POST', '/api/shaders/play', { id: label }, function () { say('Playing ' + label); poll(); });
+        } })
+        : h('button', Object.assign({ class: 'btn small', text: 'Play', disabled: (!can('live') && !canGuest()) || isSvg, onclick: function (e) {
+          if (canGuest()) return guestSend('/api/play', { file: d.name }, 'Playing ' + label, e.currentTarget);      // a guest's own form (D80)
+          act('POST', '/api/play', { file: d.name }, function () { say('Playing ' + label); poll(); });
+        } }, group ? { 'aria-label': isSvg ? label + ' is laid over the picture, not played' : 'Play ' + label } : {}));      // the node's own list keeps the name Play
+      var over = group === 'logos' && can('live') ? h('button', { class: 'btn small', text: 'Lay over picture', 'aria-label': 'Lay ' + label + ' over the picture', onclick: function () {
+        // into the graphics store (the same checks as an upload), then a logo graphic that uses it; it is not shown until it is switched on
+        act('POST', '/api/graphics/file', { import: d.name, replace: true }, function (r) {
+          act('POST', '/api/graphics', { add: 'logo', set: { name: r.name.replace(/\.png$/i, ''), logo: { file: r.name } } }, function () {
+            say(label + ' is a logo graphic now. Switch it on under Text and logos.');
+          });
+        });
+      } }) : null;
+      return h('div', { class: 'item', 'data-file': d.name },
+        h('span', {}, label, h('br'), h('span', { class: 'k', text: d.size ? megabytes(d.size) : '' }),
+          d.error ? h('div', { class: 'k err', text: 'Not loaded: ' + d.error }) : null,
+          d.unplayable ? h('div', { class: 'k err', text: 'Cannot be played: ' + d.unplayable }) : null),
+        h('span', { class: 'row' }, play, over,
+          isShader || isSvg ? null : h('button', { class: 'btn small', text: 'Info', 'aria-label': 'Details of ' + label, onclick: function () {
+            say('Reading ' + label + '...');
+            act('POST', '/api/media/info', { name: d.name }, function (i) { say(describeClip(label, i)); });
           } }),
           full ? h('button', { class: 'btn small', text: 'Rename', onclick: function (e) {      // in place: no browser dialog
             var row = e.currentTarget.closest('.row');
-            var to = h('input', { class: 'text-input', 'aria-label': 'New name for ' + d.name, value: d.name, autocomplete: 'off' });
+            var to = h('input', { class: 'text-input', 'aria-label': 'New name for ' + label, value: label, autocomplete: 'off' });
             function back() { if (box.parentNode) box.parentNode.removeChild(box); row.hidden = false; }
             var box = h('div', { class: 'confirm renamebox' }, h('span', { text: 'New name' }), to, h('div', { class: 'row' },
               h('button', { class: 'btn on pri grow', text: 'Rename', onclick: function () {
                 var name = to.value.trim();
-                if (!name || name === d.name) return back();
+                if (!name || name === label) return back();
                 act('POST', '/api/media/rename', { name: d.name, new: name }, refreshMedia);
               } }),
               h('button', { class: 'btn grow', text: 'Cancel', onclick: back })));
@@ -2425,15 +2445,31 @@
             to.focus();
           } }) : null,
           full ? h('button', { class: 'btn small del', text: 'Delete', onclick: function (e) {
-            confirmRow('Delete ' + d.name + '? The file is removed from the node.', 'Delete', 'Keep it', function () {
+            confirmRow('Delete ' + label + '? The file is removed from the ' + (group ? 'media drive' : 'node') + '.', 'Delete', 'Keep it', function () {
               act('POST', '/api/media/delete', { name: d.name }, refreshMedia);
             }, e.currentTarget);
           } }) : null));
-    });
+    }
+    var items = details.map(function (d) { return mediaRow(d, ''); });
+    var groups = info.groups || null;      // a media drive is in: one card per folder (D152)
+    var FOLDER_ACCEPT = { loops: 'video/*,audio/*,.mkv,.mov,.mp4,.avi,.webm,.m4v,.mpg,.mpeg,.ts,.wmv,.mp3,.wav,.flac,.ogg,.m4a,.aac,.opus', movies: 'video/*,audio/*,.mkv,.mov,.mp4,.avi,.webm,.m4v,.mpg,.mpeg,.ts,.wmv',
+      stills: 'image/*,.png,.jpg,.jpeg,.bmp,.gif', logos: 'image/png,image/svg+xml,.png,.svg', shaders: '.fs' };
+    var FOLDER_HINT = { loops: 'Short clips that repeat.', movies: 'Long videos.', stills: 'Pictures.', logos: 'PNG or SVG with transparency. Lay one over the picture, or play a PNG on its own.',
+      shaders: 'ISF shaders (.fs). Each is checked before it can play; one that fails is listed with the reason and never loaded.' };
+    var groupCards = groups ? groups.map(function (g) {
+      var add = full ? h('button', { class: 'btn small', id: 'add-' + g.id, text: 'Add to ' + g.title, 'aria-label': 'Add files to ' + g.title, onclick: function () {
+        pickFolder = g.id; picker.accept = FOLDER_ACCEPT[g.id] || ''; picker.click();
+      } }) : null;
+      return h('div', { class: 'card media-group', id: 'group-' + g.id, 'data-group': g.id },
+        h('div', { class: 'row' }, h('div', { class: 'k sent grow', text: g.title + ' (' + g.files.length + ')' }), add),
+        h('div', { class: 'k', text: FOLDER_HINT[g.id] || '' }),
+        h('div', { class: 'list' }, g.files.length ? g.files.map(function (d) { return mediaRow(d, g.id); }) : h('div', { class: 'k', text: 'Nothing here yet.' })),
+        g.truncated ? h('div', { class: 'k', text: 'Only the first ' + g.files.length + ' files are shown.' }) : null);
+    }) : null;
     // Quick play (the old Video tab): everything in the folder, or the clips whose names start with a number
     // ("01_intro.mp4" is clip 01), looping or once. Uses the same presets as OSC and autostart.
     var numbers = [];
-    S.media.forEach(function (n) { var m = /^([0-9]{2})/.exec(n); if (m && numbers.indexOf(m[1]) < 0) numbers.push(m[1]); });
+    S.media.forEach(function (n) { if (/^[a-z]+\//.test(n) && !/^loops\//.test(n)) return; var m = /^([0-9]{2})/.exec(n.replace(/^loops\//, '')); if (m && numbers.indexOf(m[1]) < 0) numbers.push(m[1]); });
     numbers.sort();
     var preset = function (name, label) { act('POST', '/api/play', { preset: name }, function (d) { say('Playing ' + label + ' (' + d.files + ' clip' + (d.files === 1 ? '' : 's') + ')'); poll(); }); };
     var numSel = numbers.length ? h('select', { class: 'text-input', id: 'numsel', 'aria-label': 'Clip number' }, numbers.map(function (n) { return h('option', { value: n, text: n + '_' }); })) : null;
@@ -2450,7 +2486,7 @@
         h('button', { class: 'btn small grow', id: 'playnum', text: 'Loop', onclick: function () { preset('startless' + numSel.value, numSel.value + '_'); } }),
         h('button', { class: 'btn small grow', id: 'playnumonce', text: 'Once', onclick: function () { preset('startlessonce' + numSel.value, numSel.value + '_ once'); } })) : null) : null;
     // Slideshow (the old Presenter tab): the pictures of the media folder or of a USB drive, one after another.
-    var imagesHere = S.media.filter(function (n) { return /\.(png|jpe?g|bmp|gif)$/i.test(n); }).length;
+    var imagesHere = S.media.filter(function (n) { return /\.(png|jpe?g|bmp|gif)$/i.test(n) && (!/^[a-z]+\//.test(n) || /^stills\//.test(n)); }).length;
     var drives = (info.usb || []).filter(function (d) { return d.files.some(function (f) { return /\.(png|jpe?g|bmp|gif)$/i.test(f.name); }); });
     var slideshow = null;
     if (can('live') && (imagesHere || drives.length)) {
@@ -2476,14 +2512,14 @@
     }
     return h('div', { class: 'screen', id: 'libraryscreen' },
       h('div', { class: 'row libhead' }, h('button', { class: 'btn small', text: 'Refresh', onclick: refreshMedia })),
-      info.clip_stick && info.clip_stick.text ? h('div', { class: 'card', id: 'clipstick' }, h('div', { class: 'k', text: info.clip_stick.text })) : null,
+      info.media_drive && info.media_drive.text ? h('div', { class: 'card', id: 'mediadrive' }, h('div', { class: 'k', text: info.media_drive.text })) : null,
       quick,
       liveInputCard(),
       slideshow,
       full ? h('div', { class: 'card' },
         h('div', { class: 'k', id: 'freeline', text: (info.free !== undefined ? megabytes(info.free) + ' free' : '') + (info.max_upload ? ' \u00b7 largest file ' + megabytes(info.max_upload) : '') }),
-        picker, h('button', { class: 'btn on pri', id: 'uploadbtn', text: 'Upload clips', onclick: function () { picker.click(); } }), uploads) : null,
-      h('div', { class: 'card' }, h('div', { class: 'list' }, items.length ? items : h('div', { class: 'k', text: 'No clips yet. Upload some, or play them straight from a USB drive.' }))),
+        picker, h('button', { class: 'btn on pri', id: 'uploadbtn', text: groups ? 'Upload files' : 'Upload clips', onclick: function () { pickFolder = ''; picker.accept = acceptAll + (groups ? ',.svg,.fs' : ''); picker.click(); } }), uploads) : null,
+      groupCards ? groupCards : h('div', { class: 'card' }, h('div', { class: 'list' }, items.length ? items : h('div', { class: 'k', text: 'No clips yet. Upload some, or play them straight from a USB drive.' }))),
       (info.usb || []).map(function (drive) {
         return h('div', { class: 'card usb-drive', 'data-drive': drive.drive },
           h('div', { class: 'k sent', text: 'USB drive: ' + drive.drive + ' (read only, plays straight from the drive)' }),

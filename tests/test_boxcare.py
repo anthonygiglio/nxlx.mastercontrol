@@ -1482,15 +1482,15 @@ class FactoryResetTest(Base):
         self.assertEqual(self.reset(confirm="factory-reset", media="keep")[0], 200)       # keeping them is fine
         self.assertEqual(os.listdir(stick), ["show.mp4"])
 
-    def test_a_claimed_clip_stick_keeps_every_clip_even_while_it_reads_missing(self):
-        """D143: the stick can be plugged in at any moment, so a node with a claimed clip stick never empties its media
+    def test_a_claimed_media_drive_keeps_every_clip_even_while_it_reads_missing(self):
+        """D143: the stick can be plugged in at any moment, so a node with a claimed media drive never empties its media
         folder, whichever folder that is just now."""
-        from mctl import clipstick
+        from mctl import mediadrive
         state = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, state, True)
-        clipstick.write_claim(state, "N01-CLIPS", "", "00112233445566778899aabbccddeeff", root_dir=state)
-        self.api.clip_chooser = clipstick.Chooser(self.media, os.path.join(state, "clips"), state, os.path.join(state, "s.json"), ttl=0)
-        self.assertEqual(self.api.clip_stick_state()["state"], "missing")
+        mediadrive.write_claim(state, "N01-MEDIA", "", "00112233445566778899aabbccddeeff", root_dir=state)
+        self.api.drive_chooser = mediadrive.Chooser(self.media, os.path.join(state, "clips"), state, os.path.join(state, "s.json"), ttl=0)
+        self.assertEqual(self.api.media_drive_state()["state"], "missing")
         media = sorted(os.listdir(self.media))
         st, out = self.reset(confirm="factory-reset", media="delete")
         self.assertEqual(st, 409, out)
@@ -1506,7 +1506,7 @@ class FactoryResetTest(Base):
         media, flipped = self.media, []
 
         class Flip:
-            clip_dir = "/nonexistent-clips"
+            bind_dir = "/nonexistent-clips"
 
             def choose(self):
                 return (elsewhere if flipped else media), {"state": "none", "label": None, "text": ""}
@@ -1519,7 +1519,7 @@ class FactoryResetTest(Base):
 
             def claimed(self):
                 return False
-        self.api.clip_chooser = Flip()
+        self.api.drive_chooser = Flip()
         real_stop = self.api.vibes.stop
         self.api.vibes.stop = lambda: flipped.append(1) or real_stop()     # runs after the check, before the delete
         st, out = self.reset(confirm="factory-reset", media="delete")

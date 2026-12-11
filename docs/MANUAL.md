@@ -93,6 +93,18 @@ Play > Library > **Upload clips** (full access). Video and image files only. Upl
 
 ![Media screen](images/ui/media.png)
 
+**The media drive.** A USB drive can be the node's own, writable library (D143, D152). Format it exFAT, label it `N01-MEDIA` (the node's number; an older `N01-CLIPS` label still works), plug it in, and on the node run `sudo nxlx-usb claim /dev/sdX2` (the installer prints the line). The node checks the drive, makes the same folders on every drive, and shows them in Play > Library as five groups:
+
+| Folder on the drive | What it holds | In the library |
+| --- | --- | --- |
+| `media/loops` | short clips that repeat | Loops: Play, Info, Rename, Delete |
+| `media/movies` | long videos | Movies |
+| `media/stills` | pictures | Stills; the slideshow shows these |
+| `media/logos` | PNG or SVG pictures with transparency | Logos: **Lay over picture** puts one on the screen as a logo graphic (switch it on under Text and logos); a PNG also plays on its own |
+| `media/shaders` | ISF shader files (`.fs`) | Shaders: each is checked like an import; one that fails shows the reason and cannot be played |
+
+Only the `media` folder is read or written by the node; a README at the top of the drive says the same. **Add to Loops** (and the other groups) uploads into that folder; **Upload files** picks the folder from the file's type. Play all and play by number use the loops. If the drive is out, the library shows the test clips on the node's SD card, and uploads are refused until it is back. A drive made before this release (label `N01-CLIPS`, a flat `clips` folder at its top) keeps working: on its first mount the node moves the media files of that `clips` folder into the folders, by type and size only (pictures to stills, video and sound larger than 2 GiB to movies, everything else to loops; a name that is already taken gets " (2)" and the log says so). Files in `clips` that are not media, and its subfolders, stay in `clips`; apart from that the node shows and changes nothing outside `media`. Names with no folder (in pads, the schedule, autostart and scenes) still find their file: the node looks in loops, then movies, then stills. The old marker and claim stay, so an older release still knows the drive. To change the label to `N01-MEDIA` without touching the files: `sudo nxlx-usb relabel /dev/sdX2` (it needs the drive not in use: stop playback first). `sudo nxlx-usb forget-media-drive` (the old `forget-clip-stick` still works) makes the node stop expecting it. Not yet run on a node.
+
 Clips live in `/var/lib/nxlx/video`. **If you turn on the read-only root (`sudo nxlx-rootfs enable`), move media to a second disk or USB drive first**: everything on the system disk is lost at reboot afterwards, and the command refuses if media is on the system disk.
 
 ### Prepare your clips

@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 
 from . import dmx as dmx_mod, hardware, midi as midi_mod, netcfg, osc as osc_mod, presence as presence_mod, presets, profile as tiers_mod, streams as streams_mod, themes as themes_mod
 from . import auth as auth_mod
-from . import clipstick, locks, paths, rootfs
+from . import locks, mediadrive, paths, rootfs
 from . import policy
 from . import tz as tz_mod
 from . import screenmode
@@ -66,6 +66,22 @@ def valid_name(name):
         return False
     # U+FFFD is what invalid UTF-8 from a client turns into: a name that is not really a name
     return "\ufffd" not in name and not any(unicodedata.category(ch) in ("Cc", "Cf", "Cs", "Co", "Cn") for ch in name)
+
+
+def split_ref(name):
+    """How a file of the media library is named. A plain name ("a.mp4") is a file in the node's media folder. On a media
+    drive (D152) a file is "folder/name" with the folder one of mediadrive.FOLDERS ("loops/a.mp4"). Returns (folder or
+    None, name), or None when it is neither."""
+    if not isinstance(name, str):
+        return None
+    if "/" in name:
+        folder, _, base = name.partition("/")
+        return (folder, base) if folder in mediadrive.FOLDERS and valid_name(base) else None
+    return (None, name) if valid_name(name) else None
+
+
+def valid_ref(name):
+    return split_ref(name) is not None
 
 
 class ApiError(Exception):
@@ -228,7 +244,7 @@ class Api:
         self.theme_store = themes_mod.Store(addons_dir)     # the owner's own themes (System > Look, "Add a theme")
         if addons_dir:
             self.theme_store.load(self.themes)              # so the store knows the file of each; what is there already stays
-        self.clip_chooser = None   # the node's clip stick (D143): set by server.build; None means the folder given here
+        self.drive_chooser = None   # the node's media drive (D143): set by server.build; None means the folder given here
         self.media_dir = media_dir
         self.usb_root = usb_root or os.environ.get("NXLX_USB_BASE", "/media/nxlx")     # one folder per mounted drive
         self.usb_link = usb_link or os.environ.get("NXLX_USB_DIR", "/media/usb")      # the newest drive, for the old presets
@@ -516,43 +532,90 @@ class Api:
 
     @property
     def media_dir(self):
-        """The media folder now: the clips folder on the node's own clip stick while it is mounted, else the folder the
+        """The media folder now: the media folder on the node's own media drive while it is mounted, else the folder the
         node was started with (the SD card's), D143. Read again on every use, so pulling the stick changes it."""
-        chooser = self.__dict__.get("clip_chooser")
+        chooser = self.__dict__.get("drive_chooser")
         return chooser.media_dir() if chooser is not None else self.__dict__.get("_sd_media_dir")
 
     @media_dir.setter
     def media_dir(self, value):
         self._sd_media_dir = value
 
-    def clip_stick_state(self):
-        """{"state": none|in|checking|read-only|no-clips|missing, "label", "text"}: what the panel says about the clip
+    def media_drive_state(self):
+        """{"state": none|in|checking|read-only|no-media|missing, "label", "text"}: what the panel says about the clip
         stick (D143)."""
         return self._media_now()[1]
 
     def _media_now(self):
-        """(media folder, clip stick state) read once, together: an operation that uses the folder more than once
+        """(media folder, media drive state) read once, together: an operation that uses the folder more than once
         uses this one answer, so the stick going in or out halfway cannot split it between two folders."""
-        chooser = self.__dict__.get("clip_chooser")
+        chooser = self.__dict__.get("drive_chooser")
         if chooser is None:
             return self.__dict__.get("_sd_media_dir"), {"state": "none", "label": None, "text": ""}
         return chooser.choose()
 
-    def clip_stick_claimed(self):
-        chooser = self.__dict__.get("clip_chooser")
+    def media_drive_claimed(self):
+        chooser = self.__dict__.get("drive_chooser")
         return chooser is not None and chooser.claimed()
 
+    def is_drive_root(self, root):
+        """True when `root` is the media folder of the node's media drive (D152): its files are in folders."""
+        chooser = self.__dict__.get("drive_chooser")
+        return bool(chooser is not None and root and os.path.realpath(root) == chooser.bind_dir)
+
+    def _drive_folder(self, root, folder):
+        """The path of one folder of the media drive, only when `root` is the drive's media folder and the folder is a
+        real one (no link), else None."""
+        if folder not in mediadrive.FOLDERS or not self.is_drive_root(root):
+            return None
+        path = os.path.join(os.path.realpath(root), folder)
+        return path if not os.path.islink(path) and os.path.isdir(path) and os.path.realpath(path) == path else None
+
+    def drive_folder(self, folder):
+        """The path of one folder of the media drive now (loops, movies, stills, logos, shaders), or None when no drive
+        is in."""
+        return self._drive_folder(self.media_dir, folder)
+
     def resolve_media(self, name, root=None):
-        """A media file by name, guaranteed to live inside the media folder (`root`, resolved, when the caller holds one)."""
-        if not valid_name(name):
+        """A media file by name, guaranteed to live inside the media folder (`root`, resolved, when the caller holds one).
+        On a media drive the name is "folder/name" (D152) and the file lives in that folder of the drive. A plain name
+        (a pad, a schedule entry or an old client from before the drive had folders) is looked for in loops, then movies,
+        then stills."""
+        ref = split_ref(name)
+        if ref is None:
             raise bad("invalid file name")
-        if not name.lower().endswith(MEDIA_EXTENSIONS):
+        folder, base = ref
+        if not base.lower().endswith(MEDIA_EXTENSIONS):
             raise bad("not a media file")
         root = root or os.path.realpath(self.media_dir)
-        path = os.path.realpath(os.path.join(root, name))
+        if folder is not None:
+            if folder not in mediadrive.PLAYABLE_FOLDERS or not base.lower().endswith(mediadrive.EXTENSIONS[folder]):
+                raise bad("not a media file")
+            root = self._drive_folder(root, folder)
+            if root is None:
+                raise ApiError(404, "file not found")
+        elif self.is_drive_root(root):
+            found = self._plain_on_drive(root, base)
+            if found is None:
+                raise ApiError(404, "file not found")
+            return found
+        path = os.path.realpath(os.path.join(root, base))
         if os.path.dirname(path) != root or not os.path.isfile(path):
             raise ApiError(404, "file not found")
         return path
+
+    PLAIN_FOLDERS = ("loops", "movies", "stills")      # where a name with no folder is looked for on a media drive
+
+    def _plain_on_drive(self, root, base):
+        """The real path of the plain name `base` in the first of loops, movies and stills that holds it, or None."""
+        for folder in self.PLAIN_FOLDERS:
+            where = self._drive_folder(root, folder)
+            if where is None or not base.lower().endswith(mediadrive.EXTENSIONS[folder]):
+                continue
+            path = os.path.realpath(os.path.join(where, base))
+            if os.path.dirname(path) == where and os.path.isfile(path):
+                return path
+        return None
 
     def usb_drives(self):
         """Media files at the top level of each mounted USB drive: [{"drive": label, "files": [{"name", "size"}]}].
@@ -602,7 +665,12 @@ class Api:
         return path
 
     def media_list(self, root=None):
+        """The names of the media files of the media folder. On a media drive: "folder/name" for each file of loops,
+        movies, stills and logos (a PNG; an SVG is laid over the picture, not played)."""
         root = root or self.media_dir
+        if self.is_drive_root(root):
+            return [g_name for g in self._drive_groups(root) if g["id"] in mediadrive.PLAYABLE_FOLDERS
+                    for g_name in (f["name"] for f in g["files"]) if g_name.lower().endswith(MEDIA_EXTENSIONS)]
         try:
             names = sorted(n for n in os.listdir(root)
                            if not n.startswith(".") and n.lower().endswith(MEDIA_EXTENSIONS)
@@ -610,6 +678,44 @@ class Api:
         except OSError:
             names = []
         return names
+
+    DRIVE_FOLDER_LIMIT = 500          # files shown per folder of a media drive
+
+    def _drive_groups(self, root):
+        """[{"id", "title", "files": [{"name": "loops/a.mp4", "label": "a.mp4", "size", "modified"}], "truncated"}] for the
+        five folders of the media drive, in order. The drive is untrusted: each folder is read at most USB_SCAN_LIMIT
+        entries deep, only plain files of the folder's own types are listed, and nothing outside media/ is looked at. A
+        shader carries "error" (the reason it is refused, or None): the same check as an import."""
+        groups = []
+        for folder in mediadrive.FOLDERS:
+            base = self._drive_folder(root, folder)
+            files, seen = [], 0
+            if base is not None:
+                try:
+                    with os.scandir(base) as it:
+                        for e in it:
+                            seen += 1
+                            if seen > USB_SCAN_LIMIT:
+                                break
+                            if (e.name.startswith(".") or not e.name.lower().endswith(mediadrive.EXTENSIONS[folder]) or not valid_name(e.name)
+                                    or e.is_symlink() or not e.is_file()):
+                                continue
+                            try:
+                                st = e.stat()
+                            except OSError:
+                                continue
+                            files.append({"name": folder + "/" + e.name, "label": e.name, "size": st.st_size, "modified": int(st.st_mtime)})
+                except OSError:
+                    pass
+            files.sort(key=lambda f: f["label"].lower())
+            shown = files[:self.DRIVE_FOLDER_LIMIT]            # cut first: only what is shown is checked (the check cache holds more)
+            if folder == "shaders":
+                for item in shown:
+                    item["error"] = self.shaders.drive_error(os.path.join(base, item["label"]))
+                    item["unplayable"] = self.shaders.unplayable_reason(item["label"])
+            groups.append({"id": folder, "title": mediadrive.TITLES[folder], "files": shown,
+                           "truncated": seen > USB_SCAN_LIMIT or len(files) > self.DRIVE_FOLDER_LIMIT})
+        return groups
 
     PLAYER_LOADS = ("play", "play_pipe", "clear")
 
@@ -1064,31 +1170,46 @@ class Api:
         power cut or a killed service. Safe whenever no upload is running (we hold the lock or are starting)."""
         removed = 0
         root = root or self.media_dir
-        try:
-            names = os.listdir(root)
-        except OSError:
-            return 0
-        for n in names:
-            if n.startswith(".upload-"):
-                try:
-                    os.unlink(os.path.join(root, n))
-                    removed += 1
-                except OSError:
-                    pass
+        places = [root]
+        if self.is_drive_root(root):
+            places += [p for p in (self._drive_folder(root, f) for f in mediadrive.FOLDERS) if p]
+        for place in places:
+            try:
+                names = os.listdir(place)
+            except OSError:
+                continue
+            for n in names:
+                if n.startswith(".upload-"):
+                    try:
+                        os.unlink(os.path.join(place, n))
+                        removed += 1
+                    except OSError:
+                        pass
         return removed
 
     def media(self, body, device, client):
-        details = []
-        root, clip_stick = self._media_now()
-        for name in self.media_list(root):
-            try:
-                st = os.stat(os.path.join(root, name))
-                details.append({"name": name, "size": st.st_size, "modified": int(st.st_mtime)})
-            except OSError:
-                pass
-        return {"files": [d["name"] for d in details], "details": details, "free": self._free_at(root),
-                "max_upload": MAX_UPLOAD_BYTES, "usb": self.usb_drives(), "clip_stick": clip_stick,
-                "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb"}
+        details, groups = [], None
+        root, media_drive = self._media_now()
+        if self.is_drive_root(root):
+            groups = self._drive_groups(root)
+            for g in groups:
+                if g["id"] in mediadrive.PLAYABLE_FOLDERS:
+                    details += [dict(f) for f in g["files"] if f["name"].lower().endswith(MEDIA_EXTENSIONS)]
+        else:
+            for name in self.media_list(root):
+                try:
+                    st = os.stat(os.path.join(root, name))
+                    details.append({"name": name, "size": st.st_size, "modified": int(st.st_mtime)})
+                except OSError:
+                    pass
+        out = {"files": [d["name"] for d in details], "details": details, "free": self._free_at(root),
+               "max_upload": MAX_UPLOAD_BYTES, "usb": self.usb_drives(), "media_drive": media_drive,
+               "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb"}
+        if groups is not None:          # a media drive is in: its folders are the library's groups (D152)
+            out["groups"] = groups
+        # the key before D152, for clients that still read it, with its own word for the state (it said no-clips)
+        out["clip_stick"] = dict(media_drive, state="no-clips" if media_drive.get("state") == "no-media" else media_drive.get("state"))
+        return out
 
     def _safe_new_name(self, name):
         if not valid_name(name):
@@ -1097,27 +1218,66 @@ class Api:
             raise bad("only video, image and audio files: " + ", ".join(MEDIA_EXTENSIONS))
         return name
 
-    def upload(self, name, length, read, replace=False, check=None, clock=time.monotonic):
+    def _upload_folder(self, name, folder, layout):
+        """The folder of the media drive a new file goes into, from the folder asked for or, without one, from its type.
+        None without a drive. Raises 400 for a file the folder does not hold."""
+        if not layout:
+            if folder not in (None, ""):
+                raise bad("this node has no media drive, so there are no folders")
+            return None
+        lower = name.lower()
+        if folder in (None, ""):
+            if lower.endswith(mediadrive.IMAGE_EXTENSIONS):
+                return "stills"
+            if lower.endswith(".svg"):
+                return "logos"
+            if lower.endswith(".fs"):
+                return "shaders"
+            if lower.endswith(mediadrive.VIDEO_EXTENSIONS + mediadrive.AUDIO_EXTENSIONS):
+                return "loops"
+            raise bad("not a file the media drive holds: video, sound, picture, SVG logo or .fs shader")
+        if folder not in mediadrive.FOLDERS:
+            raise bad("folder must be one of %s" % ", ".join(mediadrive.FOLDERS))
+        if not lower.endswith(mediadrive.EXTENSIONS[folder]):
+            raise bad("%s holds %s files" % (mediadrive.TITLES[folder], ", ".join(mediadrive.EXTENSIONS[folder])))
+        return folder
+
+    def upload(self, name, length, read, replace=False, check=None, clock=time.monotonic, folder=None):
         """Store a file from a stream. `read(n)` returns up to n bytes (b'' at the end); `check()` is
-        called between chunks and may raise ApiError to abandon the upload (device revoked)."""
-        name = self._safe_new_name(name)
+        called between chunks and may raise ApiError to abandon the upload (device revoked). On a media drive the
+        file goes into `folder` (loops, movies, stills, logos or shaders), or the one its type belongs in."""
+        where, media_drive = self._media_now()
+        layout = self.is_drive_root(where)
+        if not valid_name(name):
+            raise bad("invalid file name")
+        if layout:
+            folder = self._upload_folder(name, folder, True)
+        else:
+            self._upload_folder(name, folder, False)
+            name = self._safe_new_name(name)
         if not isinstance(length, int) or length <= 0:
             raise ApiError(411, "Content-Length required")
         if length > MAX_UPLOAD_BYTES:
             raise ApiError(413, "file is larger than the %d MB limit" % (MAX_UPLOAD_BYTES // (1024 * 1024)))
-        where, clip_stick = self._media_now()
-        if clip_stick["state"] in clipstick.REFUSE_TEXT:      # a claimed stick that cannot take it: never onto the SD instead
-            raise ApiError(409, clipstick.REFUSE_TEXT[clip_stick["state"]])
+        if folder == "shaders" and length > self.shaders.max_source():
+            raise ApiError(413, "a shader file is at most %d KB" % (self.shaders.max_source() // 1024))
+        if media_drive["state"] in mediadrive.REFUSE_TEXT:      # a claimed stick that cannot take it: never onto the SD instead
+            raise ApiError(409, mediadrive.REFUSE_TEXT[media_drive["state"]])
         root = os.path.realpath(where)
         try:
             os.makedirs(root, exist_ok=True)
         except OSError as e:
             raise ApiError(500, "media folder is not writable: %s" % (e.strerror or e))
+        top = root
+        if folder is not None:
+            root = self._drive_folder(root, folder)
+            if root is None:
+                raise ApiError(409, "the %s folder of the media drive is missing; plug the drive in again" % folder)
         if not self._upload_lock.acquire(blocking=False):
             raise ApiError(409, "another upload is in progress")
         tmp = None
         try:
-            self.sweep_stale_uploads(root)  # any .upload-* file now is left over from a crash: no upload is running
+            self.sweep_stale_uploads(top)   # any .upload-* file now is left over from a crash: no upload is running
             if length + FREE_SPACE_RESERVE > self._free_at(root):
                 raise ApiError(507, "not enough free space on the node")
             final = os.path.join(root, name)
@@ -1144,10 +1304,17 @@ class Api:
                 os.fsync(out.fileno())
             if got != length:
                 raise ApiError(400, "upload was cut short (%d of %d bytes)" % (got, length))
+            if folder == "shaders":         # the same checks as the shader import (D152): a bad one is refused and never stored
+                with open(tmp, "rb") as f:
+                    data = f.read(length)
+                try:
+                    self.shaders.check_upload(data)
+                except ValueError as e:
+                    raise ApiError(422, "%s: %s" % (name, e))
             try:
                 os.chmod(tmp, 0o664)
             except OSError as e:
-                if not clipstick.is_unsupported(e):   # exFAT (the clip stick) refuses modes: the mount's own mask applies
+                if not mediadrive.is_unsupported(e):   # exFAT (the media drive) refuses modes: the mount's own mask applies
                     raise
             with self._media_lock:
                 if replace:
@@ -1158,7 +1325,7 @@ class Api:
                     except FileExistsError:
                         raise ApiError(409, "a file with that name appeared during the upload")
                     except OSError as e:
-                        if not clipstick.is_unsupported(e):
+                        if not mediadrive.is_unsupported(e):
                             raise
                         # exFAT has no hard links. Every write to the media folder holds this lock, so a name that is
                         # free now stays free until the rename.
@@ -1169,7 +1336,7 @@ class Api:
                         os.unlink(tmp)
                 tmp = None
             self._fsync_dir(root)
-            return {"name": name, "size": length}
+            return {"name": folder + "/" + name if folder else name, "size": length}
         except (TimeoutError, ConnectionError):
             raise ApiError(400, "upload interrupted")
         except OSError as e:
@@ -1271,13 +1438,47 @@ class Api:
     def graphics_file_change(self, body, device, client):
         """POST /api/graphics/file: {"delete": "name.png"} or {"rename": "name.png", "new": "other.png"}."""
         try:
+            if isinstance(body.get("import"), str) and set(body) <= {"import", "replace"}:
+                return self.logo_to_graphics(body["import"], body.get("replace", False))
             if isinstance(body.get("delete"), str) and "rename" not in body:
                 return self.graphics.delete(body["delete"])
             if isinstance(body.get("rename"), str) and "delete" not in body:
                 return self.graphics.rename(body["rename"], body.get("new"))
         except self.raster.RasterError as e:
             raise ApiError(e.status, e.message)
-        raise bad("send {delete: name} or {rename: name, new: name}")
+        raise bad("send {delete: name}, {rename: name, new: name} or {import: logos/name.png}")
+
+    def logo_to_graphics(self, ref, replace=False):
+        """A PNG or SVG from the media drive's logos folder into the graphics store, so it can be laid over the picture
+        (D152). It goes through the same pipeline as an upload: the type is taken from the bytes, the helper makes a new
+        PNG from the pixels (transparency kept), nothing else of the file survives."""
+        if not isinstance(replace, bool):
+            raise bad("replace must be true or false")
+        parts = split_ref(ref)
+        if parts is None or parts[0] != "logos" or not parts[1].lower().endswith(mediadrive.EXTENSIONS["logos"]):
+            raise bad("choose a PNG or SVG from the logos folder of the media drive")
+        folder = self.drive_folder("logos")
+        if folder is None:
+            raise ApiError(404, "no media drive is in")
+        path = os.path.join(folder, parts[1])
+        if os.path.islink(path) or not os.path.isfile(path):
+            raise ApiError(404, "file not found")
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+            with os.fdopen(fd, "rb") as f:
+                if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+                    raise ApiError(404, "file not found")
+                data = f.read(self.raster.MAX_PICTURE_BYTES + 1)
+        except OSError as e:
+            raise ApiError(404, "cannot read that file: %s" % (e.strerror or e))
+        if len(data) > self.raster.MAX_PICTURE_BYTES:
+            raise ApiError(413, "A picture may be at most %d MB." % (self.raster.MAX_PICTURE_BYTES // (1024 * 1024)))
+        if not self._upload_lock.acquire(blocking=False):
+            raise ApiError(409, "another upload is in progress")
+        try:
+            return self.graphics.store(parts[1], data, replace=replace)
+        finally:
+            self._upload_lock.release()
 
     def graphics_thumb(self, name):
         try:
@@ -1376,39 +1577,84 @@ class Api:
         """The path of a real (non-link) media file called `name` in `root` (the folder the caller resolved once);
         links are refused so a delete or rename can never act on something other than the name the user saw."""
         root = root or os.path.realpath(self.media_dir)
-        self.resolve_media(name, root)
+        ref = split_ref(name)
+        if ref is not None and ref[0] is not None:
+            # a file of the media drive's folders (D152): any type that folder holds (an SVG logo, a shader)
+            folder, base = ref
+            if not base.lower().endswith(mediadrive.EXTENSIONS[folder]):
+                raise bad("not a file of the %s folder" % folder)
+            where = self._drive_folder(root, folder)
+            plain = os.path.join(where, base) if where else None
+            if plain is None or not os.path.lexists(plain):
+                raise ApiError(404, "file not found")
+            if os.path.islink(plain):
+                raise ApiError(409, "%s is a link; change it on the node, not from here" % name)
+            if not os.path.isfile(plain):
+                raise ApiError(404, "file not found")
+            return plain
+        found = self.resolve_media(name, root)
         plain = os.path.join(root, name)
+        if ref is not None and ref[0] is None and self.is_drive_root(root):      # a plain name on a drive: where it was found
+            plain = os.path.join(os.path.dirname(found), name)
         if os.path.islink(plain):
             raise ApiError(409, "%s is a link; change it on the node, not from here" % name)
         return plain
 
-    def _pads_using(self, name):
-        return [(b, i) for b, bank in enumerate(self.settings.data["pads"]["banks"])
-                for i, p in enumerate(bank["pads"]) if p.get("file") == name]
+    def _pads_using(self, name, path=None, root=None):
+        """The pads (bank, index) that hold the file `name`: by the same spelling, and, with the real `path` of the file
+        (a media drive), by any other spelling of it ("a.mp4" and "loops/a.mp4" are one file)."""
+        hits = []
+        for b, bank in enumerate(self.settings.data["pads"]["banks"]):
+            for i, p in enumerate(bank["pads"]):
+                f = p.get("file")
+                if not f:
+                    continue
+                if f == name:
+                    hits.append((b, i))
+                elif path is not None:
+                    try:
+                        if self.resolve_media(f, root) == path:
+                            hits.append((b, i))
+                    except ApiError:
+                        pass
+        return hits
 
     def delete_media(self, body, device, client):
         name = body.get("name")
         with self._media_lock:
-            path = self._real_media_file(name, os.path.realpath(self._media_now()[0]))
+            root = os.path.realpath(self._media_now()[0])
+            path = self._real_media_file(name, root)
+            using = self._pads_using(name, os.path.realpath(path), root)       # counted before the file is gone
             try:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
-        return {"deleted": name, "pads_using": len(self._pads_using(name))}
+        return {"deleted": name, "pads_using": len(using)}
 
     def rename_media(self, body, device, client):
         name = body.get("name")
-        new = self._safe_new_name(body.get("new"))
+        folder = (split_ref(name) or (None, None))[0]
+        new = body.get("new")
+        if folder is not None:               # on a media drive a file stays in its folder; the new name may be given with it
+            if isinstance(new, str) and new.startswith(folder + "/"):
+                new = new[len(folder) + 1:]
+            if not valid_name(new):
+                raise bad("invalid file name")
+            if not new.lower().endswith(mediadrive.EXTENSIONS[folder]):
+                raise bad("%s holds %s files" % (mediadrive.TITLES[folder], ", ".join(mediadrive.EXTENSIONS[folder])))
+        else:
+            new = self._safe_new_name(new)
         with self._media_lock:
             root = os.path.realpath(self._media_now()[0])
             src = self._real_media_file(name, root)
-            dst = os.path.join(root, new)
+            using = self._pads_using(name, os.path.realpath(src), root)         # by every spelling of the file
+            dst = os.path.join(os.path.dirname(src), new)
             try:
                 os.link(src, dst)  # fails if `new` exists: a rename must never overwrite
             except FileExistsError:
                 raise ApiError(409, "a file with that name already exists")
             except OSError as e:
-                if not clipstick.is_unsupported(e):
+                if not mediadrive.is_unsupported(e):
                     raise ApiError(500, "could not rename: %s" % (e.strerror or e))
                 if os.path.lexists(dst):          # exFAT, no hard links: the lock keeps the name free until the rename
                     raise ApiError(409, "a file with that name already exists")
@@ -1419,11 +1665,13 @@ class Api:
             else:
                 os.unlink(src)
             self._fsync_dir(os.path.dirname(dst))
-        with self.settings.lock:  # pads that used the old name follow the file
-            for b, i in self._pads_using(name):
-                self.settings.data["pads"]["banks"][b]["pads"][i]["file"] = new
+        answer = folder + "/" + new if folder is not None else new
+        with self.settings.lock:  # pads that used the old name follow the file, each in its own spelling
+            for b, i in using:
+                pad = self.settings.data["pads"]["banks"][b]["pads"][i]
+                pad["file"] = pad["file"].partition("/")[0] + "/" + new if "/" in pad["file"] else new
             self.settings.save()
-        return {"name": new}
+        return {"name": answer}
 
     def get_pads(self, body, device, client):
         return self._pads_answer(device)
@@ -1516,7 +1764,7 @@ class Api:
         if ending not in ("loop", "stop", "hold"):
             raise bad("a pad ends with loop, stop or hold")
         if file != "":
-            if not valid_name(file) or not file.lower().endswith(MEDIA_EXTENSIONS):
+            if not valid_ref(file) or not file.lower().endswith(MEDIA_EXTENSIONS):
                 raise bad("invalid file name")
         pad = {"label": label, "file": file, "ending": ending}
         shader = body.get("shader", "")
@@ -1705,6 +1953,10 @@ class Api:
         source = spec.get("source", "media")
         if source == "media":
             root = os.path.realpath(self.media_dir)
+            if self.is_drive_root(root):          # a media drive: the pictures are in its stills folder (D152)
+                root = self._drive_folder(root, "stills")
+                if root is None:
+                    raise ApiError(404, "no images there")
         else:
             if not isinstance(source, str) or not _usb_label_ok(source):
                 raise bad("unknown source")
@@ -1731,7 +1983,10 @@ class Api:
         """A legacy start script name (startlessonce05 ...) played from the media folder or, for the usb ones, the USB drive."""
         try:
             preset = presets.parse_legacy_name(name if isinstance(name, str) else "")
-            files = presets.resolve_files(preset, self.media_dir, self.usb_link)
+            where = self.media_dir
+            if self.is_drive_root(where):          # a media drive: the clips are in its loops folder (D152)
+                where = self._drive_folder(where, "loops") or where
+            files = presets.resolve_files(preset, where, self.usb_link)
         except PlayerError as e:
             raise bad(str(e))
         if preset["usb"]:
@@ -1740,7 +1995,7 @@ class Api:
             if os.path.islink(self.usb_link) and os.path.dirname(root) != os.path.realpath(self.usb_root):
                 raise ApiError(404, "no USB drive is mounted")
         else:
-            root = os.path.realpath(self.media_dir)
+            root = os.path.realpath(where)
         paths = [f for f in (os.path.realpath(f) for f in files)
                  if os.path.dirname(f) == root and f.lower().endswith(PLAYLIST_EXTENSIONS) and valid_name(os.path.basename(f))]
         if not paths:
@@ -3998,7 +4253,7 @@ class Api:
 
         def png(key):
             f = body[key]
-            if not valid_name(f) or not f.lower().endswith(".png"):
+            if not valid_ref(f) or not f.lower().endswith(".png"):
                 raise bad("choose a PNG picture from the media folder")
             return f
 

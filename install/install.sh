@@ -273,14 +273,14 @@ if [ ${#raster_need[@]} -gt 0 ] && command -v dpkg-query >/dev/null; then
 	fi
 fi
 
-# Optional: the node's clip stick (D143) is checked with fsck.exfat, from exfatprogs, before it is mounted writable
-# (Raspberry Pi OS has it; Debian's netinst does not). Without it the clip stick is mounted read-only and the panel says so.
+# Optional: the node's media drive (D143) is checked with fsck.exfat, from exfatprogs, before it is mounted writable
+# (Raspberry Pi OS has it; Debian's netinst does not). Without it the media drive is mounted read-only and the panel says so.
 if ! command -v fsck.exfat >/dev/null && [ ! -x /usr/sbin/fsck.exfat ] && [ ! -x /sbin/fsck.exfat ]; then
 	if [ "$OFFLINE" = 1 ] || [ "$REAL" = 0 ] || ! command -v apt-get >/dev/null; then
-		log "the clip stick will be mounted read-only until exfatprogs is installed"
+		log "the media drive will be mounted read-only until exfatprogs is installed"
 	else
-		log "installing exfatprogs (to check the clip stick)"
-		run apt-get install -y --no-install-recommends exfatprogs || log "could not install exfatprogs; the clip stick will be mounted read-only"
+		log "installing exfatprogs (to check the media drive)"
+		run apt-get install -y --no-install-recommends exfatprogs || log "could not install exfatprogs; the media drive will be mounted read-only"
 	fi
 fi
 
@@ -722,7 +722,7 @@ nxlx_state_fix() {
 	# as planted and unused; so is a file with another hard link (chown would change the other name's file too). find
 	# tests the type and chown -h will not follow a link swapped in meanwhile.
 	find "$sd" -maxdepth 1 -name 'settings.json*' -type f -links 1 -exec chown -h nxlx-web:nxlx-svc {} + 2>/dev/null || true
-	# Root's own folder (J-178), NOT inside $sd: the settings copies an update keeps (J-055) and the clip stick's claim. The
+	# Root's own folder (J-178), NOT inside $sd: the settings copies an update keeps (J-055) and the media drive's claim. The
 	# panel's account can rename anything inside its own folder, so root's files there could be hidden before a factory reset
 	# and put back after it. Beside $sd (/var/lib/nxlx-update), made here so the path exists when nxlx-sysd starts (its unit
 	# can write only a path that is there then), and so a factory reset can empty it. nxlx_fd_own is not needed for the
@@ -934,7 +934,8 @@ if [ "$DRY" = 0 ]; then
 	cp "$SRC/install/99-nxlx-usb.rules" "$USB_RULE"
 fi
 if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && command -v udevadm >/dev/null; then udevadm control --reload || true; fi
-log "a clip stick (an exFAT partition labelled like N01-CLIPS) becomes this node's writable clip folder with: sudo nxlx-usb claim /dev/sdX2"
+log "a media drive (an exFAT partition labelled like N01-MEDIA) becomes this node's writable media folder (loops, movies, stills, logos, shaders) with: sudo nxlx-usb claim /dev/sdX2"
+log "a drive labelled like N01-CLIPS keeps working and is moved into the same folders; to change its label without touching its files: sudo nxlx-usb relabel /dev/sdX2"
 if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
 	prepare_run_folder
 	systemctl daemon-reload
@@ -956,6 +957,22 @@ if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
 			sleep 3
 			systemctl restart nxlx-player.service nxlx-web.service nxlx-sysd.service nxlx-supportd.service
 		fi
+	fi
+	# A media drive plugged in during an update is still mounted the way the release before D152 did (its clips folder bound at
+	# /media/nxlx-clips). Now that the player has been restarted and holds no clip, take that down with plain unmounts and restart
+	# its unit, which mounts it the new way. A drive in use is left as it was, and this says so. (An update from the panel
+	# does the same in mctl/update.py, after its own restart of the player.)
+	if [ "$START" = 1 ]; then
+		for usb_unit in $(systemctl list-units --plain --no-legend --state=active 'nxlx-usb@*.service' 2>/dev/null | awk '{print $1}'); do
+			usb_dev="/dev/${usb_unit#nxlx-usb@}"; usb_dev="${usb_dev%.service}"
+			usb_rc=0
+			"$PREFIX/current/bin/nxlx-usb" upgrade "$usb_dev" || usb_rc=$?
+			case "$usb_rc" in
+				0) systemctl restart "$usb_unit" || log "the media drive on $usb_dev did not mount again; plug it in again" ;;
+				3) ;;
+				*) log "the media drive on $usb_dev was left as it was (it is in use); it keeps working the old way until: sudo systemctl restart $usb_unit" ;;
+			esac
+		done
 	fi
 	# The sound service moves to the new program even with --no-start, and is started where it was not running
 	# (it is idle until the Owner chooses a device): a box updated from before D96 gets it at once.

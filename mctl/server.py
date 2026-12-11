@@ -484,7 +484,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             self._send(200, body, TYPES.get(ext, "application/octet-stream"), cache=KEEP.get(ext, "no-store"))
 
         def _upload(self, update=False):
-            """Raw-body upload: POST /api/media/upload?name=clip.mp4[&replace=1]. Streams to disk."""
+            """Raw-body upload: POST /api/media/upload?name=clip.mp4[&replace=1][&folder=loops]. Streams to disk."""
             parts = urlsplit(self.path)
             query = parse_qs(parts.query)
             try:
@@ -512,7 +512,8 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 if update:
                     result = api.update_upload(name, length, self.rfile.read1, check=still_paired)
                 else:
-                    result = api.upload(name, length, self.rfile.read1, replace, check=still_paired)
+                    result = api.upload(name, length, self.rfile.read1, replace, check=still_paired,
+                                        folder=(query.get("folder") or [None])[0])
                 api.presence.changed(device, "POST", "/api/system/update/upload" if update else "/api/media/upload")      # D126
                 # D84: what a support login changed is in its session's log (these two paths are answered here)
                 from . import support as support_mod
@@ -1163,9 +1164,9 @@ def build(env=None, player=None):
                               enabled=lambda: renderer_mod.loop_lists(settings.data.get("renderer"))))
     api = Api(player, settings, auth, registry, themes, media, board, addons_dir=addons,
               spawn=env.get("NXLX_DEV_SPAWN") == "1", on_pin=lambda pin: write_pin_file(rundir, pin))
-    from . import clipstick
-    api.clip_chooser = clipstick.Chooser(media, env.get("NXLX_CLIP_DIR", clipstick.DEFAULT_CLIP_DIR), state,
-                                         env.get("NXLX_CLIP_STATUS", clipstick.DEFAULT_STATUS))
+    from . import mediadrive
+    api.drive_chooser = mediadrive.Chooser(media, env.get("NXLX_DRIVE_MEDIA", mediadrive.DEFAULT_MEDIA_BIND), state,
+                                         env.get("NXLX_DRIVE_STATUS", mediadrive.DEFAULT_STATUS))
     api.net = netd_mod.NetdClient(os.path.join(env.get("NXLX_NETD_DIR") or rundir, paths.NETD_SOCKET))
     from . import capture as capture_mod
     api.capture = capture_mod.Capture(rundir, getattr(player, "mpv_bin", "mpv"))

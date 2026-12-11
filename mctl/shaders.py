@@ -60,6 +60,8 @@ BUNDLED_DIR = os.path.join(os.path.dirname(__file__), "shaders.d")
 # Packs: the project's own shaders lie in BUNDLED_DIR itself; each folder inside it is a pack of somebody else's
 # shaders under its own licence (see THIRD_PARTY_LICENSES.md). Uploads are listed as the pack "uploads".
 PACK_OWN, PACK_UPLOADS = "nxlx", "uploads"
+DRIVE_CHECK_CACHE = 1024         # checked drive shaders remembered: more than any list of the library or the media groups (500)
+PACK_DRIVE = "media drive"      # the shaders folder of the node's media drive (D152)
 PACK = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 MAX_PACKS = 16
 FILE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 _.\-]{0,59}\.fs")
@@ -1143,6 +1145,7 @@ class Engine:
         self._lock = locks.make(self.LOCK, reentrant=True)      # one change at a time; its place: mctl/locks.py
         self._serial = 0
         self._cache = {}                        # path -> (mtime, size, parsed or ShaderError)
+        self._drive_checked = {}                # path of a media drive shader -> ((mtime, size), refusal or None)
         self._checked = set()                   # (source hash, shape of the values) the GPU has taken
         # what is on: {"id", "values", "hue", "offset", "controls", "anchor", "path", "carrier", "epoch", "desc",
         # "checked", "digest", "size", "preset"}
@@ -1213,6 +1216,65 @@ class Engine:
                 return path, pack
         return None
 
+    def drive_dir(self):
+        """The shaders folder of the media drive while the drive is in, else None. Only the generator library has one."""
+        if self.KIND != GENERATOR:
+            return None
+        folder = getattr(self.api, "drive_folder", None)
+        try:
+            return folder("shaders") if folder is not None else None
+        except OSError:
+            return None
+
+    def drive_error(self, path):
+        """None when the shader file at `path` passes the checks of an import (the file reads as ISF and its text can be
+        translated), else the reason it is refused. Remembered until the file changes."""
+        try:
+            st = os.stat(path)
+            key = (st.st_mtime_ns, st.st_size)
+            hit = self._drive_checked.get(path)
+            if hit is not None and hit[0] == key:
+                return hit[1]
+            try:
+                data = self._read(path)
+                self.check_upload(data)
+                message = None
+            except ShaderError as e:
+                message = str(e)
+            except UnicodeDecodeError:
+                message = "the file is not plain text"
+            except Exception as e:      # one file that trips the parser must not take the whole list down
+                message = "the file could not be checked (%s)" % type(e).__name__
+        except OSError as e:
+            return "cannot read the file: %s" % (e.strerror or e)
+        if len(self._drive_checked) >= DRIVE_CHECK_CACHE:
+            self._drive_checked.clear()
+        self._drive_checked[path] = (key, message)
+        return message
+
+    def unplayable_reason(self, name):
+        """None when a shader file of the media drive can be played by this name, else the reason it cannot: a name the
+        library does not take, or the name of a bundled or uploaded shader (which plays instead, and so hides it)."""
+        if not isinstance(name, str) or not FILE.fullmatch(name) or not valid_name(name):
+            return "the name must use letters, digits, spaces or . _ - and end in .fs"
+        if self._bundled(name):
+            return "a bundled shader has this name and plays instead; rename this file"
+        if self._hidden_upload(name):
+            return "an uploaded shader has this name and plays instead; rename this file"
+        return None
+
+    @staticmethod
+    def max_source():
+        return MAX_SOURCE
+
+    def _drive_path(self, name):
+        """The path of a shader of the media drive by its file name, or None. A link is never followed."""
+        folder = self.drive_dir()
+        if folder is None:
+            return None
+        path = os.path.join(folder, name)
+        return path if not os.path.islink(path) and os.path.isfile(path) else None
+
     def _hidden_upload(self, name):
         """The path of an uploaded file that has the name of a bundled shader (and so is never listed or played), or None."""
         path = os.path.join(self.dir, name)
@@ -1229,6 +1291,9 @@ class Engine:
             return hit[0], "bundled"
         path = os.path.join(self.dir, sid)
         if os.path.islink(self.dir) or os.path.islink(path) or not os.path.isfile(path):
+            drive = self._drive_path(sid)
+            if drive:
+                return drive, "drive"
             raise ApiError(404, "no such shader")
         return path, "uploaded"
 
@@ -1275,6 +1340,9 @@ class Engine:
         folders = [(folder, "bundled", pack) for pack, folder in self.packs()]
         if not os.path.islink(self.dir):
             folders.append((self.dir, "uploaded", PACK_UPLOADS))
+        drive = self.drive_dir()
+        if drive is not None:
+            folders.append((drive, "drive", PACK_DRIVE))        # after the others: a name they hold is theirs
         seen = set()
         for folder, source, pack in folders:
             for n in self._names(folder)[:MAX_UPLOADS + 64]:
@@ -1307,7 +1375,7 @@ class Engine:
         """True for a bundled shader that is out of Vibes until it is put in (see library)."""
         hit = self._bundled(sid)
         if not hit:
-            return False
+            return self._path(sid)[1] == "drive"      # a shader of the media drive is in Vibes only when put in
         if hit[1] != PACK_OWN:
             return True
         try:
@@ -1519,7 +1587,11 @@ class Engine:
         False means the GPU refused it and the screen shows the shader before it, or black."""
         if not self.enabled():
             raise ApiError(409, "turn on the Shaders and Vibes module in System first")
-        path, _ = self._path(sid)
+        path, where = self._path(sid)
+        if where == "drive":                    # a shader of the media drive passes the import's checks before it is played
+            refused = self.drive_error(path)
+            if refused:
+                raise ShaderError(refused)
         native = bool(self.native()) if native is None else bool(native)    # a caller that parsed already hands in its answer
         with self._lock:
             try:
@@ -1795,7 +1867,7 @@ class Engine:
 
     def delete(self, sid):
         path, source = self._path(sid)
-        if source != "uploaded":
+        if source not in ("uploaded", "drive"):
             # An upload of the same name that was there before the bundled file came is hidden behind it (the
             # library says so with "hides_upload"): deleting by that name removes the upload, never the bundled file.
             path = self._hidden_upload(sid)

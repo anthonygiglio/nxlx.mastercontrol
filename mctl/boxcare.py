@@ -52,7 +52,7 @@ from . import dmx as dmx_mod, midi as midi_mod, ndi as ndi_mod, osc as osc_mod, 
 from . import mapper as mapper_mod, scheduler as scheduler_mod, sync as sync_mod, themes as themes_mod
 from . import autostart as autostart_mod, room as room_mod, shaderlive as shaderlive_mod, shaders as shaders_mod
 from . import render as render_mod, transitions as transitions_mod, overlay as overlay_mod
-from .api import ApiError, MEDIA_EXTENSIONS, valid_name
+from .api import ApiError, MEDIA_EXTENSIONS, valid_name, valid_ref
 from .settings import SettingsError, default_control, default_settings, migrate
 
 FORMAT = "nxlx.mastercontrol settings"
@@ -179,7 +179,7 @@ def _obj(v, what="it"):
 def _media_name(v, what, extensions=MEDIA_EXTENSIONS):
     if v == "":
         return v
-    if not valid_name(v) or not v.lower().endswith(extensions):
+    if not valid_ref(v) or not v.lower().endswith(extensions):
         raise ValueError("%s is not a media file name" % what)
     return v
 
@@ -1275,14 +1275,14 @@ class BoxCare:
     def _media_on_usb(self, media=None):
         """True when the media folder (`media`, resolved, or the one now) is on (or is) a USB drive: NXLX_MEDIA_DIR may
         point there, and a reset must never empty a drive someone plugged in. True as well whenever this node has a
-        claimed clip stick (D143), even while it reads missing: the stick could be plugged in at any moment."""
+        claimed media drive (D143), even while it reads missing: the stick could be plugged in at any moment."""
         api = self.api
-        claimed = getattr(api, "clip_stick_claimed", None)
+        claimed = getattr(api, "media_drive_claimed", None)
         if claimed is not None and claimed():
             return True
         media = media or os.path.realpath(api.media_dir)
-        chooser = getattr(api, "clip_chooser", None)
-        for root in (api.usb_root, api.usb_link, getattr(chooser, "clip_dir", None)):
+        chooser = getattr(api, "drive_chooser", None)
+        for root in (api.usb_root, api.usb_link, getattr(chooser, "bind_dir", None)):
             try:
                 root = os.path.realpath(root)
                 if os.path.commonpath([media, root]) == root:
