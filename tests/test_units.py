@@ -841,7 +841,7 @@ class NdiUnitTest(unittest.TestCase):
     def test_what_it_can_write_and_use_is_bounded(self):
         # Review finding 10. Memory and processor have not been tried on a device. Tasks were measured by hand on
         # a Pi 4 (2026-10-12, D87): 35 with one connection, 46 to 47 with the sound source's beside it, and about
-        # five threads of the helper's own; 64 left too little room, so the bound is 96 (the owner's go).
+        # five threads of the helper's own; 64 left too little room, so the bound is 96 (decided).
         n = self.ndi
         self.assertEqual((n["MemoryMax"], n["TasksMax"], n["CPUQuota"]), (["512M"], ["96"], ["300%"]))
         self.assertNotIn("PrivateTmp", n)                  # its folders are on the card and have no bound

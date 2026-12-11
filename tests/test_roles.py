@@ -987,7 +987,7 @@ PLAIN_PROFILE = {"controls": FAKE_PROFILE["controls"][1:]}
 
 
 class OwnerAnswersTest(RolesBase):
-    """What the owner decided on 2026-10-10 after the first build (D80 has the wording)."""
+    """What was decided on 2026-10-10 after the first build (D80 has the wording)."""
     # -- a controller's join code: a Guest, or an Operator when the Owner chose so --
     def pair_from_controller(self, name="phone"):
         self.auth.create_controller_code("join")

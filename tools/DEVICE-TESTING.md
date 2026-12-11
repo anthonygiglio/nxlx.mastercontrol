@@ -1065,7 +1065,7 @@ The D119 check holds: the gaps are well under the 1 to 3 a second the lock would
 
 ### Deblocking off on a Pi (D120): DB1 to DB3 run, DB4 waits for the owner
 
-Before: a scratch build of the same setting, 6 crossfades per run, single runs, nobody watched (`measurements/2026-11-01-crossfade-decode`). Normal: CRT 2.67 s under 25 frames a second per crossfade, box 81 percent. All frames skipped: 0 s on every source, lowest second 27, box 64 percent. Stills `A.png` and `C.png` there, and building it was approved after seeing them.
+Before: a scratch build of the same setting, 6 crossfades per run, single runs, nobody watched (`measurements/2026-11-01-crossfade-decode`). Normal: CRT 2.67 s under 25 frames a second per crossfade, box 81 percent. All frames skipped: 0 s on every source, lowest second 27, box 64 percent. Stills `A.png` and `C.png` there, and the owner approved building it after seeing them.
 
 | Row | Do | Good | Bad |
 |---|---|---|---|

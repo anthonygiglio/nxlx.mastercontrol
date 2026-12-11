@@ -336,7 +336,7 @@ class Auth:
             return {"codes": codes, "usb": self.usb_enabled(), "log": [e for e in log if isinstance(e, dict)][-RECOVERY_LOG:]}
 
     def usb_enabled(self):
-        """The stick way: on unless the switch is exactly false (a missing key is on, as the owner asked)."""
+        """The stick way: on unless the switch is exactly false (a missing key is on, by decision)."""
         return self._recovery().get("usb") is not False
 
     def set_usb(self, on):
