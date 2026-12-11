@@ -12,7 +12,7 @@ and each of those is bind-mounted over its normal place at boot, before any serv
     state              /var/lib/nxlx                         the panel: settings, scenes, devices, graphics, media
     player             /var/lib/nxlx-player                  the player's own state
     netd               /var/lib/nxlx-netd                    the network helper's state
-    update             /var/lib/nxlx-update                  root's update backups and the clip stick's claim
+    update             /var/lib/nxlx-update                  root's update backups and the media drive's claim
     support            /var/lib/nxlx-support                 the remote support key
     wifi               /etc/NetworkManager/system-connections  the saved Wi-Fi networks (NetworkManager)
 

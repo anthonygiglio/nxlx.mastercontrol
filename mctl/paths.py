@@ -18,7 +18,7 @@ On a box each service has a folder of its own that only it can write, under a pa
                                                    neither unlink nor replace it, so the name the player opens is
                                                    always that pipe (the review of 2026-10-11, M3)
     /run/nxlx-update         root:root       0755   the update units: result.json, update.lock
-    /run/nxlx-usb            root:root       0755   nxlx-usb@ units: clip-stick.json (0644, read by the panel), clip.lock, peek/ and mnt/ (0700, the stick itself) (D143)
+    /run/nxlx-usb            root:root       0755   nxlx-usb@ units: media-drive.json (0644, read by the panel), media.lock, peek/ and mnt/ (0700, the stick itself) (D143)
     /run/nxlx-raster.sock    root:nxlx-raster 0660   nxlx-raster.socket (D129): the picture helper, started per job; only the
                                                    panel is in group nxlx-raster
 
@@ -57,7 +57,7 @@ SUPPORTD_DIR = "/run/nxlx-supportd"
 NDI_DIR = "/run/nxlx-ndi"
 NDI_PIPE_DIR = "/run/nxlx-ndi-pipe"
 UPDATE_DIR = "/run/nxlx-update"
-USB_DIR = "/run/nxlx-usb"                        # nxlx-usb (root): the clip stick's status and the private folder to read its marker (D143)
+USB_DIR = "/run/nxlx-usb"                        # nxlx-usb (root): the media drive's status and the private folder to read its marker (D143)
 UPDATE_RESULT = UPDATE_DIR + "/result.json"
 
 PLAYER_SOCKET = "player.sock"
@@ -66,7 +66,7 @@ PREVIEW = "preview.jpg"                       # written by mpv, so it lives in t
 SCREEN_REPORT = "screen.json"                 # the screen's modes and the one the player chose (mctl/screenmode.py, D90)
 RENDERER_REPORT = "renderer.json"             # which program draws and why (mctl/renderer.py, D95)
 STATE_DIR = "/var/lib/nxlx"                    # the panel's settings; the player may pass through and read what is its group's
-ROOT_STATE_DIR = "/var/lib/nxlx-update"        # root:root 0700 (J-178, D-root-state): the update's settings copies and the clip stick's claim. Never inside STATE_DIR: the panel's account can rename anything there
+ROOT_STATE_DIR = "/var/lib/nxlx-update"        # root:root 0700 (J-178, D-root-state): the update's settings copies and the media drive's claim. Never inside STATE_DIR: the panel's account can rename anything there
 ROOT_STATE_MARKER = "migrated"                # in ROOT_STATE_DIR, root 0600: the move out of the panel's folder is over, nothing there is imported again (J-178)
 NETD_SOCKET = "netd.sock"
 SYSD_SOCKET = "sysd.sock"

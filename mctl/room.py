@@ -33,7 +33,7 @@ import unicodedata
 import uuid
 
 from . import locks, projector as projector_mod
-from .api import ApiError, MEDIA_EXTENSIONS, bad, valid_name
+from .api import ApiError, MEDIA_EXTENSIONS, bad, valid_ref
 
 MAX_GROUPS = 8
 MAX_SCENES = 24
@@ -64,7 +64,7 @@ def default_room():
 # --- what the box does in a scene -----------------------------------------------------------------------------
 def _box_file(b):
     name, loop = b.get("file"), b.get("loop", True)
-    if not valid_name(name) or not name.lower().endswith(MEDIA_EXTENSIONS):
+    if not valid_ref(name) or not name.lower().endswith(MEDIA_EXTENSIONS):
         raise RoomError("choose a clip for the scene to play")
     if not isinstance(loop, bool):
         raise RoomError("loop must be true or false")

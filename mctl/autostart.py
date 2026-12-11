@@ -18,7 +18,7 @@ import threading
 import time
 
 from . import presets
-from .api import ApiError, MEDIA_EXTENSIONS, valid_name
+from .api import ApiError, MEDIA_EXTENSIONS, valid_ref
 from .player import PlayerError
 
 MODES = ("off", "file", "all", "slideshow", "pad", "usb", "preset", "vibes")
@@ -47,7 +47,7 @@ def validate(body, current=None):
     new["mode"] = mode
     if "file" in body:
         f = body["file"]
-        if f != "" and (not valid_name(f) or not f.lower().endswith(MEDIA_EXTENSIONS)):
+        if f != "" and (not valid_ref(f) or not f.lower().endswith(MEDIA_EXTENSIONS)):
             raise AutostartError("choose a video or image file")
         new["file"] = f
     if "preset" in body:

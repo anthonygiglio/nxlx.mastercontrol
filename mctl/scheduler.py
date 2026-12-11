@@ -25,7 +25,7 @@ import time
 import uuid
 
 from . import tz as tz_mod
-from .api import ApiError, MEDIA_EXTENSIONS, valid_name
+from .api import ApiError, MEDIA_EXTENSIONS, valid_ref
 
 ACTIONS = ("play", "stop", "blackout", "show", "preset", "projector_on", "projector_off", "vibes", "scene")
 MAX_ENTRIES = 50
@@ -86,7 +86,7 @@ def validate(body):
         item = {"id": eid, "label": label, "time": at, "days": sorted(set(days)), "action": action}
         if action == "play":
             name, loop = e.get("file"), e.get("loop", True)
-            if not valid_name(name) or not name.lower().endswith(MEDIA_EXTENSIONS):
+            if not valid_ref(name) or not name.lower().endswith(MEDIA_EXTENSIONS):
                 raise ScheduleError(where + "choose a video or image file to play")
             if not isinstance(loop, bool):
                 raise ScheduleError(where + "loop must be true or false")
