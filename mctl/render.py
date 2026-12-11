@@ -88,7 +88,7 @@ GENERIC = "generic"             # the one profile there is: no templates, the pe
 # A filled template becomes an ordinary cue (address and typed arguments) and goes through cue_form and the same
 # sender, so a profile can never send what a typed cue could not.
 #
-# The first profile, the owner's choice of 2026-10-16 ("Try to start with Max and Jitter as the first render node"):
+# The first profile, the decision of 2026-10-16 ("Try to start with Max and Jitter as the first render node"):
 # Max has no OSC address space of its own (a patch receives whatever it routes), so the scheme is this project's,
 # under /nxlx/, short and meant to stay. The companion patch tools/max/nxlx-render-node.maxpat receives exactly it.
 # Changing an address here breaks every patch made from it: add, never rename.

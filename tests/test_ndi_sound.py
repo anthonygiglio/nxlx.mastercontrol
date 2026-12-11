@@ -1075,7 +1075,7 @@ class ServiceSoundTest(unittest.TestCase):
 
     def test_the_helper_plays_sound_only_when_the_panel_asks_for_it_in_so_many_words(self):
         """The owner's default is OFF (SOUND_DEFAULT, kept by the panel, which sends the word every time) until the
-        sound has been heard on a box (the coordinator's call, 2026-10-11: the one path never run on hardware, and
+        sound has been heard on a box (decided 2026-10-11: the one path never run on hardware, and
         the one that hands mpv's Matroska reader to whoever controls the helper). The helper itself assumes nothing:
         a message without the word means no sound."""
         self.assertFalse(ndi.SOUND_DEFAULT)

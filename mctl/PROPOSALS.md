@@ -2,7 +2,7 @@
      SPDX-License-Identifier: Apache-2.0 -->
 # The panel: proposals, ranked
 
-Step 6 of the panel design brief (2026-10-20). What could be better in the panel, ranked: the owner's decisions first, then by what each gives an operator for what it costs. `mctl/PANEL.md` says what the panel is; this file says what to change. Each item names the evidence, the work and the risk, so it can become one pull request. Written 2026-11-07, after the owner's decisions of 2026-11-06:
+Step 6 of the panel design brief (2026-10-20). What could be better in the panel, ranked: decided items first, then by what each gives an operator for what it costs. `mctl/PANEL.md` says what the panel is; this file says what to change. Each item names the evidence, the work and the risk, so it can become one pull request. Written 2026-11-07, after the decisions of 2026-11-06:
 
 - Mastercontrol is a control centre that VJs can use, **not an instrument**. "Performing on Play" went too far.
 - The wide layouts are fine, but they must use the whole screen.
@@ -23,7 +23,7 @@ The Figma file "nxlx.mastercontrol Signal UI kit" shows proposal 1 at 390, 820 a
 
 On the laptop these are four columns across the whole width; on the tablet two; on the phone one, in that order. Play keeps the pads, one tap away.
 
-**Why.** The owner's words: a control centre, not an instrument. Today the panel opens on Play > Pads, and the state of the room and the node is spread over Health, Room, Projectors and Setup.
+**Why.** The direction is a control centre, not an instrument. Today the panel opens on Play > Pads, and the state of the room and the node is spread over Health, Room, Projectors and Setup.
 
 **Work.** One area built from routes that already exist (`/api/status`, `/api/health`, `/api/projectors`, `/api/room`, `/api/sources`, `/api/schedule`, `/api/devices`, `/api/tempo`). Nothing new on the server. The area colour, the rail item and the phone tab are new. A Guest sees Now read-only.
 

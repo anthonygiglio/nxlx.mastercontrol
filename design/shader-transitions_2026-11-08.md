@@ -3,7 +3,7 @@
 # Shader transitions: generators as layers, a design (2026-11-08)
 
 Status: design, accepted by the owner on 2026-11-08 (all four recommendations, section 9). Nothing here is built yet. Decision: D130 (`project-log/decisions/D130-shader-layers-transitions.md`).
-Written for Anthony (owner). Plain words first; the builders' detail follows.
+Written for the owner. Plain words first; the builders' detail follows.
 
 ## 0. What you will see, in plain words
 
@@ -153,7 +153,7 @@ Slices 1 and 2 are the risky ones (render thread, GL objects). A fresh independe
 | LT8 | The same rows on a Pi 5 and on a desktop | the numbers recorded; the budget limit set from them |
 | LT9 | A Pi 3 on classic | a cut into a shader and the still out of one, as before, and the Mix card says so |
 
-## 9. Questions for Anthony (four, all decided on 2026-11-08: he accepted every recommendation)
+## 9. Questions (four, all decided on 2026-11-08: every recommendation was accepted)
 
 1. **When two medium shaders meet, what should the fade do?** DECIDED: the outgoing one keeps drawing at half rate. Options: the outgoing one slows to half speed of drawing but keeps moving; it freezes; or it cuts. Recommendation: slow it (section 7, step 1), because a fade that is a little steppier on the way out is much less noticeable than a screen dropping to 40 frames a second.
 2. **Should a tap on another pad in the middle of a fade jump to the new picture first?** DECIDED: yes, the running fade finishes at once, then fades to the new pad. Two layers can only hold two pictures, so a third has to wait. Recommendation: yes, finish the first fade at once, then fade to the new one (the same as clips do today). A true "blend from wherever it is" needs a third layer and costs another pass and another generator; revisit if you find the jump annoying.

@@ -390,7 +390,7 @@ grep -q "a folder per service" "$OUT" || fail "a folder with the wrong owner was
 only_the_new_layout
 services_and_their_files
 
-# ---- the NDI input is opt-in per box (D62, the owner's answer of 2026-10-08) --------------------------------------
+# ---- the NDI input is opt-in per box (D62, decided 2026-10-08) --------------------------------------
 # Everything above ran plain installs. NDI's own library is never here (it is not in the repository and is not
 # fetched), so what is checked is root's part: that a plain install leaves nothing of NDI, what the opt-in changes
 # under a real systemd (the group must exist before the panel and the player start with it), that a later plain

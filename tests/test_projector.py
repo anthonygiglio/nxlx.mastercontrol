@@ -2035,8 +2035,8 @@ class ScheduledProjectorTest(unittest.TestCase):
 
 # --- Epson control, ESC/VP.net (D99) ------------------------------------------------------------------------------------
 class FakeEpson:
-    """An Epson projector's ESC/VP.net on 127.0.0.1, written from what an Epson X27 answered on 2026-10-19 (the
-    coordinator's reads, not our client): the 16 byte "ESC/VP.net" header, version 0x10, type 0x03, is answered by
+    """An Epson projector's ESC/VP.net on 127.0.0.1, written from what an Epson X27 answered on 2026-10-19 (its
+    answers to hand-made probe requests, not to our client's): the 16 byte "ESC/VP.net" header, version 0x10, type 0x03, is answered by
     16 bytes with the status at byte 14 (0x20 is OK); then a command ends with CR and every answer ends with ":";
     a query is answered "KEY=value" before it, a set that was taken by ":" alone, a refusal by "ERR". In standby only
     PWR, LAMP, ERR and SNO answer. BRIGHT 40 reads back as 36 (the X27 has steps). CMODE took 3.2 s; `cmode_wait`

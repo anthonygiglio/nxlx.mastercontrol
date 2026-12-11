@@ -7,7 +7,7 @@ from an approved node (a record with `via: node`, made by Auth.add_node_device),
 
 * a carried device never gets more than the role it was carried with, and that role is never higher than either what the
   device has on its home node or what this node gives that node (handover.carried_role: full, live or none);
-* a carried Owner from an approved node gets everything a local Owner gets, on every route. That is the owner's choice
+* a carried Owner from an approved node gets everything a local Owner gets, on every route. That was decided
   (design/node-handover_2026-11-09.md, section 4: "a carried Owner can do everything, with no exceptions"). So the
   walk compares the carried Owner with the table of the local Owner, and a few of the routes that make permanent access
   (the PIN, invites, recovery codes, removing a local Owner) are run for real;

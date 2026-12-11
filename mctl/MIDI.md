@@ -73,7 +73,7 @@ With Geometry on (M 6 flashing), only the knobs change:
 
 | Control | Sends | Does | Why there |
 | --- | --- | --- | --- |
-| Knob 1 to 8 | CC 16 to 23 | Shader control 1 to 8 of the shader on screen. **With Geometry on**: knob 1 zoom, knob 2 position X, knob 3 position Y (pickup), knobs 4 to 8 nothing. In mapping mode knobs 2 and 3 nudge the chosen corner | the owner's word |
+| Knob 1 to 8 | CC 16 to 23 | Shader control 1 to 8 of the shader on screen. **With Geometry on**: knob 1 zoom, knob 2 position X, knob 3 position Y (pickup), knobs 4 to 8 nothing. In mapping mode knobs 2 and 3 nudge the chosen corner | as requested |
 | Fader 1, 2, 3 | CC 0, 1, 2 | Opacity, volume, clip speed (pickup) | unchanged: the hand knows them |
 | Fader 4, 5, 6 | CC 3, 4, 5 | Shader speed (pickup), colour turn, brightness (pickup) | unchanged |
 | Fader 7 | CC 6 | Effect amount (pickup) | unchanged |
@@ -138,7 +138,7 @@ Room scenes, the two Vibes sets and the effect's previous and next are not on th
 
 The **original** Launchpad Mini, not the MK3 (which sends other numbers and has another card id). From Novation's Launchpad S Programmer's Reference Manual 1.02, whose protocol the original Mini shares: in the power-on X-Y layout a pad sends note 16 x row + column (from 0, top left), the round buttons on the right are column 8 (notes 8, 24 ... 120) and the round buttons along the top send CC 104 to 111. The recording of the owner's unit (D21: notes 20 to 103 and CC 104 to 111) fits: every number is one of that layout, and note 20 does not exist in the other (drum rack) layout. The recording did not cover every pad.
 
-**Drawn afresh** after the owner's "the launchpad button layouts dont make sense to me" (2026-10-10), and then in rows at his word ("rows"). The first layout laid each bank as two rows of six and filled what was left with single pads of every kind. A second one drew each bank as a block of three rows of four, as the panel draws a bank on a laptop; it was built and reviewed, and rows won, because a performer reads an 8 by 8 grid in rows, not in blocks. This one has five rules:
+**Drawn afresh** after the feedback "the launchpad button layouts dont make sense to me" (2026-10-10), and then in rows, as requested ("rows"). The first layout laid each bank as two rows of six and filled what was left with single pads of every kind. A second one drew each bank as a block of three rows of four, as the panel draws a bank on a laptop; it was built and reviewed, and rows won, because a performer reads an 8 by 8 grid in rows, not in blocks. This one has five rules:
 
 1. **The grid is read in rows, and the banks follow one another from the top.** Each bank is a pair of rows, six pads and six, pad 1 at the left of the first: **bank A on rows 1 and 2, bank B on rows 3 and 4, bank C on rows 5 and 6**. Six and six, not eight and four: every bank has the same shape, pad 7 sits under pad 1, and the two columns left over run straight down beside all three banks as one strip.
 2. **A lit pad means there is something on it; the one that plays is bright green; an empty pad is dark.** Bank A is amber, bank B yellow-green, bank C orange.

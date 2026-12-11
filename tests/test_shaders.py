@@ -695,7 +695,7 @@ class LenientTest(unittest.TestCase):
         self.assertIs(S.parse('/*{"INPUTS": [{"NAME": "go", "TYPE": "event", "DEFAULT": 1}]}*/\n' + OK_MAIN)["inputs"][0]["default"], False)
 
     def test_a_switch_also_takes_four_texts_in_quotes_as_its_default_and_no_other_text(self):
-        """The owner's choice of 2026-10-08 (D66): "0", "1", "true" and "false" in quotes, letter for letter, as files
+        """Decision of 2026-10-08 (D66): "0", "1", "true" and "false" in quotes, letter for letter, as files
         written for other ISF hosts have them. The list is closed, so a typo is still an error, and nothing of the
         text reaches the shader: the value is true or false from the parser on."""
         def parsed(word):

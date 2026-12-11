@@ -202,7 +202,7 @@ SYSTEM_DIRS = ["etc/systemd/system", "etc/systemd/journald.conf.d", "etc/modules
 SUDOERS_DIR = "etc/sudoers.d"
 SERVICE_USERS = ["pvj-web", "pvj-player", "pvj-ndi", "pvj-ndisc", "pvj-sound", "pvj-link", "pvj-raster"]
 SERVICE_GROUPS = ["pvj", "pvj-ndi", "pvj-ndisc", "pvj-link", "pvj-raster"]
-DEV = "pvj-dev"                     # the deploy and login account: renamed last (the owner: part of the rename)
+DEV = "pvj-dev"                     # the deploy and login account: renamed last (part of the rename)
 GROUP_NEW = {"pvj": "nxlx-svc"}     # node-01 already has a login group called nxlx
 STOP_ORDER = ["pvj-web.service", "pvj-player.service", "pvj-ndi.service", "pvj-ndi-discovery.service",
               "pvj-link.service", "pvj-sound.service", "pvj-supportd.service", "pvj-sysd.service",

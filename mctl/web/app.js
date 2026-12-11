@@ -868,7 +868,7 @@
     if ((shown ? shown.textContent : '') === want && (cut ? cut.textContent : '') === (m.shader_cut || '')) return;
     card.parentNode.replaceChild(transitionCard(), card);
   }
-  // The one transport strip (D65, the owner's choice of D63; D72): what is playing, the place in it, Speed and Loop,
+  // The one transport strip (D65, chosen in D63; D72): what is playing, the place in it, Speed and Loop,
   // and Previous, back 10 s, forward 10 s, Next, Fade (one button, D75), Pause (Play while paused), Stop and Blackout, at the foot of every
   // screen at every width. These are the controls Live had in its Now playing card and in its bottom row, and (D72)
   // the Speed slider and the Loop button that were on Shape > Controls, with the ids they had; there is no second
@@ -4706,7 +4706,7 @@
     });
     return card;
   }
-  // ---- Render nodes (mctl/render.py, D94). The box cues a render node (Max/Jitter first, by the owner's choice) over
+  // ---- Render nodes (mctl/render.py, D94). The box cues a render node (Max/Jitter first, by decision) over
   // OSC and shows its NDI picture. The list is the Owner's; an Operator sees each node's health and sends a cue by
   // hand. OSC over UDP has no reply, so the page says "sent", never "received".
   var renderForm = { name: '', host: '', port: '7400', ndi: '', profile: 'max' };
@@ -4929,7 +4929,7 @@
       if (l.why) return 'Ableton Link: ' + ndiSentence(l.why) + '.';
       return l.state === 'joining' ? 'Ableton Link: joining a session.' : 'Ableton Link: on, no peers.';
     }
-    // Advanced (the owner's word of 2026-10-18): which sources may be chosen, and who may send levels in over OSC.
+    // Advanced (decided 2026-10-18): which sources may be chosen, and who may send levels in over OSC.
     function soundAdvanced(d) {
       var box = h('details', { class: 'fieldwrap', id: 'soundadvanced', open: soundAdvOpen || null });
       box.addEventListener('toggle', function () { soundAdvOpen = box.open; });
@@ -8645,7 +8645,7 @@
     var tabs = h('nav', { class: 'tabs wstabs', id: 'wstabs', 'aria-label': 'Areas' }, areas.map(function (a) { return area1(a, 'btn', 'tab-'); }));
     return { head: head, sub: sub, side: side, tabs: tabs, key: key };
   }
-  // ---- the node switcher (fleet step 2b, D127; the owner approved the device plan on 2026-11-07) ----------------
+  // ---- the node switcher (fleet step 2b, D127; the device plan was approved on 2026-11-07) ----------------
   // Nodes on this network, from GET /api/nodes, under the title bar. It is asked only when Nodes is pressed or Look
   // again: never before, and never on a timer. (The Owner's Setup page of it asks once when it is opened, to say
   // whether looking is on: opening it is the press. The Setup index and Now never ask.) A node opens in a new tab over its own secure connection, with a
@@ -8972,7 +8972,7 @@
   }
   // ---- The node sheet (2026-11-09) -------------------------------------------------------------------------------
   // A sheet from the top of the screen: the nodes on this network, how this node is, this device, and a few tools.
-  // Nodes in the title bar opens it, and so does the pill (the owner: "Make the new
+  // Nodes in the title bar opens it, and so does the pill (requested: "Make the new
   // swipe up panel what appears when a user clicks on the node selector at the top"; there is no swipe: "I do not
   // like the swipe up panel"). It closes with Close, Escape or a press on the dark around it. Inside the FireTab
   // launcher (it says so in its user agent) the strip keeps clear of the launcher's own swipe edge at the foot.

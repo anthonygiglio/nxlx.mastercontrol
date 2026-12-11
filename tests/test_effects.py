@@ -540,7 +540,7 @@ class WorkingSizeTest(unittest.TestCase):
         self.assertFalse(E.AUTO["pi3"]["measured"])                                    # the careful value, should effects ever run there
         # The Pi 4's row is made from what the board measured, by the rule: the largest cap at which the filter held a
         # 1080 line clip (fewer than half a dropped frame a second), the heavier ones one step down. Two that held at
-        # 720 lines with the GPU nearly full are stepped down too, by the owner's choice of 2026-10-08: PI4_HEADROOM.
+        # 720 lines with the GPU nearly full are stepped down too, by the decision of 2026-10-08: PI4_HEADROOM.
         self.assertTrue(E.AUTO["pi4"]["measured"])
         self.assertEqual(sorted(E.PI4_720), sorted(E.PI4))
         for sid, (ms, dropped) in E.PI4_720.items():

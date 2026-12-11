@@ -685,7 +685,7 @@ async function narrow(pg, post, get) {
   return looked;
 }
 
-// ---- The words on the strip (2026-10-09, after the owner's coordinator saw "01:02 / 03:05" broken over four lines
+// ---- The words on the strip (2026-10-09, after a review saw "01:02 / 03:05" broken over four lines
 // at 1280 px in Signal). At every width and in every look: the time and the clip count are whole, each on one
 // line; the name has its least width and is cut with dots, with the whole of it in its title; nothing leaves the
 // strip; and from 600 px the buttons are one line.

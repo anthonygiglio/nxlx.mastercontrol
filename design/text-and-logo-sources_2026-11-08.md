@@ -2,18 +2,18 @@
      SPDX-License-Identifier: Apache-2.0 -->
 # Text and logo sources: a design (2026-11-08)
 
-Status: design, decided by Anthony on 8 November 2026 (all five answers in section 12). Slice 1 is being built. Decision: D129 (`project-log/decisions/D129-text-and-logo-graphics.md`).
-Written for Anthony (owner). Plain words first; the builders' detail is in the sections after "What you do".
+Status: design, decided by the owner on 8 November 2026 (all five answers in section 12). Slice 1 is being built. Decision: D129 (`project-log/decisions/D129-text-and-logo-graphics.md`).
+Written for the owner. Plain words first; the builders' detail is in the sections after "What you do".
 
 ## 0. The ask, and why it is built in
 
-On 30 October Anthony asked for two things:
+On 30 October two things were asked for:
 
 1. "We should include a Text Generator source."
 2. "I want to be able to upload images, DJ logos for example, use them as a source or overlay, and apply some effects or
    keying to the image."
 
-On 8 November he decided to build both into Mastercontrol instead of sending HTML over NDI from a laptop. That test
+On 8 November it was decided to build both into Mastercontrol instead of sending HTML over NDI from a laptop. That test
 reached about 24 fps, ran 0.8 s behind, and loaded the laptop heavily. The target here is the opposite: the node draws
 text and logos itself, in step with the clip, and keeps 60 Hz.
 
@@ -189,7 +189,7 @@ licences as understood at writing):
 | Roboto Condensed | tickers and crawls | Apache 2.0 |
 | Noto Sans (fallback) | covers Latin, Cyrillic and Greek so a missing letter is not a hole | OFL 1.1 |
 
-About 1.5 to 3 MB of font files in total on the image. Anthony can strike or add from this list before slice 2 ships;
+About 1.5 to 3 MB of font files in total on the image. The owner can strike or add from this list before slice 2 ships;
 the only rule is the licence.
 
 An OFL font may be bundled and used to make pictures; it may not be sold alone and its reserved name must not be reused
@@ -463,7 +463,7 @@ list graphics to show, like it lists a shader, as a later add-on; not in this pl
   the Pi 3 pay for a GPU feature. They do overlap (a logo can be a mask), so the panel says it: *Masks: full-screen
   pictures that never move. Graphics: logos and text you place, move and key.* The one thing that is shared is the
   mechanism of the build worker (`Masks` pattern) and the overlay draw call on the classic path (graphics use mpv
-  overlay ids 20 to 27; the masks are 30 and the pairing codes 40 to 43 since the review of slice 2 and transitions 63). If, after use, Anthony finds
+  overlay ids 20 to 27; the masks are 30 and the pairing codes 40 to 43 since the review of slice 2 and transitions 63). If, after use, the owner finds
   two lists confusing, a later PR can show masks as a "Full-screen" kind inside Graphics; the settings keys can be read
   into either.
 - **D101 (sources).** *As Source N* and *Over Source N* use D101's source texture and its mapping, so a surface can show
@@ -486,12 +486,12 @@ real boards (Pi 4 and Pi 3 on the test rig, the desktop; the X27 only for the fi
 | # | Slice | Gives | Device rows |
 | --- | --- | --- | --- |
 | 1 | **The rasteriser and safe logo upload.** `nxlx-raster` (PNG, JPEG, SVG to normalised PNG), its socket-activated unit, the graphics store, Library > Graphics tab with upload, thumbnails, rename, delete, the limits of 7.2. Nothing is drawn yet. Then the **independent review** (7.5) before slice 2 builds on it. | Logos can be uploaded safely and seen as thumbnails. | Pi 4 and Pi 3: upload a 3 MB PNG, a JPG, a clean SVG; a text-in-SVG and a 12 MB PNG are refused in plain words; a truncated PNG is refused; node memory and CPU do not move during a refused bomb; `systemctl status` shows the unit with no network. |
-| 2 | **Static text and logos on every tier, through mpv.** Rasteriser gets text (FreeType, bundled fonts, licences added); the settings key, the routes, Play > Graphics (type, font, size, colour, outline, shadow, position, show and hide, Lines); drawn with `overlay-add` ids 20 to 27 from a worker; OSC `text`, `send`, `hide`. The lean-tier ASS spike. | The first thing Anthony can use on any node, including a Pi 3. | Pi 3, Pi 4 (classic and New), desktop: type a line and see it within 250 ms; change fonts; a phone and a laptop; the OSC push from TouchOSC; the clip keeps its rate; node restart brings back what was on; the X27 once. |
+| 2 | **Static text and logos on every tier, through mpv.** Rasteriser gets text (FreeType, bundled fonts, licences added); the settings key, the routes, Play > Graphics (type, font, size, colour, outline, shadow, position, show and hide, Lines); drawn with `overlay-add` ids 20 to 27 from a worker; OSC `text`, `send`, `hide`. The lean-tier ASS spike. | The first thing the owner can use on any node, including a Pi 3. | Pi 3, Pi 4 (classic and New), desktop: type a line and see it within 250 ms; change fonts; a phone and a laptop; the OSC push from TouchOSC; the clip keeps its rate; node restart brings back what was on; the X27 once. |
 | 3 | **The GPU graphics stage and motion.** In `mctl-render`: texture upload, the graphic quad, opacity, fade, typewriter, scroll, crawl, drawn over the screen after the final pass; classic and lean keep slice 2's path. Frame cost numbers recorded. | Smooth motion on Pi 4, Pi 5 and desktop. | Pi 4 at 1080p output with a 1080p clip: scroll and crawl for 10 minutes at 60 flips and 0 dropped; Pi 5 and desktop with four graphics; fade tested at 0.5 and 5 s; a very long crawl refused with words; a node that falls back to classic mid-show still shows the static graphic. |
 | 4 | **Keying and effects.** Alpha, luma and chroma keys with the picker; up to three effects with alpha-aware effects added; baked versions for classic and lean. The alpha spike. | Logos from JPGs and green backdrops; glow and shadow. | A black-backed JPG with luma key; a green-screen logo with chroma; edges at 2 m; Pi 4 cost with a key moving and an effect on; the Pi 3 baked key matches the Pi 4's live key to the eye. |
 | 5 | **As a source and over a source.** `where` gains `over` and `as`; D101 mapping carries them; the warning about using a source; text and logos as a surface's picture; the source's chain applies. | A surface that shows only a DJ's name; a logo on one surface's clip. | Pi 4 with two sources and the mapping: a graphic on Source 2 shown by one surface; a clip on the other; switching a pad away from Source 2 and back; Pi 3 shows the "needs the New renderer" line. |
 | 6 | **Controllers and pads.** MIDI actions, learn, the controller lights; OSC addresses for position, opacity, line; state sent back; the Graphic pad; settings export and import including the graphics (and, if ticked, the files, re-run through the rasteriser on import); `PANEL.md`, `OSC.md`, `MIDI.md` brought up to date. | Fire a line from a pad, a knob, or a phone. | The three MIDI controllers; TouchOSC on the tablet and phone: send, toggle, label receives; an import of a bundle with a bad PNG is refused. |
-| 7 | **Optional later: Owner's font upload and the Extended languages pack** (4.4, 4.3). Only if Anthony asks, after the review of 7.5 includes fonts. | Own fonts, other scripts. | Fuzz of the font path; a font with no Cyrillic; a 5 MB font refused; node log shows the font never left the node. |
+| 7 | **Optional later: Owner's font upload and the Extended languages pack** (4.4, 4.3). Only if the owner asks, after the review of 7.5 includes fonts. | Own fonts, other scripts. | Fuzz of the font path; a font with no Cyrillic; a 5 MB font refused; node log shows the font never left the node. |
 
 Slice 1's review is the only gate between slices. Slices 2 to 6 each need the normal pull request review; slice 3 and 4
 also need the frame cost numbers in their descriptions.
@@ -509,9 +509,9 @@ also need the frame cost numbers in their descriptions.
 - **Clock and flips on a Pi 3** with overlay-add at 12 steps a second are cheap for small bitmaps but have not been
   measured; slice 2 measures them.
 
-## 12. Open questions for Anthony: decided on 8 November 2026
+## 12. Open questions: decided on 8 November 2026
 
-Anthony accepted all five recommended answers on 8 November 2026. Nothing here is open any more.
+All five recommended answers were accepted on 8 November 2026. Nothing here is open any more.
 
 1. **Where do graphics live, and do the masks stay separate?** Decided: yes. A new Play > Graphics screen, masks
    stay in Shape > Picture, and the words in the panel say which is which. Merging can come later.

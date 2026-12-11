@@ -369,7 +369,7 @@ class Sockets(unittest.TestCase):
     def test_the_temp_folder_leaves_room_for_the_sockets_the_tests_make(self):
         """Tests put sockets in temp folders, and a socket's path is short (103 bytes on macOS, 107 on Linux). If
         this fails, the socket tests would fail with "AF_UNIX path too long" or a player that never answers: set
-        TMPDIR to something shorter (an agent's scratch folder is too long; /tmp/<a few letters> is fine)."""
+        TMPDIR to something shorter (a scratch folder made by a tool is too long; /tmp/<a few letters> is fine)."""
         root = tempfile.gettempdir()
         room = tmpguard.room_for_sockets(root)
         self.assertGreaterEqual(room, 0, "the temp folder %s is %d bytes too long for the sockets the tests make "

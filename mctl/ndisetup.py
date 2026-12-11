@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Setting the NDI helper up on a box, and taking it off again. Root's code, and all of root's code for this.
 
-The NDI input is opt-in (D62, the owner's answer of 2026-10-08). A box that was only installed has nothing of it
+The NDI input is opt-in (D62, decided 2026-10-08). A box that was only installed has nothing of it
 beyond program files: no nxlx-ndi unit, no nxlx-ndi account or group, no avahi added, nothing in the units of the
 panel and the player. One command at the box, `sudo nxlx-ndi-runtime install <the NDI SDK>` (mctl/ndi.py), puts the
 library in place and then calls enable() here, which:
