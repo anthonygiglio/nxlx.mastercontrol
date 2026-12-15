@@ -89,7 +89,7 @@ class OldNamesGuard(unittest.TestCase):
         """What may still hold an old name is the credit, the history, the converter, the bridges of one release and
         the tests of an older release. A file in none of these is a leftover: rename it with the table and recount
         the list, or, when it really belongs in one, add it to the right group here (a visible choice in review)."""
-        upstream = ra.SKIP + ("NOTICE.md", "RELEASE_NOTES.md", "assets/*", "docs/*", "backend.php", "index.html",
+        upstream = ra.SKIP + ("NOTICE.md", "RELEASE_NOTES.md", "backend.php", "index.html",
                               "security.php", "submit_*.php", "sync/*", "themes/*", "tests/security_test.sh")
         history = ("project-log/*",)
         converter = ("bin/nxlx-convert", "install/install.sh", "install/README.md", "tools/make-release.sh",

@@ -552,11 +552,11 @@ jobs:
           grep -q -E "^Ran [1-9]" /tmp/raster.txt || { echo "::error::no test ran"; exit 1; }
           exit "${code:-0}"
 
-  # The rename (D135) gave three jobs new names. The ruleset "Protect master" requires checks by name, and only the
-  # Owner can edit it, so for one release each of them also runs once under its old name: a job that only reports
-  # what the new job reported, in the way "test" does above (always(), because a skipped check would count as
-  # passed). The old names stay satisfied until the ruleset lists the new ones; then these three jobs are deleted.
-  # Order: add the new names to the ruleset, merge, remove the old names from it, delete these jobs.
+  # The rename (D135) gave the renderer job a new name. The ruleset "Protect master" requires the checks
+  # "pvj-render (Ubuntu)" and "pvj-render (Debian 13, the Pi's mpv)" by name, and only the Owner can edit it, so for
+  # one release the job also runs once under each old name: a job that only reports what the new job reported, in the
+  # way "test" does above (always(), because a skipped check would count as passed). It is deleted once the ruleset
+  # lists the new names and no longer the old ones (D153).
   old-render:
     name: pvj-render (${{ matrix.where }})
     needs: [mctl-render]
@@ -572,30 +572,6 @@ jobs:
         run: |
           echo "mctl-render (both legs): ${{ needs.mctl-render.result }}"
           test "${{ needs.mctl-render.result }}" = success
-
-  old-link:
-    name: pvj-link (Debian 13)
-    needs: [nxlx-link]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The Link job under its new name, nxlx-link, passed
-        run: |
-          echo "nxlx-link: ${{ needs.nxlx-link.result }}"
-          test "${{ needs.nxlx-link.result }}" = success
-
-  old-raster:
-    name: pvj-raster (Debian 13)
-    needs: [nxlx-raster]
-    if: always()
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - name: The picture-helper job under its new name, nxlx-raster, passed
-        run: |
-          echo "nxlx-raster: ${{ needs.nxlx-raster.result }}"
-          test "${{ needs.nxlx-raster.result }}" = success
 
   panel-ui:
     runs-on: ubuntu-24.04
