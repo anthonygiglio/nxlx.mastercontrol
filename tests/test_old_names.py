@@ -8,6 +8,7 @@ listed holds any, in its text or its file name, so a landed rename cannot slide 
 is reported, not enforced, so unrelated pull requests that still use the old names are not blocked. Each rename
 pull request adds its kind to LANDED and recounts the list with `python3 tools/rename-apply.py --write-allow`."""
 import contextlib
+import fnmatch
 import hashlib
 import importlib.util
 import io
@@ -83,6 +84,31 @@ class OldNamesGuard(unittest.TestCase):
         with open(os.path.join(REPO, ra.ALLOW), encoding="utf-8") as f:
             listed = [line.split("\t", 1)[1].rstrip("\n") for line in f if line[:1].isdigit()]
         self.assertEqual(listed, sorted(listed), "kept sorted, so a recount shows as a small diff")
+
+    def test_every_file_in_the_allow_list_has_a_reason(self):
+        """What may still hold an old name is the credit, the history, the converter, the bridges of one release and
+        the tests of an older release. A file in none of these is a leftover: rename it with the table and recount
+        the list, or, when it really belongs in one, add it to the right group here (a visible choice in review)."""
+        upstream = ra.SKIP + ("NOTICE.md", "RELEASE_NOTES.md", "backend.php", "index.html",
+                              "security.php", "submit_*.php", "sync/*", "themes/*", "tests/security_test.sh")
+        history = ("project-log/*",)
+        converter = ("bin/nxlx-convert", "install/install.sh", "install/README.md", "tools/make-release.sh",
+                     "tests/real_convert_test.sh", "tests/real_install_test.sh", "tests/test_install_convert.py",
+                     "tests/test_nxlx_convert.py")
+        bridges = ("mctl/OSC.md", "mctl/README.md", "mctl/netd.py", "mctl/osc.py", "mctl/oscfeedback.py",
+                   "mctl/server.py", "mctl/update.py", "mctl/web/app.js", "tools/boxcert.py", "tests/test_https.py",
+                   "tests/test_leftovers.py", "tests/test_netd.py", "tests/test_old_clients.py",
+                   "tests/test_recovery.py", "tests/test_release.py", "tests/test_units.py", "tests/test_update.py")
+        older_release = ("tests/test_masks.py", "tests/test_mctl_render.py", "tests/test_native_shaders.py",
+                         "tests/test_ndi_discovery.py", "tests/test_ndi_groups.py", "tests/test_ndi_pads.py",
+                         "tests/test_ndi_sound.py", "tests/test_osc_defaults.py", "tests/test_osc_feedback.py",
+                         "tests/test_projector.py", "tests/test_render.py", "tests/test_screenmode.py",
+                         "tests/test_shader_engine.py", "tests/test_sound.py", "tests/test_sound_sources.py",
+                         "tests/test_sources.py")
+        ci = (".github/workflows/nxlx.yml",)     # the old job names kept for one release, and the step on an older commit
+        groups = upstream + history + converter + bridges + older_release + ci
+        without = [p for p in ra.read_allow(REPO) if not any(fnmatch.fnmatch(p, g) for g in groups)]
+        self.assertEqual(without, [], "allowed to hold an old name, with no reason")
 
     def test_a_new_old_name_passes_until_its_kind_lands_and_fails_after(self):
         root = tree({"a.py": "x = 1\n", "b.md": "the pvj-web service\n", "pvj-web.txt": "nothing\n"})

@@ -20,7 +20,7 @@ from . import lockrank, tmpguard
 # start). Every tests/test_*.py imports this package, so this holds however a module is started, also by
 # `discover -s tests -p test_x.py` (tests/test_lockrank.py looks at both).
 _left = []
-# The workers of pvj's that look at something again and again must be ended by the test that started them: one that
+# The workers of this program's that look at something again and again must be ended by the test that started them: one that
 # is left goes on looking in the middle of the tests that come after (the effects' worker, "shader-changes", looks
 # at the picture once a second for as long as an effect is on, and every look scans a folder: 34 scans in another
 # test's count). Only these names are looked for, after every test, cleanups included; other threads are not policed.

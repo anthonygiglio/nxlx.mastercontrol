@@ -888,7 +888,7 @@ class FontsTest(unittest.TestCase):
         self.assertIn("libfreetype-dev", sh)
         self.assertIn("pkg-config --exists libpng libjpeg freetype2", sh)
         self.assertIn("libfreetype-dev", self.read("image", "stage-nxlx", "00-install-nxlx", "00-packages-nr").split())
-        self.assertIn("libfreetype-dev", self.read(".github", "workflows", "pvj.yml"))
+        self.assertIn("libfreetype-dev", self.read(".github", "workflows", "nxlx.yml"))
         self.assertIn("InaccessiblePaths=-/var/lib/nxlx", unit)
         self.assertNotIn("ReadWritePaths", unit)
 

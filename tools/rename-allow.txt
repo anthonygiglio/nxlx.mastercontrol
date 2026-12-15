@@ -7,15 +7,19 @@
 # request adds its kind to LANDED and recounts the list with
 #     python3 tools/rename-apply.py --write-allow
 # Raising a number by hand is a visible choice for review: say why in the pull request.
-# Empty while no kind has landed. At the end of the rename only the credit and the upstream original are left.
+# What is left, and why (tests/test_old_names.py lists the reasons by path and fails for a file with none):
+# the credit and the upstream original; the project log's history (the check "project-log" refuses edits to it, so it
+# is rewritten with the history, not here); the converter and the tests and scripts that run it, which must name the
+# old names to find them; the bridges that take an old name for one release (D138); the tests that build an older
+# release from git, whose package folder is still pvj; and the CI step that does the same.
 #
 # count	path
-3	.github/workflows/pvj.yml
+6	.github/workflows/nxlx.yml
 1	NOTICE.md
 7	RELEASE_NOTES.md
 2	assets/img/PVJ_2019.svg
 2	backend.php
-200	bin/nxlx-convert
+199	bin/nxlx-convert
 5	docs/Install_OSC_on35_or_older.md
 5	docs/OSC_Commands.md
 2	docs/PVJ_2019.svg
@@ -70,8 +74,8 @@
 3	mctl/server.py
 6	mctl/update.py
 1	mctl/web/app.js
-478	project-log/DECISIONS.md
-441	project-log/JOURNAL.md
+480	project-log/DECISIONS.md
+445	project-log/JOURNAL.md
 34	project-log/LESSONS.md
 5	project-log/decisions/D102-panel-inventory.md
 10	project-log/decisions/D103-design-sandbox.md
@@ -111,6 +115,7 @@
 15	project-log/decisions/D138-old-names-bridge.md
 6	project-log/decisions/D139-automatic-node-certificates.md
 3	project-log/decisions/D142-release-and-variable-names.md
+5	project-log/decisions/D153-ci-job-names.md
 2	project-log/decisions/D93-addendum-2026-10-30-remove-old-drift.md
 2	project-log/journal/2026-10-20-panel-design.md
 2	project-log/journal/2026-10-20-panel-sandbox.md
@@ -132,6 +137,7 @@
 16	project-log/journal/2026-11-06-late-screen.md
 5	project-log/journal/2026-11-07-board-profile.md
 2	project-log/journal/2026-11-07-board-tiers.md
+1	project-log/journal/2026-11-07-ci-once.md
 1	project-log/journal/2026-11-07-disk-health.md
 6	project-log/journal/2026-11-07-node-discovery.md
 2	project-log/journal/2026-11-07-node-log.md
@@ -176,17 +182,18 @@
 2	project-log/journal/2026-11-14-pc-timesync.md
 4	project-log/journal/2026-11-14-pc-va-driver.md
 7	project-log/journal/2026-11-14-rename-1.md
-3	project-log/journal/2026-11-14-rename-2.md
+4	project-log/journal/2026-11-14-rename-2.md
 4	project-log/journal/2026-11-14-rename-3.md
 8	project-log/journal/2026-11-14-rename-4.md
 3	project-log/journal/2026-11-15-auto-tz.md
 4	project-log/journal/2026-11-15-release-0-1-1.md
 35	project-log/journal/2026-11-15-rename-5.md
-23	project-log/journal/2026-11-15-rename-6.md
+24	project-log/journal/2026-11-15-rename-6.md
 22	project-log/journal/2026-11-15-rename-7.md
 2	project-log/journal/2026-11-15-slider-ends.md
 4	project-log/journal/2026-11-15-xfade-leak.md
 21	project-log/journal/2026-11-16-rename-8.md
+2	project-log/journal/2026-12-14-rename-pr10.md
 3	project-log/lessons/2026-11-11-stats-overlay-owned-by-connection.md
 2	project-log/lessons/2026-11-15-crossfade-heap.md
 9	security.php

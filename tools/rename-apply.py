@@ -63,8 +63,8 @@ OWN = ("tools/rename-map.txt", "tools/rename-apply.py", "tools/rename-allow.txt"
 # rows, so an unrelated pull request that adds a pvj module, a PVJ_ variable or a journal line is not blocked before
 # that kind's rename. Every rename pull request adds its kind here and recounts the allow list (--write-allow).
 # Empty in PR 1: until a kind lands, its names are reported (the dry run, the guard's note) and not enforced.
-# text landed in PR 3, protocol in PR 4, render in PR 5, package in PR 6, system in PR 7.
-LANDED = ("text", "protocol", "render", "package", "system", "release", "env")
+# text landed in PR 3, protocol in PR 4, render in PR 5, package in PR 6, system in PR 7, env in PR 8, ci in PR 10.
+LANDED = ("text", "protocol", "render", "package", "system", "release", "env", "ci")
 
 
 class Row:
@@ -441,7 +441,11 @@ ALLOW_HEAD = """# SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # request adds its kind to LANDED and recounts the list with
 #     python3 tools/rename-apply.py --write-allow
 # Raising a number by hand is a visible choice for review: say why in the pull request.
-# Empty while no kind has landed. At the end of the rename only the credit and the upstream original are left.
+# What is left, and why (tests/test_old_names.py lists the reasons by path and fails for a file with none):
+# the credit and the upstream original; the project log's history (the check "project-log" refuses edits to it, so it
+# is rewritten with the history, not here); the converter and the tests and scripts that run it, which must name the
+# old names to find them; the bridges that take an old name for one release (D138); the tests that build an older
+# release from git, whose package folder is still pvj; and the CI step that does the same.
 #
 # count\tpath
 """

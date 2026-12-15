@@ -40,7 +40,7 @@ A screen is cut into sections, and each section is a group at the top of the SVG
 
 ## Bring it into Figma
 
-1. Download the `ui-mockups` artifact of the newest `panel-ui` run (GitHub > Actions > "pvj platform layer" > the run > Artifacts) and unzip it.
+1. Download the `ui-mockups` artifact of the newest `panel-ui` run (GitHub > Actions > "nxlx platform layer" > the run > Artifacts) and unzip it.
 2. Drag an `.svg` onto a Figma canvas. It arrives as one frame with the named groups as layers; the text is real text and stays editable.
 3. Drag the `.png` of the same name beside it as a reference: it is the true picture, with the fonts and shadows of the machine that made it.
 4. Keep `phone/` and `laptop/` on separate pages or sections; the frames are 390 and 1280 px wide.

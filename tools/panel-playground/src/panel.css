@@ -7,7 +7,7 @@
   --bw: 1.5px; --r: 6px; --cp: 12px; --g: 8px; --sg: 12px; --fs: 16px; --h1: 18px; --h2: 15px;
   --bh: 44px; --bbh: 56px; --ph: 80px; --cols: 3; --colsw: 4; --th: 48px; --kfs: 11px; --ktr: .08em; --kcase: uppercase;
   --pfs: 13px; --maxw: 1100px; --spad: 16px; --spadw: 28px;
-  container-type: inline-size; container-name: pvj;
+  container-type: inline-size; container-name: mctl;
   background: var(--bg); color: var(--fg);
   font-family: var(--font); font-size: var(--fs); line-height: 1.4;
   overflow: hidden; position: relative;
@@ -97,7 +97,7 @@
 .mctl-frame .confirm { border: var(--bw) dashed var(--ac); border-radius: var(--r); padding: 10px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; }
 .mctl-frame .toast { position: absolute; left: 12px; right: 12px; bottom: calc(var(--th) + 28px); z-index: 5; padding: 8px 12px; border-radius: var(--r); background: var(--fg); color: var(--bg); font-weight: 600; font-size: 14px; text-align: center; pointer-events: none; }
 
-@container pvj (min-width: 900px) {
+@container mctl (min-width: 900px) {
   .mctl-frame .screen { padding: 24px var(--spadw); }
   .mctl-frame .pads { grid-template-columns: repeat(var(--colsw), minmax(0, 1fr)); }
   .mctl-frame .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sg); align-items: start; }

@@ -448,7 +448,7 @@ class Shape(unittest.TestCase):
             FL.canonical(good(nodes=[NODE1, dict(NODE2, key=NODE1["key"])]))
 
     def test_the_module_stands_alone(self):
-        """tools/boxcert.py loads this file by its path, so it may import nothing from the rest of pvj."""
+        """tools/boxcert.py loads this file by its path, so it may import nothing from the rest of mctl."""
         path = os.path.join(os.path.dirname(os.path.abspath(FL.__file__)), "fleetlist.py")
         with open(path) as f:
             tree = ast.parse(f.read())

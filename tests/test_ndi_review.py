@@ -128,7 +128,7 @@ class RollbackRunsInCi(unittest.TestCase):
     def test_the_python_job_fetches_master(self):
         # The unit tests' job alone (D104): the whole file to its end also held the Debian job's fetch of master.
         from tests.test_ci_shard import job
-        self.assertRegex(job(read(".github", "workflows", "pvj.yml"), "unit"),
+        self.assertRegex(job(read(".github", "workflows", "nxlx.yml"), "unit"),
                          r"git fetch --depth=1 origin \+?master:refs/remotes/origin/master")
 
 
