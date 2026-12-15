@@ -364,6 +364,17 @@ class ApiTest(ServerBase):
         self.assertEqual(self.asked, [])
         self.assertEqual(self.upload("nxlx-0.2.0.tar.gz", b"x" * 1000)[0], 200)           # normal again: as before
 
+    def test_the_kept_settings_disk_is_shown_on_the_card(self):
+        # J-050 part 2: what this start did with the kept disk, as mctl/kept.py panel_view reads it (tests/test_kept.py)
+        view = {"state": "missing", "message": "the kept disk is not there", "folders": {}}
+        with mock.patch("mctl.kept.panel_view", return_value=view) as pv:
+            st, body, _ = self.call("GET", "/api/system/update", token=self.full)
+        self.assertEqual((st, body["kept"]), (200, view))
+        from mctl import paths
+        pv.assert_called_once_with(paths.KEPT_STATUS)
+        st, body, _ = self.call("GET", "/api/system/update", token=self.full)
+        self.assertIn(body["kept"]["state"], ("off", "active", "partial", "missing", "refused", "unknown"))
+
     def test_a_done_line_for_another_version_is_not_shown(self):
         # A box rolled back by an older nxlx-update (which wrote nothing): "updated to 9.9.9" is no longer true.
         from mctl import __version__

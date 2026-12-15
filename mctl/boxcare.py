@@ -1184,13 +1184,19 @@ class BoxCare:
                             "system log. On the node: sudo journalctl -b -u 'nxlx-*'"}
         return {"readable": True, "lines": lines, "note": "the last %d lines of this start, with PINs, codes and logins removed" % len(lines)}
 
+    @staticmethod
+    def _lost_at_restart():
+        """True if what the panel writes to its folder is lost at the next restart: the read-only disk is on and the
+        panel's folder is not on the kept settings disk (mctl/kept.py, D148) on this start."""
+        from . import kept, rootfs
+        return rootfs.current_state() == "overlay" and not kept.state_is_kept()
+
     def _events_for_file(self):
         """What happened, newest first, one line each, without any device name or address (the file leaves the node)."""
         log = getattr(self.api, "events", None)
         if log is None:
             return {"lines": [], "note": "The event log is not running."}
-        from . import rootfs
-        info = log.state(rootfs.current_state() == "overlay")
+        info = log.state(self._lost_at_restart())
         return {"lines": [log.line(e) for e in log.events(who=False)], "note": info["note"]}
 
     def events_route(self, body, device, client):
@@ -1199,7 +1205,6 @@ class BoxCare:
         log = getattr(self.api, "events", None)
         if log is None:
             raise ApiError(503, "the event log is not running")
-        from . import rootfs
         with self.settings.lock:
             data = copy.deepcopy(self.settings.data)
         secrets = self._secrets(data)
@@ -1212,7 +1217,7 @@ class BoxCare:
             if e.get("who") and not tunnel:
                 row["who"] = scrub(e["who"], secrets)
             rows.append(row)
-        return dict(log.state(rootfs.current_state() == "overlay"), events=rows)
+        return dict(log.state(self._lost_at_restart()), events=rows)
 
     def feedback_route(self, body, device, client):
         """GET /api/feedback (the Owner's): {"notes": [{"t", "face", "role", "text"?, "screen"?, "node", "playing"}] newest first,
@@ -1221,7 +1226,6 @@ class BoxCare:
         store = getattr(self.api, "feedback", None)
         if store is None:
             raise ApiError(503, "feedback is not available on this node")
-        from . import rootfs
         with self.settings.lock:
             data = copy.deepcopy(self.settings.data)
         secrets = self._secrets(data)
@@ -1232,7 +1236,7 @@ class BoxCare:
             if n.get("playing"):
                 n = dict(n, playing=[dict(p, playing=scrub(p.get("playing", ""), secrets)) for p in n["playing"]])
             rows.append(n)
-        return dict(store.state(rootfs.current_state() == "overlay"), notes=rows, visitors=self.api.visitors_on())
+        return dict(store.state(self._lost_at_restart()), notes=rows, visitors=self.api.visitors_on())
 
     def diagnostics(self, body, device, client):
         """One file to send to whoever is helping: versions, the board, module states, health, the last update, the

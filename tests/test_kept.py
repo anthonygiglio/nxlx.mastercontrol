@@ -37,6 +37,7 @@ class FakeSystem:
         self.inactive = set()                   # units `systemctl is-active` says are not running
         self.states = {}                        # unit -> "activating" and the like
         self.busy = []                          # update or USB units that are running
+        self.umount_fail = set()                # paths whose umount says "target is busy"
         os.makedirs(self.p("proc"))
         self.write(self.p("proc/mounts"), "overlayroot / overlay rw 0 0\n")
         os.makedirs(self.p("dev/disk/by-uuid"))
@@ -109,8 +110,10 @@ class FakeSystem:
             else:
                 with open(self.p("proc/mounts"), "a") as f:
                     f.write("%s %s ext4 rw 0 0\n" % (cmd[-2], cmd[-1]))
+        elif name == "umount" and cmd[1] in self.umount_fail:
+            rc, out = 32, "target is busy"
         elif name == "umount":
-            lines = [l for l in self.mounts().splitlines(True) if cmd[1] not in l.split()]
+            lines =[l for l in self.mounts().splitlines(True) if cmd[1] not in l.split()]
             self.write(self.p("proc/mounts"), "".join(lines))
             if os.path.islink(cmd[1]) and os.path.exists(cmd[1] + ".under"):      # a bind goes: what it hid is there again
                 os.unlink(cmd[1])
@@ -1076,6 +1079,312 @@ class PrepareSafetyTest(unittest.TestCase):
         with open(self.s.p("var/lib/nxlx-kept/state/settings.json")) as f:
             self.assertTrue(json.load(f)["fleet"]["accept"])                       # the kept copy is whole
         self.assertTrue(os.path.exists(self.s.p("var/lib/nxlx-kept/state/fleet.json")))
+
+
+class ReleaseTest(unittest.TestCase):
+    """J-050 part 2: `nxlx-kept release` stops using the kept disk and copies the settings back to the system disk."""
+
+    def setUp(self):
+        self.s = FakeSystem(self)
+        self.s.node_folders()
+        self.s.write(self.s.p("proc/mounts"), "/dev/mmcblk0p2 / ext4 rw 0 0\n")
+        self.s.blkid["TYPE"] = ""
+        self.settings = {"devices": [{"id": "d1"}], "recovery": {"codes": ["x"]}, "auth": {"pin_hash": "aa"}}
+        self.s.write(self.s.p("var/lib/nxlx/settings.json"), json.dumps(self.settings))
+        self.s.kept().prepare("/dev/sda3", yes=True)
+        # (the fake bind is a link, which a real bind mount is not: the check of the places is let through here)
+        real_folder = mock.patch.object(kept.Kept, "_check_place", lambda s_, place: os.lstat(s_.root))
+        real_folder.start()
+        self.addCleanup(real_folder.stop)
+        self.s.write(self.s.p("var/lib/nxlx/scenes/two.json"), "[2]")              # written on the kept disk after prepare
+        self.s.calls = []
+
+    def release(self, **kw):
+        kw.setdefault("yes", True)
+        self.k = self.s.kept()
+        return self.k.release(**kw)
+
+    def changed_nothing(self):
+        self.assertEqual([c for c in self.s.calls if c[0] == "umount" or c[:2] in (["systemctl", "stop"], ["mount", "--bind"])], [])
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.secret")))
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)                 # still bound
+        self.no_spares()
+
+    def no_spares(self):
+        for _n, place, _c in kept.ITEMS:
+            for spare in (".kept-return", ".kept-old"):
+                self.assertFalse(os.path.lexists(self.s.p(place) + spare), place + spare)
+
+    def test_the_settings_come_back_whole_and_the_next_boot_binds_nothing(self):
+        self.assertEqual(self.release(), [n for n, _p, _c in kept.ITEMS])
+        for _n, place, _c in kept.ITEMS:
+            self.assertFalse(os.path.islink(self.s.p(place)), place)                # a real folder on the system disk again
+            self.assertFalse(os.path.lexists(self.s.p(place) + ".under"), place)
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(json.load(f), self.settings)                            # the devices and codes too: the live copy
+        with open(self.s.p("var/lib/nxlx/scenes/two.json")) as f:
+            self.assertEqual(f.read(), "[2]")                                        # written since prepare
+        self.assertEqual(stat.S_IMODE(os.stat(self.s.p("var/lib/nxlx-update")).st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(self.s.p("etc/NetworkManager/system-connections/venue.nmconnection")).st_mode), 0o600)
+        self.no_spares()
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.secret")))           # that disk is never trusted again
+        with open(self.s.p("etc/nxlx/kept.json.stopped")) as f:
+            self.assertEqual(json.load(f)["uuid"], UUID)
+        self.assertTrue(os.path.exists(self.s.p("var/lib/nxlx-kept/state/scenes/two.json")))     # the kept disk is left as it was
+        self.assertIn(["umount", self.s.p("var/lib/nxlx-kept")], self.s.calls)
+        self.assertEqual(self.s.status()["state"], "off")
+        starts = [c[-1] for c in self.s.calls if c[:2] == ["systemctl", "start"]]
+        self.assertEqual(starts, list(kept.SERVICES))
+        self.s.calls = []
+        self.assertEqual(self.s.kept().boot(), 0)
+        self.assertEqual([c for c in self.s.calls if c[0] == "mount"], [])
+        self.assertEqual(self.s.status()["state"], "off")
+
+    def test_the_old_copies_go_only_after_the_commit(self):
+        seen = []
+        real = kept.Kept._retire_config
+
+        def commit(self_):
+            seen.append(sorted(os.path.basename(p) for p in os.listdir(self.s.p("var/lib")) if p.endswith(".kept-old")))
+            return real(self_)
+        with mock.patch.object(kept.Kept, "_retire_config", commit):
+            self.release()
+        self.assertEqual(seen, [["nxlx-netd.kept-old", "nxlx-player.kept-old", "nxlx-support.kept-old",
+                                 "nxlx-update.kept-old", "nxlx.kept-old"]])
+        self.no_spares()
+
+    def test_it_asks_for_a_yes_and_refuses_while_the_read_only_disk_is_on_or_set_to_come_on(self):
+        for kw, words in (({"yes": False}, "--yes"), ({"overlay_active": True}, "read-only right now"),
+                          ({"overlay_requested": True}, "next restart")):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release(**kw)
+            self.assertIn(words, str(cm.exception))
+        self.changed_nothing()
+
+    def test_nothing_set_up_is_refused(self):
+        os.unlink(self.s.p("etc/nxlx/kept.json"))
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("nothing to stop", str(cm.exception))
+
+    def test_it_refuses_while_a_conversion_undo_is_armed_or_an_update_runs(self):
+        self.s.busy = ["nxlx-usb@sda1.service"]
+        with self.assertRaises(kept.KeptError):
+            self.release()
+        self.s.busy = []
+        self.s.write(self.s.p("etc/systemd/system/nxlx-convert-undo.timer"), "[Timer]\n")
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("confirm the conversion first", str(cm.exception))
+        self.changed_nothing()
+
+    def test_a_disk_that_is_not_in_use_needs_forget_and_then_nothing_is_copied(self):
+        self.s.reboot()                                                              # the disk is gone at this start
+        self.s.calls = []
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("--forget", str(cm.exception))
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertEqual(self.release(forget=True), [])
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(json.load(f)["devices"], [])                            # the system disk's older copy, as it was
+        self.assertTrue(any("pair again" in m for m in self.k_logs()), self.k_logs())
+
+    def k_logs(self):
+        return self.s.logs
+
+    def test_forget_with_the_disk_in_use_unbinds_and_copies_nothing(self):
+        self.assertEqual(self.release(forget=True), [])
+        for _n, place, _c in kept.ITEMS:
+            self.assertFalse(os.path.islink(self.s.p(place)), place)
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(json.load(f)["devices"], [])
+        self.assertFalse(os.path.exists(self.s.p("var/lib/nxlx/scenes/two.json")))
+        self.no_spares()
+
+    def test_a_folder_that_is_not_bound_on_this_start_is_refused(self):
+        self.s(["umount", self.s.p("var/lib/nxlx-player")])                         # left on the system disk at this boot
+        self.s.calls = []
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("player", str(cm.exception))
+        self.assertEqual([c for c in self.s.calls if c[0] == "umount" or c[:2] == ["systemctl", "stop"]], [])
+
+    def test_a_disk_mounted_inside_a_kept_folder_is_refused(self):
+        with open(self.s.p("proc/mounts"), "a") as f:
+            f.write("/dev/sdb1 %s ext4 rw 0 0\n" % self.s.p("var/lib/nxlx/video"))
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("mounted inside it", str(cm.exception))
+        self.changed_nothing()
+
+    def test_not_enough_room_on_the_system_disk_changes_nothing(self):
+        with mock.patch.object(kept.Kept, "_free_on", return_value=1024):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        self.assertIn("not enough room", str(cm.exception))
+        self.changed_nothing()
+
+    def test_a_place_that_cannot_be_unmounted_binds_everything_again(self):
+        self.s.umount_fail = {self.s.p("var/lib/nxlx")}                             # the last one unbound (reverse order)
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("something still uses it", str(cm.exception))
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)                 # bound again
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.no_spares()
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+
+    def test_a_failure_while_swapping_puts_every_folder_back_and_binds_it_again(self):
+        real = os.rename
+
+        def flaky(src, dst, *a, **kw):
+            if str(src).endswith(".kept-return") and str(dst).endswith("nxlx-update"):
+                raise OSError(5, "Input/output error")
+            return real(src, dst, *a, **kw)
+        with mock.patch("mctl.kept.os.rename", side_effect=flaky):
+            with self.assertRaises(OSError):
+                self.release()
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)
+        self.no_spares()
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        with open(self.s.p("var/lib/nxlx.under/settings.json")) as f:
+            self.assertEqual(json.load(f)["devices"], [])                            # the system disk's scrubbed copy is back below
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(json.load(f), self.settings)                            # and the node runs on the kept copy again
+
+    def test_a_signal_during_the_copy_leaves_the_node_as_it_was(self):
+        import signal
+        import time
+        real = kept.copy_tree
+
+        def killed(src, dst, chown=None):
+            out = real(src, dst, chown)
+            os.kill(os.getpid(), signal.SIGHUP)
+            time.sleep(2)
+            return out
+        with mock.patch("mctl.kept.copy_tree", killed):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        self.assertIn("interrupted by SIGHUP", str(cm.exception))
+        self.assertEqual([c for c in self.s.calls if c[0] == "umount"], [])
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.no_spares()
+
+    def test_a_signal_while_unbinding_binds_everything_again(self):
+        import signal
+        import time
+        real = FakeSystem.__call__
+        seen = []
+
+        def hit(self_, cmd, **kw):
+            out = real(self_, cmd, **kw)
+            if cmd[0] == "umount":
+                seen.append(cmd)
+                if len(seen) == 2:                  # right after the second place is unbound
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    time.sleep(2)
+            return out
+        with mock.patch.object(FakeSystem, "__call__", hit):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        self.assertIn("interrupted by SIGTERM", str(cm.exception))
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)                 # both unbound places are bound again
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.no_spares()
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+
+    def test_a_link_planted_on_the_kept_disk_is_not_followed_on_the_way_back(self):
+        os.symlink("/etc/shadow", self.s.p("var/lib/nxlx-kept/state/evil"))
+        os.symlink("scenes/two.json", self.s.p("var/lib/nxlx-kept/state/last.json"))
+        self.release()
+        self.assertFalse(os.path.lexists(self.s.p("var/lib/nxlx/evil")))
+        self.assertEqual(os.readlink(self.s.p("var/lib/nxlx/last.json")), "scenes/two.json")
+        self.assertTrue(any("left out evil" in m for m in self.s.logs), self.s.logs)
+
+
+class PanelViewTest(unittest.TestCase):
+    """What the panel reads of the kept disk (without root): /etc/nxlx/kept.json and /run/nxlx-kept.json."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.cfg = os.path.join(self.d, "kept.json")
+        self.st = os.path.join(self.d, "nxlx-kept.json")
+
+    def view(self):
+        return kept.panel_view(self.st, self.cfg)
+
+    def report(self, data):
+        with open(self.st, "w") as f:
+            f.write(data if isinstance(data, str) else json.dumps(data))
+
+    def test_nothing_set_up_is_off_whatever_the_report_says(self):
+        self.report({"state": "active", "message": "", "items": {"state": "bound"}})
+        self.assertEqual(self.view(), {"state": "off", "message": "", "folders": {}})
+
+    def test_set_up_with_no_report_or_a_bad_one_is_unknown(self):
+        with open(self.cfg, "w") as f:
+            f.write('{"uuid": "%s"}' % UUID)
+        self.assertEqual(self.view()["state"], "unknown")
+        for bad in ("not json", "[1]", "x" * (kept.STATUS_LIMIT + 10)):
+            self.report(bad)
+            self.assertEqual(self.view()["state"], "unknown", bad[:20])
+        os.unlink(self.st)
+        os.symlink(self.cfg, self.st)                       # a link is not followed
+        self.assertEqual(self.view()["state"], "unknown")
+
+    def test_a_report_is_passed_on_with_only_the_known_folders(self):
+        with open(self.cfg, "w") as f:
+            f.write('{"uuid": "%s"}' % UUID)
+        self.report({"state": "partial", "message": "m", "device": "/dev/sda3",
+                     "items": {"state": "bound", "wifi": "left as it is: busy", "other": "bound", "player": 7}})
+        v = self.view()
+        self.assertEqual(v, {"state": "partial", "message": "m", "folders": {"state": "bound", "wifi": "left as it is: busy"}})
+        self.assertTrue(kept.state_is_kept(v))
+        self.report({"state": "made up", "items": {"state": "bound"}})
+        self.assertEqual(self.view()["state"], "unknown")
+        self.assertFalse(kept.state_is_kept(self.view()))
+        self.report({"state": "missing", "message": "gone", "items": {}})
+        self.assertFalse(kept.state_is_kept(self.view()))
+
+
+class RequestedStateTest(unittest.TestCase):
+    """What the next boot will be, for `release` (it must not leave a node that turns read-only without a kept disk)."""
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.d, True)
+
+    def put(self, path, text):
+        full = os.path.join(self.d, path.lstrip("/"))
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w") as f:
+            f.write(text)
+
+    def test_each_tool_is_read(self):
+        self.assertEqual(rootfs.requested_state(self.d), "normal")
+        self.put("/etc/overlayroot.local.conf", 'overlayroot=""\n# overlayroot="tmpfs"\n')
+        self.assertEqual(rootfs.requested_state(self.d), "normal")
+        self.put("/boot/firmware/cmdline.txt", "console=tty1 root=PARTUUID=1 rootwait\n")
+        self.assertEqual(rootfs.requested_state(self.d), "normal")
+        self.put("/boot/firmware/cmdline.txt", "overlayroot=tmpfs console=tty1 root=PARTUUID=1 rootwait\n")
+        self.assertEqual(rootfs.requested_state(self.d), "overlay")
+        os.unlink(os.path.join(self.d, "boot/firmware/cmdline.txt"))
+        self.put("/etc/overlayroot.local.conf", 'overlayroot="tmpfs:recurse=0"\n')
+        self.assertEqual(rootfs.requested_state(self.d), "overlay")
+
+    def test_a_file_that_cannot_be_read_is_unknown(self):
+        os.makedirs(os.path.join(self.d, "etc/overlayroot.local.conf"))      # a folder where the file should be
+        self.assertEqual(rootfs.requested_state(self.d), "unknown")
 
 
 class RootfsEnableTest(unittest.TestCase):

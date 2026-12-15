@@ -17,6 +17,7 @@ which holds those few folders outside the read-only root; `enable --without-kept
 """
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -41,6 +42,29 @@ def current_state(proc_mounts="/proc/mounts"):
                     return "overlay" if parts[2] == "overlay" or parts[0] == "overlayroot" else "normal"
     except OSError:
         pass
+    return "normal"
+
+
+REQUEST_FILES = ("/etc/overlayroot.local.conf", "/boot/firmware/cmdline.txt", "/boot/cmdline.txt")
+
+
+def requested_state(root=""):
+    """What the next boot will be: 'overlay' if either tool is set to turn the read-only root on (overlayroot's local
+    config says tmpfs, or raspi-config put overlayroot=tmpfs on the kernel's command line), 'normal' if neither is, and
+    'unknown' if a file that exists could not be read. Looks only; reads at most 64 KB of each file."""
+    for path in REQUEST_FILES:
+        full = os.path.join(root, path.lstrip("/")) if root else path
+        try:
+            with open(full, "rb") as f:
+                text = f.read(65536).decode("utf-8", "replace")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return "unknown"
+        for line in text.splitlines():
+            line = line.split("#", 1)[0] if path.endswith(".conf") else line
+            if re.search(r'(^|\s)overlayroot="?tmpfs', line):
+                return "overlay"
     return "normal"
 
 
