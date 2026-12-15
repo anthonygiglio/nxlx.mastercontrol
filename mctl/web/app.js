@@ -5706,7 +5706,8 @@
         text = 'Settings disk: in use. The PIN, scenes, devices, graphics, settings and Wi-Fi are kept across restarts' + (readOnly ? ', also with the read-only disk on.' : '.');
         warn = false;
       } else if (k.state === 'partial') {
-        text = 'Settings disk: in use, but not for ' + left.map(function (n) { return names[n] || n; }).join(', ') + ': ' + (readOnly ? 'what changes there is lost at the next restart.' : 'that part stays on the system disk.');
+        text = left.length ? 'Settings disk: in use, but not for ' + left.map(function (n) { return names[n] || n; }).join(', ') + ': ' + (readOnly ? 'what changes there is lost at the next restart.' : 'that part stays on the system disk.')
+          : 'Settings disk: in use, but not every folder is on it. ' + (k.message || '');
       } else if (k.state === 'missing') {
         text = 'Settings disk: not found at this start. ' + (k.message || '');
       } else if (k.state === 'refused') {

@@ -1080,6 +1080,22 @@ class PrepareSafetyTest(unittest.TestCase):
             self.assertTrue(json.load(f)["fleet"]["accept"])                       # the kept copy is whole
         self.assertTrue(os.path.exists(self.s.p("var/lib/nxlx-kept/state/fleet.json")))
 
+    def test_a_file_that_cannot_be_read_stops_the_seeding_and_nothing_is_committed(self):
+        # An I/O error is not a link to leave out: the copy would be incomplete, so prepare stops (PR 330 review)
+        real = os.stat
+
+        def stat_(path, *a, **kw):
+            if path == "one.json" and kw.get("dir_fd") is not None:
+                raise OSError(5, "Input/output error")
+            return real(path, *a, **kw)
+        with mock.patch("mctl.kept.os.stat", side_effect=stat_):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.prep()
+        self.assertIn("could not copy scenes/one.json", str(cm.exception))
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertFalse(os.path.islink(self.s.p("var/lib/nxlx")))
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+
 
 class ReleaseTest(unittest.TestCase):
     """J-050 part 2: `nxlx-kept release` stops using the kept disk and copies the settings back to the system disk."""
@@ -1093,9 +1109,9 @@ class ReleaseTest(unittest.TestCase):
         self.s.write(self.s.p("var/lib/nxlx/settings.json"), json.dumps(self.settings))
         self.s.kept().prepare("/dev/sda3", yes=True)
         # (the fake bind is a link, which a real bind mount is not: the check of the places is let through here)
-        real_folder = mock.patch.object(kept.Kept, "_check_place", lambda s_, place: os.lstat(s_.root))
-        real_folder.start()
-        self.addCleanup(real_folder.stop)
+        self.real_check = mock.patch.object(kept.Kept, "_check_place", lambda s_, place: os.lstat(s_.root))
+        self.real_check.start()
+        self.addCleanup(self.real_check.stop)
         self.s.write(self.s.p("var/lib/nxlx/scenes/two.json"), "[2]")              # written on the kept disk after prepare
         self.s.calls = []
 
@@ -1310,6 +1326,160 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(os.readlink(self.s.p("var/lib/nxlx/last.json")), "scenes/two.json")
         self.assertTrue(any("left out evil" in m for m in self.s.logs), self.s.logs)
 
+    # ---- the review of PR 330 ------------------------------------------------------------------------------------
+
+    def all_bound_as_before(self):
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.secret")))
+        self.no_spares()
+        with open(self.s.p("var/lib/nxlx.under/settings.json")) as f:
+            self.assertEqual(json.load(f)["devices"], [])                            # the scrubbed system copy, below the bind
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+
+    def released(self):
+        for _n, place, _c in kept.ITEMS:
+            self.assertFalse(os.path.islink(self.s.p(place)), place)
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(json.load(f), self.settings)
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.no_spares()
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+
+    def test_a_signal_after_the_commit_is_ignored_and_nothing_is_undone(self):
+        import signal
+        real = os.fsync
+        sent = []
+
+        def fsync(fd):
+            if not sent:                        # the flush of /etc/nxlx right after kept.json is renamed
+                sent.append(1)
+                os.kill(os.getpid(), signal.SIGHUP)
+            return real(fd)
+        with mock.patch("mctl.kept.os.fsync", side_effect=fsync):
+            self.release()
+        self.assertEqual(sent, [1])
+        self.released()
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.secret")))
+
+    def test_a_secret_that_cannot_be_removed_is_said_and_the_release_stands(self):
+        real = os.unlink
+
+        def unlink(path, *a, **kw):
+            if str(path).endswith("kept.secret"):
+                raise PermissionError(1, "Operation not permitted")
+            return real(path, *a, **kw)
+        with mock.patch("mctl.kept.os.unlink", side_effect=unlink):
+            self.release()
+        self.released()
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.secret")))
+        self.assertTrue(any("could not be removed" in m and "sudo rm" in m for m in self.s.logs), self.s.logs)
+
+    def test_a_signal_between_a_rename_and_its_record_is_put_back(self):
+        import signal
+        import time
+        real = os.rename
+
+        def hit(src, dst, *a, **kw):
+            out = real(src, dst, *a, **kw)
+            if str(dst).endswith("nxlx-player.kept-old"):
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(2)
+            return out
+        with mock.patch("mctl.kept.os.rename", side_effect=hit):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        self.assertIn("interrupted by SIGTERM", str(cm.exception))
+        self.all_bound_as_before()
+        self.assertTrue(os.path.isdir(self.s.p("var/lib/nxlx-player.under/late-screen")))    # the player's own copy is back
+
+    def test_a_signal_during_the_undo_cannot_cut_it_short(self):
+        import signal
+        real_rename, real_rebind = os.rename, kept.Kept._rebind
+
+        def rename(src, dst, *a, **kw):
+            if str(src).endswith(".kept-return") and str(dst).endswith("nxlx-update"):
+                raise OSError(5, "Input/output error")
+            return real_rename(src, dst, *a, **kw)
+
+        def rebind(self_, targets):
+            os.kill(os.getpid(), signal.SIGINT)           # Ctrl-C half-way through the undo
+            return real_rebind(self_, targets)
+        with mock.patch("mctl.kept.os.rename", side_effect=rename), mock.patch.object(kept.Kept, "_rebind", rebind):
+            with self.assertRaises(OSError) as cm:
+                self.release()
+        self.assertNotIsInstance(cm.exception, kept.KeptError)
+        self.all_bound_as_before()
+
+    def test_the_services_start_even_if_the_tidying_after_the_commit_fails(self):
+        with mock.patch.object(kept.Kept, "_after_release", side_effect=RuntimeError("boom")):
+            self.release()
+        self.assertFalse(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        self.assertEqual(len([c for c in self.s.calls if c[:2] == ["systemctl", "start"]]), len(kept.SERVICES))
+        self.assertTrue(any("tidying after it failed" in m for m in self.s.logs), self.s.logs)
+
+    def test_a_file_that_cannot_be_read_stops_the_release_before_anything_is_unbound(self):
+        real = os.stat
+
+        def stat_(path, *a, **kw):
+            if path == "settings.json" and kw.get("dir_fd") is not None:
+                raise OSError(5, "Input/output error")
+            return real(path, *a, **kw)
+        with mock.patch("mctl.kept.os.stat", side_effect=stat_):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        self.assertIn("could not copy settings.json", str(cm.exception))
+        self.assertEqual([c for c in self.s.calls if c[0] == "umount"], [])
+        self.all_bound_as_before()
+
+    def test_the_place_check_runs_for_release(self):
+        # Without the stand-in for _check_place the fake binds are what they are, links: release refuses them
+        self.real_check.stop()
+        try:
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+            self.assertIn("a link or a file, not a folder", str(cm.exception))
+            self.changed_nothing()
+        finally:
+            self.real_check.start()
+
+    def test_leftovers_of_a_release_that_was_cut_off_are_removed_first(self):
+        # A power cut between the swaps and the commit: the returned copy in place (below the bind again after the boot),
+        # the system disk's older copy beside it, and a half copy of another folder.
+        self.s.write(self.s.p("var/lib/nxlx.kept-old/settings.json"), "{}")
+        self.s.write(self.s.p("var/lib/nxlx-update.kept-return/half"), "x")
+        self.release()
+        self.released()
+        self.assertTrue(any("left by an earlier release" in m for m in self.s.logs), self.s.logs)
+
+    def test_a_leftover_that_is_a_link_is_refused(self):
+        os.symlink("/etc", self.s.p("var/lib/nxlx.kept-old"))
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("in the way", str(cm.exception))
+        self.assertTrue(os.path.islink(self.s.p("var/lib/nxlx.kept-old")))
+        os.unlink(self.s.p("var/lib/nxlx.kept-old"))
+        self.changed_nothing()
+
+    def test_the_kept_disk_that_cannot_be_unmounted_is_said_and_the_release_stands(self):
+        self.s.umount_fail = {self.s.p("var/lib/nxlx-kept")}
+        self.release()
+        self.released()
+        self.assertTrue(any("could not be unmounted" in m for m in self.s.logs), self.s.logs)
+
+    def test_release_checks_the_next_boot_itself(self):
+        self.s.write(self.s.p("etc/overlayroot.local.conf"), 'overlayroot="tmpfs:recurse=0"\n')
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("next restart", str(cm.exception))
+        os.unlink(self.s.p("etc/overlayroot.local.conf"))
+        self.s.write(self.s.p("proc/device-tree/model"), "Raspberry Pi 4 Model B\x00")       # a Pi with no cmdline.txt found
+        with self.assertRaises(kept.KeptError) as cm:
+            self.release()
+        self.assertIn("not known whether", str(cm.exception))
+        self.changed_nothing()
+
 
 class PanelViewTest(unittest.TestCase):
     """What the panel reads of the kept disk (without root): /etc/nxlx/kept.json and /run/nxlx-kept.json."""
@@ -1320,8 +1490,12 @@ class PanelViewTest(unittest.TestCase):
         self.cfg = os.path.join(self.d, "kept.json")
         self.st = os.path.join(self.d, "nxlx-kept.json")
 
-    def view(self):
-        return kept.panel_view(self.st, self.cfg)
+    def view(self, mounted=("state", "wifi")):
+        places = dict((n, p) for n, p, _c in kept.ITEMS)
+        mounts = os.path.join(self.d, "mounts")
+        with open(mounts, "w") as f:
+            f.write("/dev/mmcblk0p2 / ext4 rw 0 0\n" + "".join("/dev/sda3 %s ext4 rw 0 0\n" % places[n] for n in mounted))
+        return kept.panel_view(self.st, self.cfg, proc_mounts=mounts)
 
     def report(self, data):
         with open(self.st, "w") as f:
@@ -1347,7 +1521,7 @@ class PanelViewTest(unittest.TestCase):
             f.write('{"uuid": "%s"}' % UUID)
         self.report({"state": "partial", "message": "m", "device": "/dev/sda3",
                      "items": {"state": "bound", "wifi": "left as it is: busy", "other": "bound", "player": 7}})
-        v = self.view()
+        v = self.view(mounted=("state",))
         self.assertEqual(v, {"state": "partial", "message": "m", "folders": {"state": "bound", "wifi": "left as it is: busy"}})
         self.assertTrue(kept.state_is_kept(v))
         self.report({"state": "made up", "items": {"state": "bound"}})
@@ -1355,6 +1529,23 @@ class PanelViewTest(unittest.TestCase):
         self.assertFalse(kept.state_is_kept(self.view()))
         self.report({"state": "missing", "message": "gone", "items": {}})
         self.assertFalse(kept.state_is_kept(self.view()))
+
+    def test_the_report_is_checked_against_the_mounts_now(self):
+        with open(self.cfg, "w") as f:
+            f.write('{"uuid": "%s"}' % UUID)
+        # a seed bound the player after the boot wrote its report
+        self.report({"state": "partial", "message": "", "items": {"state": "bound", "player": "left as it is: run seed"}})
+        self.assertEqual(self.view(mounted=("state", "player")),
+                         {"state": "active", "message": "", "folders": {"state": "bound", "player": "bound"}})
+        # a failed prepare --wipe or an undone release left the Wi-Fi unbound since
+        self.report({"state": "active", "message": "", "items": {"state": "bound", "wifi": "bound"}})
+        v = self.view(mounted=("state",))
+        self.assertEqual((v["state"], v["folders"]["wifi"]), ("partial", "not bound now (it was at this start)"))
+        # nothing is bound now: not "in use"
+        v = self.view(mounted=())
+        self.assertEqual(v["state"], "unknown")
+        self.assertIn("none of its folders is in use now", v["message"])
+        self.assertFalse(kept.state_is_kept(v))
 
 
 class RequestedStateTest(unittest.TestCase):
@@ -1370,21 +1561,64 @@ class RequestedStateTest(unittest.TestCase):
         with open(full, "w") as f:
             f.write(text)
 
-    def test_each_tool_is_read(self):
-        self.assertEqual(rootfs.requested_state(self.d), "normal")
+    def state(self, pi=False):
+        return rootfs.requested_state(self.d, pi=pi)
+
+    def gone(self, path):
+        os.unlink(os.path.join(self.d, path.lstrip("/")))
+
+    def test_overlayroots_two_config_files_in_any_quoting(self):
+        self.assertEqual(self.state(), "normal")
         self.put("/etc/overlayroot.local.conf", 'overlayroot=""\n# overlayroot="tmpfs"\n')
-        self.assertEqual(rootfs.requested_state(self.d), "normal")
+        self.assertEqual(self.state(), "normal")
+        for text in ('overlayroot="tmpfs:recurse=0"\n', "overlayroot='tmpfs'\n", "overlayroot=tmpfs  # on\n"):
+            self.put("/etc/overlayroot.local.conf", text)
+            self.assertEqual(self.state(), "overlay", text)
+        self.gone("/etc/overlayroot.local.conf")
+        self.put("/etc/overlayroot.conf", '# the package default\noverlayroot="tmpfs"\n')
+        self.assertEqual(self.state(), "overlay")                          # the main file alone
+        self.put("/etc/overlayroot.local.conf", 'overlayroot="disabled"\n')
+        self.assertEqual(self.state(), "normal")                           # the local one wins
+
+    def test_the_pis_command_line_both_ways_raspi_config_writes_it(self):
         self.put("/boot/firmware/cmdline.txt", "console=tty1 root=PARTUUID=1 rootwait\n")
-        self.assertEqual(rootfs.requested_state(self.d), "normal")
-        self.put("/boot/firmware/cmdline.txt", "overlayroot=tmpfs console=tty1 root=PARTUUID=1 rootwait\n")
-        self.assertEqual(rootfs.requested_state(self.d), "overlay")
-        os.unlink(os.path.join(self.d, "boot/firmware/cmdline.txt"))
-        self.put("/etc/overlayroot.local.conf", 'overlayroot="tmpfs:recurse=0"\n')
-        self.assertEqual(rootfs.requested_state(self.d), "overlay")
+        self.assertEqual(self.state(pi=True), "normal")
+        for line in ("overlayroot=tmpfs console=tty1 root=PARTUUID=1\n", "boot=overlay console=tty1 root=PARTUUID=1\n"):
+            self.put("/boot/firmware/cmdline.txt", line)
+            self.assertEqual(self.state(pi=True), "overlay", line)
+        self.gone("/boot/firmware/cmdline.txt")
+        self.put("/boot/cmdline.txt", "boot=overlay root=x\n")              # an older Pi OS
+        self.assertEqual(self.state(pi=True), "overlay")
+
+    def test_a_pi_without_its_cmdline_is_unknown_not_normal(self):
+        state, why = rootfs.next_boot(self.d, pi=True)
+        self.assertEqual(state, "unknown")
+        self.assertIn("cmdline.txt was not found", why)
+        self.assertEqual(self.state(pi=False), "normal")                   # a PC has none
+
+    def test_a_pcs_kernel_command_line_in_grub(self):
+        self.put("/etc/default/grub", 'GRUB_DEFAULT=0\nGRUB_CMDLINE_LINUX_DEFAULT="quiet splash"\nGRUB_CMDLINE_LINUX=""\n')
+        self.assertEqual(self.state(), "normal")
+        self.put("/etc/default/grub", 'GRUB_CMDLINE_LINUX_DEFAULT="quiet overlayroot=tmpfs"\n')
+        self.assertEqual(self.state(), "overlay")
+        self.put("/etc/default/grub", "GRUB_CMDLINE_LINUX='overlayroot=tmpfs:recurse=0'\n")
+        self.assertEqual(self.state(), "overlay")
+        self.put("/etc/default/grub", 'GRUB_CMDLINE_LINUX="overlayroot=disabled"\n')
+        self.assertEqual(self.state(), "normal")
+        self.put("/etc/default/grub.d/50-nxlx.cfg", 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX overlayroot=tmpfs"\n')
+        self.assertEqual(self.state(), "overlay")
 
     def test_a_file_that_cannot_be_read_is_unknown(self):
         os.makedirs(os.path.join(self.d, "etc/overlayroot.local.conf"))      # a folder where the file should be
-        self.assertEqual(rootfs.requested_state(self.d), "unknown")
+        self.assertEqual(self.state(), "unknown")
+        shutil.rmtree(os.path.join(self.d, "etc/overlayroot.local.conf"))
+        self.put("/etc/overlayroot.conf", 'overlayroot="tmpfs\n')             # a quote that never ends
+        self.assertEqual(self.state(), "unknown")
+
+    def test_a_pi_is_known_by_its_model(self):
+        self.assertFalse(rootfs.looks_like_pi(self.d))
+        self.put("/proc/device-tree/model", "Raspberry Pi 4 Model B Rev 1.5\x00")
+        self.assertTrue(rootfs.looks_like_pi(self.d))
 
 
 class RootfsEnableTest(unittest.TestCase):
