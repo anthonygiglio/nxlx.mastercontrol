@@ -5697,6 +5697,30 @@
         } })));
       return box;
     }
+    // The kept settings disk (J-050, D148): what this start did with it, in words. Shown for the Owner only (this card is theirs).
+    function keptLine(k, readOnly) {
+      var names = { state: 'panel', player: 'player', netd: 'network helper', update: 'update copies', support: 'remote support', wifi: 'Wi-Fi' };
+      var left = Object.keys(k.folders || {}).filter(function (n) { return k.folders[n] !== 'bound' && k.folders[n] !== 'not on this node'; });
+      var text, warn = true;
+      if (k.state === 'active') {
+        text = 'Settings disk: in use. The PIN, scenes, devices, graphics, settings and Wi-Fi are kept across restarts' + (readOnly ? ', also with the read-only disk on.' : '.');
+        warn = false;
+      } else if (k.state === 'partial') {
+        text = left.length ? 'Settings disk: in use, but not for ' + left.map(function (n) { return names[n] || n; }).join(', ') + ': ' + (readOnly ? 'what changes there is lost at the next restart.' : 'that part stays on the system disk.')
+          : 'Settings disk: in use, but not every folder is on it. ' + (k.message || '');
+      } else if (k.state === 'missing') {
+        text = 'Settings disk: not found at this start. ' + (k.message || '');
+      } else if (k.state === 'refused') {
+        text = 'Settings disk: not used at this start. ' + (k.message || '');
+      } else if (k.state === 'unknown') {
+        text = 'Settings disk: ' + (k.message || 'it is set up, but this start did not say what it did with it.');
+      } else {
+        text = readOnly ? 'Settings disk: none is set up, so everything changed since this start is lost at the next restart.'
+          : 'Settings disk: none is set up. It is only needed with the read-only disk on.';
+        warn = readOnly;
+      }
+      return h('div', { class: warn ? 'hint warn' : 'hint', id: 'updatekept', 'data-state': k.state || 'off', text: text });
+    }
     function row(name, state, problem, id, go) {
       return listRow({ cls: 'update-entry', name: name, state: state, problem: problem,
         primary: h('button', { class: 'btn on pri', id: id, text: 'Install', disabled: !!roLocked, onclick: function (e) { go(e.currentTarget); } }) });
@@ -5717,6 +5741,7 @@
       }
       roLocked = !!d.read_only_root;
       if (roLocked) body.appendChild(h('div', { class: 'hint warn', id: 'updatereadonly', text: d.read_only_message || 'The system disk is read-only, so an update would be lost at the next restart.' }));
+      if (d.kept) body.appendChild(keptLine(d.kept, roLocked));
       var seen = {};
       d.usb.forEach(function (b, i) {
         if (seen[b.version]) return;

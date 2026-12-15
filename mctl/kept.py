@@ -50,6 +50,21 @@ Rules (D148):
   SIGHUP and SIGINT; they refuse while an update or a USB copy runs and while a conversion's undo is armed. The boot
   step is installed as a copy in /usr/local/lib/nxlx (bin/nxlx-kept-boot and this file), not run from a release, so a
   rollback cannot take it away.
+* `nxlx-kept release --yes` stops using the kept disk (J-050 part 2). It refuses while the read-only disk is on or set to
+  come on at the next restart, while a conversion's undo is armed or an update or USB copy runs, unless every folder the
+  disk holds is bound on this start, while another disk is mounted inside a kept folder, and when the system disk has
+  no room for the copies. Then, with the services stopped, it copies each bound folder from the kept disk to a folder
+  beside its place (.kept-return, same rules as the seeding copy), flushes, unbinds every place, puts the copies in
+  place (the system disk's older copies become .kept-old), flushes, and retires /etc/nxlx/kept.json (kept as
+  kept.json.stopped). That rename is the commit: a failure before it puts every folder back and binds it again, and
+  signals are ignored from just before it to the end. Only after it are kept.secret removed (so that disk is never
+  trusted again), the .kept-old copies deleted and the kept disk unmounted; a failure there is said, never undone.
+  The kept disk's own copy is not changed. A name the copy cannot read stops it before anything is unbound. A power
+  cut between the swaps and the commit loses nothing (the next boot binds the kept disk again), but leaves the
+  system disk's copy unscrubbed under the bind and .kept-old beside it; the next release removes it once the places are unbound, or puts it back into a place that is an
+  empty folder (until then it still takes its room, so the room check does not count it as free). `--forget` copies nothing (for a disk that is lost): the places are
+  unbound and the node goes on with the system disk's older copies, which hold no paired devices.
+* panel_view() is what the panel shows (the Updates card): it reads /run/nxlx-kept.json without root.
 
 Changes to the kept disk take effect at the next boot. This module never reboots.
 """
@@ -205,7 +220,8 @@ def copy_tree(src, dst, chown=None):
     `src` may belong to an account that is not trusted (the panel's), so nothing in it is followed: every name is
     opened relative to its folder with O_NOFOLLOW, and only plain files and folders are copied. A link is made again
     only if its target is relative and has no ".." (see keepable_link); every other link, a pipe, a socket or a device
-    is left out (its path is in the returned list). A hard link becomes a separate file for each name. Owners and
+    is left out (its path is in the returned list). A name that cannot be read or written (an I/O error, a full disk)
+    raises KeptError: it is never left out quietly. A hard link becomes a separate file for each name. Owners and
     modes are kept (a set-user-ID or set-group-ID bit on a file is not). Nothing is flushed here: the caller flushes
     the whole disk once (syncfs) when everything is copied. `dst` must not exist. Returns the list of what was left out."""
     if chown is None:
@@ -237,20 +253,36 @@ def _finish_dir(dfd, st, chown):
         pass
 
 
+LEFT_OUT = "a link that is absolute or leads out with .., or a pipe, socket or device: never copied"
+
+
+def _empty_folder(path):
+    """True for a real folder (not a link) with nothing in it."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode) and not os.listdir(path)
+    except OSError:
+        return False
+
+
+def _unreadable(shown, e):
+    """A name that could not be read or written is never left out quietly: the copy is not complete, so it stops."""
+    return KeptError("could not copy %s (%s), so the copy is not complete" % (shown, e))
+
+
 def _copy_dir(sfd, dfd, rel, skipped, chown, nofollow):
     for name in sorted(os.listdir(sfd)):
         shown = rel + name
         try:
             st = os.stat(name, dir_fd=sfd, follow_symlinks=False)
-        except OSError:
-            skipped.append(shown)
-            continue
+        except FileNotFoundError:
+            continue                    # gone since the folder was listed: nothing to copy
+        except OSError as e:
+            raise _unreadable(shown, e)
         if stat.S_ISDIR(st.st_mode):
             try:
                 nsfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | nofollow, dir_fd=sfd)
-            except OSError:
-                skipped.append(shown)
-                continue
+            except OSError as e:
+                raise _unreadable(shown, e)
             try:
                 os.mkdir(name, 0o700, dir_fd=dfd)
                 ndfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | nofollow, dir_fd=dfd)
@@ -264,9 +296,8 @@ def _copy_dir(sfd, dfd, rel, skipped, chown, nofollow):
         elif stat.S_ISREG(st.st_mode):
             try:
                 ifd = os.open(name, os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0), dir_fd=sfd)
-            except OSError:
-                skipped.append(shown)
-                continue
+            except OSError as e:
+                raise _unreadable(shown, e)
             try:
                 ist = os.fstat(ifd)
                 if not stat.S_ISREG(ist.st_mode):         # swapped for something else between the look and the open
@@ -295,14 +326,17 @@ def _copy_dir(sfd, dfd, rel, skipped, chown, nofollow):
         elif stat.S_ISLNK(st.st_mode):
             try:
                 target = os.readlink(name, dir_fd=sfd)
-                if not keepable_link(target):
-                    skipped.append(shown)
-                    continue
+            except OSError as e:
+                raise _unreadable(shown, e)
+            if not keepable_link(target):
+                skipped.append(shown)
+                continue
+            try:
                 os.symlink(target, name, dir_fd=dfd)
                 if chown:
                     os.chown(name, st.st_uid, st.st_gid, dir_fd=dfd, follow_symlinks=False)
-            except OSError:
-                skipped.append(shown)
+            except OSError as e:
+                raise _unreadable(shown, e)
         else:
             skipped.append(shown)
 
@@ -350,6 +384,72 @@ def read_small(name, dir_fd=None, limit=SECRET_LIMIT, private=False):
     if len(data) > limit:
         raise KeptError("%s is too long" % name)
     return data.strip()
+
+
+PANEL_STATES = ("off", "active", "partial", "missing", "refused")
+STATUS_LIMIT = 64 * 1024
+
+
+def panel_view(status_path=None, config_path=CONFIG, proc_mounts="/proc/mounts", root=""):
+    """What the panel shows of the kept settings disk, read without root: {"state", "message", "folders"}. `state` is
+    one of PANEL_STATES or "unknown" (set up, but this start wrote no readable report, or none of its folders is in use
+    now). The report is written by root (0644); it is opened without following a link and read with a size cap, and only
+    the known folder names are passed on. The boot step writes the report once, so a folder it called bound is checked
+    against the mounts now (a failed prepare --wipe or a release that was put back can leave fewer). The check can only
+    take "bound" away, never give it: the panel runs with ProtectSystem=strict and ReadWritePaths=/var/lib/nxlx, so in
+    its own view systemd has bound /var/lib/nxlx onto itself and the folder is a mount point whether or not the kept
+    disk is behind it. A mount whose source is not the report's device does not count either (that self-bind's source
+    is the system disk)."""
+    view, device = _panel_report(status_path, config_path)
+    if view["state"] not in ("active", "partial"):
+        return view
+    source = {}
+    for dev, mp, _t in mount_table(proc_mounts):
+        source[mp] = dev                # the last line for a mount point is the one on top
+    folders = {}
+    for name, place, _create in ITEMS:
+        said = view["folders"].get(name)
+        if said is None:
+            continue
+        if said == "bound":
+            on = source.get(_join(root, place))
+            if on is None or (device and on != device):
+                said = "not bound now (it was at this start)"
+        folders[name] = said
+    view["folders"] = folders
+    left = [n for n, v in folders.items() if v not in ("bound", "not on this node")]
+    if not any(v == "bound" for v in folders.values()):
+        view.update(state="unknown", message="A kept settings disk is set up, but none of its folders is in use now: restart, "
+                                             "or see sudo nxlx-kept status.")
+    else:
+        view["state"] = "partial" if left else "active"
+    return view
+
+
+def _panel_report(status_path, config_path):
+    """(the view as the boot report has it, the report's device or None)."""
+    if not os.path.lexists(config_path):
+        return {"state": "off", "message": "", "folders": {}}, None
+    try:
+        data = json.loads(read_small(status_path or STATUS, limit=STATUS_LIMIT).decode("utf-8"))
+    except (OSError, ValueError, KeptError, TypeError):
+        data = None
+    if not isinstance(data, dict):
+        return {"state": "unknown", "folders": {},
+                "message": "A kept settings disk is set up, but this start did not say what it did with it (sudo nxlx-kept status)."}, None
+    state = data.get("state") if data.get("state") in PANEL_STATES else "unknown"
+    items = data.get("items") if isinstance(data.get("items"), dict) else {}
+    folders = {name: _safe(items[name])[:300] for name, _place, _create in ITEMS if isinstance(items.get(name), str)}
+    message = data.get("message") if isinstance(data.get("message"), str) else ""
+    device = data.get("device") if isinstance(data.get("device"), str) and DEVICE_RE.match(data.get("device")) else None
+    return {"state": state, "message": _safe(message)[:2000], "folders": folders}, device
+
+
+def state_is_kept(view=None):
+    """True if the panel's folder (/var/lib/nxlx) is on the kept disk on this start, so what is written there survives
+    a restart even with the read-only disk on."""
+    view = panel_view() if view is None else view
+    return view["state"] in ("active", "partial") and view["folders"].get("state") == "bound"
 
 
 class Kept:
@@ -681,7 +781,7 @@ class Kept:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
         for s in skipped:
-            self.log("nxlx-kept: %s: left out %s (a link that is not relative to its own folder, or not a plain file or folder)" % (name, s))
+            self.log("nxlx-kept: %s: left out %s (%s)" % (name, s, LEFT_OUT))
         self.log("nxlx-kept: %s: copied to the kept disk" % name)
 
     def _seed_missing(self):
@@ -1028,6 +1128,307 @@ class Kept:
             self.log("nxlx-kept: %s: %s" % (n, v))
         return result
 
+    # ---- release: stop using the kept disk (part 2 of J-050) -----------------------------------------------------------
+
+    def _free_on(self, path):
+        """Free bytes on the filesystem that holds `path`, or None if unknown."""
+        try:
+            vfs = os.statvfs(path)
+            return vfs.f_bavail * vfs.f_frsize
+        except OSError:
+            return None
+
+    def _release_plan(self, forget):
+        """What `release` will do, checked before anything is changed: [(name, place, target)] of the folders that are
+        bound now and will be copied back (empty with `forget`), and [(name, target)] of every bound place."""
+        cfg = self.read_config()
+        if cfg is None:
+            raise KeptError("No kept settings disk is set up, so there is nothing to stop. Nothing was changed.")
+        mounted = is_mount_point(self.mount_dir, self.proc_mounts)
+        trusted = False
+        if mounted:
+            try:
+                self._check_marker(cfg["uuid"])
+                trusted = True
+            except KeptError:
+                trusted = False
+        held, bound = [], []
+        for name, place, _create in self.items:
+            target = _join(self.root, place)
+            if is_mount_point(target, self.proc_mounts):
+                bound.append((name, place, target))
+            if trusted and os.path.lexists(os.path.join(self.mount_dir, name)):
+                held.append(name)
+        if forget:
+            return [], bound
+        if not trusted:
+            raise KeptError("The kept settings disk is not in use on this start (it is missing, or is not this node's), so "
+                            "its settings cannot be copied back. Plug it in and restart, then run this again; or add --forget "
+                            "to stop using it without copying anything (the node keeps the system disk's older copies, which "
+                            "hold no paired devices: pair again with the PIN). Nothing was changed.")
+        names = {n for n, _p, _t in bound}
+        left = [n for n in held if n not in names]
+        if left:
+            raise KeptError("Not every folder on the kept disk is in use on this start (%s), so the system disk has newer "
+                            "copies of those and the kept disk has newer copies of the rest. Restart so that every folder is "
+                            "bound (sudo nxlx-kept status says why one is not), then run this again; or add --forget. "
+                            "Nothing was changed." % ", ".join(left))
+        table = mount_table(self.proc_mounts)
+        for name, place, target in bound:
+            parent = os.path.dirname(target)
+            if os.path.realpath(parent) != parent:
+                raise KeptError("the folder above %s is reached through a link. Nothing was changed." % place)
+            for spare in (target + ".kept-return", target + ".kept-old"):
+                # left by a release that was cut off (see release): deleted first, so it must be a plain folder of its own
+                if os.path.lexists(spare) and (os.path.islink(spare) or not os.path.isdir(spare)
+                                               or is_mount_point(spare, self.proc_mounts)):
+                    raise KeptError("%s is in the way (a link, a file or a mount point). Look at it and remove it, then run "
+                                    "this again. Nothing was changed." % spare)
+            for _dev, mp, _t in table:
+                if mp.startswith(target.rstrip("/") + "/"):
+                    raise KeptError("%s has another disk mounted inside it (%s). Unmount that first, then run this again. "
+                                    "Nothing was changed." % (place, mp))
+        # room on the system disk: the copies come back beside the old ones, which go only once the new ones are in place
+        need = {}
+        for name, place, target in bound:
+            try:
+                dev = os.stat(os.path.dirname(target)).st_dev
+            except OSError:
+                dev = None
+            got = need.setdefault(dev, [os.path.dirname(target), SPARE_BYTES, []])
+            got[1] += tree_size(os.path.join(self.mount_dir, name))
+            # A leftover .kept-return is deleted before the copy, so its room counts. A leftover .kept-old is not: it is
+            # looked at only after the copy (it may be the only fallback copy), so it still takes its room during it.
+            got[1] -= tree_size(target + ".kept-return")
+            if os.path.lexists(target + ".kept-old"):
+                got[2].append(target + ".kept-old")
+        for _dev, (where, want, olds) in need.items():
+            free = self._free_on(where)
+            if free is not None and free < want:
+                left = ""
+                if olds:
+                    left = (" Left by an earlier release that was cut off: %s. Each is an older copy of the settings; once "
+                            "it is checked (and the place beside it holds the settings), it can be removed with sudo rm -r, "
+                            "which frees its room." % ", ".join(olds))
+                raise KeptError("There is not enough room on the system disk to copy the settings back: %d MB free under %s, "
+                                "%d MB needed (media in /var/lib/nxlx/video counts; move it to the media drive or delete "
+                                "what is not needed first).%s Nothing was changed." % (free // 2**20, where, want // 2**20, left))
+        return bound, bound
+
+    def _rebind(self, targets):
+        """Bind these places again (those still bound are left as they are)."""
+        for name, place, _target in targets:
+            if is_mount_point(_join(self.root, place), self.proc_mounts):
+                continue
+            r = self._run(["mount", "--bind", os.path.join(self.mount_dir, name), _join(self.root, place)])
+            if r.returncode != 0:
+                self.log("nxlx-kept: %s: could not be bound again (%s); restart to bind it" % (name, (r.stderr or r.stdout or "").strip()))
+
+    def _unbind(self, bound, done):
+        """Unmount every bound place, newest first, adding each to `done` as it goes (so a signal in the middle still leaves
+        the caller knowing what to bind again). If one cannot be unmounted the ones already done are bound again, `done`
+        is emptied and KeptError is raised: the node is then as it was."""
+        for entry in reversed(bound):
+            name, place, target = entry
+            done.append(entry)                      # before the umount: a signal right after it must still bind it again
+            r = self._run(["umount", target])
+            if r.returncode != 0:
+                self._rebind(list(reversed(done)))
+                del done[:]
+                raise KeptError("could not unmount %s (%s): something still uses it. Nothing was changed."
+                                % (place, (r.stderr or r.stdout or "").strip()))
+
+    def _retire_config(self):
+        """The commit of `release`, one rename: the boot unit acts only where /etc/nxlx/kept.json exists, so after it the
+        next boot binds nothing. The config is kept as kept.json.stopped (it names the disk). If this raises, nothing was
+        committed."""
+        os.replace(self.config_path, self.config_path + ".stopped")
+
+    def _forget_secret(self):
+        """After the commit: remove the secret, so that disk is never trusted again by this node unless it is prepared anew,
+        and flush /etc/nxlx. Never raises: the release is committed whatever happens here, and a failure is said."""
+        try:
+            os.unlink(self.secret_path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            self.log("nxlx-kept: %s could not be removed (%s); remove it by hand (sudo rm %s)" % (SECRET, e, SECRET))
+        try:
+            dfd = os.open(os.path.dirname(self.config_path), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(dfd)
+            finally:
+                os.close(dfd)
+        except OSError as e:
+            self.log("nxlx-kept: /etc/nxlx could not be flushed (%s); run sync before the power goes" % (e,))
+
+    def release(self, yes=False, forget=False, overlay_active=False, overlay_requested=None):
+        """Stop using the kept settings disk: copy every folder that is in use on it back to the system disk, unbind it,
+        and retire /etc/nxlx/kept.json so the next boot binds nothing. The kept disk itself is not changed (its copy stays
+        as it was, a backup) and is unmounted at the end. With `forget` nothing is copied: the folders are unbound and the
+        node goes on with the system disk's older copies (for a disk that is lost or not this node's).
+
+        Every check is made before anything is changed. The copy goes into a folder beside each place (.kept-return),
+        flushed; then all the places are unbound, each old system-disk copy is renamed to .kept-old and the returned copy
+        into its place; then the config is retired (the commit) and only after that are the old copies deleted. A failure
+        before the commit puts everything back as it was and binds the folders again."""
+        if overlay_requested is None:
+            # The check is made here, not left to the caller: a release before a read-only boot would lose everything.
+            try:
+                from . import rootfs
+            except ImportError:         # the boot copy has no package; it never runs release
+                raise KeptError("release needs the mctl package (run nxlx-kept, not the boot copy). Nothing was changed.")
+            requested, why = rootfs.next_boot(self.root, pi=rootfs.looks_like_pi(self.root))
+            if requested == "unknown":
+                raise KeptError("It is not known whether the read-only disk turns on at the next restart: %s. Nothing was "
+                                "changed." % why)
+            overlay_requested = requested == "overlay"
+        if overlay_requested and not overlay_active:
+            raise KeptError("The read-only disk is set to turn on at the next restart, and without the kept disk everything "
+                            "would then be lost at each restart. Run sudo nxlx-rootfs disable first, then this again. Nothing was changed.")
+        self._preflight(None, True, False, overlay_active, False)
+        copy_back, bound = self._release_plan(forget)
+        if not yes:
+            raise KeptError("This stops the panel and the player for the copy%s and then stops using the kept settings disk. "
+                            "Run it again with --yes." % ("" if not copy_back else " back to the system disk"))
+        active = []
+        returned, swapped, unbound = [], [], []
+        committed = False
+        with self._interruptible():
+            try:
+                try:
+                    self._stop_services(active)
+                    for name, place, target in copy_back:
+                        spare = target + ".kept-return"
+                        if os.path.lexists(spare):          # a half copy left by a release that was cut off: never in use
+                            shutil.rmtree(spare)
+                            self.log("nxlx-kept: %s: removed %s, left by an earlier release that was cut off" % (name, spare))
+                    # (a leftover .kept-old is looked at once the places are unbound, below: it may be the only fallback copy)
+                    for name, place, target in copy_back:
+                        ret = target + ".kept-return"
+                        returned.append(ret)                # before the copy: a copy cut off half-way is removed too
+                        skipped = copy_tree(os.path.join(self.mount_dir, name), ret)
+                        for s in skipped:
+                            self.log("nxlx-kept: %s: left out %s (%s)" % (name, s, LEFT_OUT))
+                    for ret in returned:
+                        self._syncfs(os.path.dirname(ret))
+                    self._unbind(bound, unbound)
+                    for name, place, target in copy_back:
+                        old = target + ".kept-old"
+                        if not os.path.lexists(old):
+                            continue
+                        if _empty_folder(target):
+                            # A cut-off release left the system disk's copy here and an empty folder in its place (the boot
+                            # made it to bind over): that copy is the fallback, so it goes back into its place first.
+                            swapped.append((target, old, True))         # the undo then leaves it there
+                            os.rmdir(target)
+                            os.rename(old, target)
+                            self.log("nxlx-kept: %s: put %s back into its place (the place held an empty folder)" % (name, old))
+                        else:
+                            shutil.rmtree(old)
+                            self.log("nxlx-kept: %s: removed %s, left by an earlier release that was cut off" % (name, old))
+                    for name, place, target in copy_back:
+                        # recorded before the renames: the undo looks at what is on the disk, not at how far this got
+                        swapped.append((target, target + ".kept-old", os.path.lexists(target)))
+                        if swapped[-1][2]:
+                            os.rename(target, target + ".kept-old")
+                        os.rename(target + ".kept-return", target)
+                    for ret in returned:
+                        self._syncfs(os.path.dirname(ret))
+                    # From here to the commit nothing may cut it short: a signal between the rename and its record would
+                    # undo a committed release. Past the commit nothing is ever undone.
+                    self._ignore_signals()
+                    self._retire_config()
+                    committed = True
+                except BaseException:
+                    self._ignore_signals()          # a second Ctrl-C or a dropped ssh session must not cut the undo short
+                    if not committed:
+                        self._undo_release(swapped, returned, unbound)
+                    raise
+                finally:
+                    if committed:
+                        self._forget_secret()
+                        try:
+                            self._after_release(copy_back, tidy=not forget)
+                        except Exception as e:      # noqa: BLE001 - committed: said, never undone
+                            self.log("nxlx-kept: the release is done, but the tidying after it failed (%r): delete any "
+                                     "*.kept-old or *.kept-return folder beside the six places by hand, and unmount %s"
+                                     % (e, MOUNT))
+            finally:
+                self._start_services(active)
+        self._status("off", "the kept settings disk is no longer used (nxlx-kept release); the settings live on the system disk again", {})
+        if forget:
+            self.log("nxlx-kept: the kept settings disk is no longer used. Nothing was copied back: the node runs on the system "
+                     "disk's older copies, which hold no paired devices or Owner recovery codes, so pair again with the PIN.")
+        else:
+            self.log("nxlx-kept: the settings are back on the system disk (%s) and the kept settings disk is no longer used. "
+                     "Its own copy is left as it was. To use a kept disk again: sudo nxlx-kept prepare /dev/<partition> --yes --wipe."
+                     % ", ".join(n for n, _p, _t in copy_back))
+        return [n for n, _p, _t in copy_back]
+
+    def _undo_release(self, swapped, returned, bound):
+        """Put a release that failed before its commit back as it was: the old copies in their places, the returned ones
+        removed, the places bound again. Each step is tried; what fails is said.
+
+        Each swap is judged by what is on the disk: any earlier .kept-old was removed (or put back into an empty place,
+        recorded as a swap that had a copy) before the swaps began, so a
+        .kept-old now is the system disk's own copy moved aside, and the place then holds the returned copy (or nothing);
+        with no .kept-old the place still holds the system disk's copy and is left alone."""
+        for target, old, had in reversed(swapped):
+            try:
+                if had:
+                    if os.path.lexists(old):
+                        if os.path.lexists(target):
+                            shutil.rmtree(target)
+                        os.rename(old, target)
+                elif os.path.lexists(target):
+                    shutil.rmtree(target)
+            except OSError as e:
+                self.log("nxlx-kept: could not put %s back (%s); restart, the kept disk is still set up" % (target, e))
+        for ret in returned:
+            shutil.rmtree(ret, ignore_errors=True)
+        if bound:
+            self._rebind(bound)
+
+    def _after_release(self, copy_back, tidy=True):
+        """After the commit: delete the system disk's older copies (the kept disk still has its own copy), flush, and
+        unmount the kept disk. Nothing here can undo the release; a failure is said. (A leftover .kept-old from a release
+        that was cut off is dealt with before the swaps, see release.) With `tidy` off (--forget) nothing is deleted: a leftover
+        .kept-old beside an empty place is put back into it (the boot made that folder to bind over, and --forget copies
+        nothing back), and any other leftover is only said."""
+        for _name, place, _create in self.items:
+            target = _join(self.root, place)
+            for spare in (target + ".kept-old", target + ".kept-return"):
+                if not os.path.lexists(spare):
+                    continue
+                if not tidy and spare.endswith(".kept-old") and not os.path.islink(spare) and os.path.isdir(spare) \
+                        and _empty_folder(target) and not is_mount_point(target, self.proc_mounts):
+                    # --forget after a cut-off release: the place holds only the empty folder the boot made, and this is
+                    # the system disk's own copy, so it goes back into its place instead of being left beside it
+                    try:
+                        os.rmdir(target)
+                        os.rename(spare, target)
+                        self.log("nxlx-kept: put %s back into its place (the place held an empty folder)" % spare)
+                    except OSError as e:
+                        if not os.path.lexists(target):
+                            with contextlib.suppress(OSError):
+                                os.mkdir(target, 0o700)
+                        self.log("nxlx-kept: %s could not be put back (%s); move it into %s by hand" % (spare, e, target))
+                    continue
+                if not tidy or os.path.islink(spare):
+                    self.log("nxlx-kept: %s is left from an earlier release; look at it and delete it by hand" % spare)
+                    continue
+                try:
+                    shutil.rmtree(spare)
+                except OSError as e:
+                    self.log("nxlx-kept: the older copy %s could not be deleted (%s); it can be deleted by hand" % (spare, e))
+        self._run(["sync"])
+        if is_mount_point(self.mount_dir, self.proc_mounts):
+            r = self._run(["umount", self.mount_dir])
+            if r.returncode != 0:
+                self.log("nxlx-kept: the kept disk could not be unmounted (%s); it is unmounted at the next restart"
+                         % (r.stderr or r.stdout or "").strip())
+
     def _bind_all(self):
         """Bind every folder the disk holds that is not bound yet. Each is tried; the failures are raised together."""
         failed = []
@@ -1066,10 +1467,11 @@ class Kept:
 def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(prog="nxlx-kept", description="The kept settings folder: keeps the node's settings across restarts when the system disk is read-only.")
-    ap.add_argument("action", choices=["status", "prepare", "seed", "mount", "sync"])
+    ap.add_argument("action", choices=["status", "prepare", "seed", "release", "mount", "sync"])
     ap.add_argument("device", nargs="?")
-    ap.add_argument("--yes", action="store_true", help="prepare: yes, erase the device")
+    ap.add_argument("--yes", action="store_true", help="prepare: yes, erase the device; release: yes, stop the services and stop using the kept disk")
     ap.add_argument("--wipe", action="store_true", help="prepare: the device holds a filesystem, a partition table or an earlier kept disk and it may be erased")
+    ap.add_argument("--forget", action="store_true", help="release: copy nothing back (the kept disk is lost or not in use); the node keeps the system disk's older copies")
     args = ap.parse_args(argv)
     from . import rootfs
     k = Kept()
@@ -1086,6 +1488,9 @@ def main(argv=None):
         overlay = rootfs.current_state() == "overlay"
         if args.action == "seed":
             k.seed(overlay_active=overlay)
+            return 0
+        if args.action == "release":
+            k.release(yes=args.yes, forget=args.forget, overlay_active=overlay)     # it checks the next boot itself
             return 0
         if not args.device:
             raise KeptError("say which device: sudo nxlx-kept prepare /dev/<partition> --yes")

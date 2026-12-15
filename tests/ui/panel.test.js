@@ -3888,26 +3888,27 @@ function startServer(env) {          // env: more for the harness's environment 
     {
       // J-174: the card with the read-only root off and on. The real answer is used with only read_only_root set, so the
       // result does not depend on whether the machine running this test has an overlay root (a container's root is one).
-      const statusAs = (readOnly) => async (route) => {
+      const statusAs = (readOnly, keptView) => async (route) => {
         if (route.request().method() !== 'GET') return route.fallback();
         const real = await (await route.fetch()).json();
         const text = 'The system disk is read-only (power-loss protection is on), so an update would be lost at the next restart.';
         return route.fulfill({ status: 200, contentType: 'application/json',
           // One bundle on a stick, so at least one Install button exists: with an empty list the "every button" check below passes for nothing.
           body: JSON.stringify(Object.assign({}, real, { read_only_root: readOnly, read_only_message: readOnly ? text : '',
-            usb: [{ version: '9.9.9', drive: 'TESTSTICK', signed: true }], inbox: [] })) });
+            usb: [{ version: '9.9.9', drive: 'TESTSTICK', signed: true }], inbox: [] }, keptView ? { kept: keptView } : {})) });
       };
-      const ask = async (readOnly, until) => {
-        const handler = statusAs(readOnly);
+      const ask = async (readOnly, until, keptView) => {
+        const handler = statusAs(readOnly, keptView);
         await page.route('**/api/system/update', handler);
         try {
           await sys('Sound');
           await page.waitForSelector('#audioline, #audiomsg');
           await sys('Updates');
-          await pollFor(page, until, 8000);
+          await pollFor(page, until, 8000, keptView ? keptView.state : undefined);
           return await page.evaluate(() => ({
             upload: document.getElementById('updateupload') && document.getElementById('updateupload').disabled,
             warn: document.getElementById('updatereadonly') && document.getElementById('updatereadonly').textContent,
+            kept: document.getElementById('updatekept') && [document.getElementById('updatekept').className, document.getElementById('updatekept').textContent],
             installs: Array.from(document.querySelectorAll('.update-entry button')).map((b) => b.disabled) }));
         } finally {
           await page.unroute('**/api/system/update', handler);
@@ -3921,6 +3922,16 @@ function startServer(env) {          // env: more for the harness's environment 
       assert.strictEqual(locked.upload, true, 'Upload an update is disabled while the root is read-only');
       assert(locked.installs.length >= 1, 'the answer lists a bundle, so there is an Install button to check');
       assert(locked.installs.every((d) => d === true), 'every Install button is disabled while the root is read-only');
+      // J-050 part 2: the line about the kept settings disk, from what this start reported (the test machine has none set up)
+      assert(normal.kept && /none is set up/.test(normal.kept[1]) && !/warn/.test(normal.kept[0]), 'no kept disk and a writable root: a calm line: ' + normal.kept);
+      assert(locked.kept && /none is set up.*lost at the next restart/.test(locked.kept[1]) && /warn/.test(locked.kept[0]), 'no kept disk and a read-only root: a warning: ' + locked.kept);
+      const keptAs = (view) => ask(true, (want) => { const k = document.getElementById('updatekept'); return !!k && k.getAttribute('data-state') === want; }, view);
+      const inUse = await keptAs({ state: 'active', message: '', folders: { state: 'bound', wifi: 'bound' } });
+      assert(/in use\. The PIN, scenes.*also with the read-only disk on/.test(inUse.kept[1]) && !/warn/.test(inUse.kept[0]), 'a kept disk in use: ' + inUse.kept);
+      const half = await keptAs({ state: 'partial', message: '', folders: { state: 'bound', wifi: 'left as it is: busy', netd: 'not on this node' } });
+      assert(/not for Wi-Fi: what changes there is lost/.test(half.kept[1]) && /warn/.test(half.kept[0]), 'a folder left on the system disk is named: ' + half.kept);
+      const gone = await keptAs({ state: 'missing', message: 'the kept disk (UUID x) is not there. Pair again with the PIN.', folders: {} });
+      assert(/not found at this start\. the kept disk \(UUID x\) is not there/.test(gone.kept[1]) && /warn/.test(gone.kept[0]), 'a missing kept disk says the boot message: ' + gone.kept);
       await sys('Sound');
       await page.waitForSelector('#audioline, #audiomsg');
       await sys('Updates');

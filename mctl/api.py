@@ -3042,9 +3042,11 @@ class Api:
         if last and last.get("state") == "done" and last.get("version") not in (None, __version__):
             last = None         # it says "updated to X", but X is not what runs now (a rollback from a terminal)
         ro = self._read_only_root()
+        from . import kept
         return {"version": __version__, "usb": usb, "inbox": inbox, "last": last,
                 "read_only_root": ro, "read_only_message": rootfs.UPDATE_REFUSAL if ro else "",
-                "rollback": self._rollback_view(ro)}
+                "rollback": self._rollback_view(ro),
+                "kept": kept.panel_view(paths.KEPT_STATUS)}       # the kept settings disk (J-050, D148): what this start did with it
 
     ROLLBACK_RO = ("The system disk is read-only (power-loss protection is on), so going back would be lost at the next restart. "
                    "Turn it off with: sudo nxlx-rootfs disable, restart, go back, then sudo nxlx-rootfs enable and restart.")

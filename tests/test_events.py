@@ -337,6 +337,19 @@ class ApiTest(CareBase):
             note = self.h("GET", "/api/system/diagnostics", {}, self.full_dev)[1]["file"]["events"]["note"]
         self.assertIn("lost at a restart", note)
 
+    def test_with_the_panels_folder_on_the_kept_disk_the_read_only_disk_does_not_lose_the_log(self):
+        # J-050 part 2: the read-only disk is on, but /var/lib/nxlx is bound from the kept settings disk on this start
+        with mock.patch("mctl.rootfs.current_state", return_value="overlay"), \
+                mock.patch("mctl.kept.state_is_kept", return_value=True):
+            out = self.h("GET", "/api/events", {}, self.full_dev)[1]
+            note = self.h("GET", "/api/system/diagnostics", {}, self.full_dev)[1]["file"]["events"]["note"]
+        self.assertTrue(out["kept"])
+        self.assertIn("survive a restart", out["note"])
+        self.assertIn("survive a restart", note)
+        with mock.patch("mctl.rootfs.current_state", return_value="overlay"), \
+                mock.patch("mctl.kept.state_is_kept", return_value=False):
+            self.assertFalse(self.h("GET", "/api/events", {}, self.full_dev)[1]["kept"])
+
     def test_a_failed_sign_in_and_a_scene_and_a_restart_are_events(self):
         self.assertEqual(self.call("POST", "/api/pair", {"pin": "7391", "name": "x"})[0], 403)
         self.assertEqual(self.api.events.events()[0]["kind"], "signin")

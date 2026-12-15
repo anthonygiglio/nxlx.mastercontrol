@@ -17,6 +17,7 @@ which holds those few folders outside the read-only root; `enable --without-kept
 """
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -42,6 +43,124 @@ def current_state(proc_mounts="/proc/mounts"):
     except OSError:
         pass
     return "normal"
+
+
+OVERLAYROOT_CONFS = ("/etc/overlayroot.conf", "/etc/overlayroot.local.conf")     # the second overrides the first
+PI_CMDLINES = ("/boot/firmware/cmdline.txt", "/boot/cmdline.txt")
+GRUB_FILES = ("/etc/default/grub",)
+GRUB_DIR = "/etc/default/grub.d"
+GRUB_KEYS = ("GRUB_CMDLINE_LINUX", "GRUB_CMDLINE_LINUX_DEFAULT")
+OFF_VALUES = ("", "disabled")
+
+
+class _Unknown(Exception):
+    pass
+
+
+def _read(root, path):
+    """The text of a small file under `root`, None if it is not there; _Unknown if it is there and cannot be read."""
+    full = os.path.join(root, path.lstrip("/")) if root else path
+    try:
+        with open(full, "rb") as f:
+            return f.read(65536).decode("utf-8", "replace")
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise _Unknown("%s could not be read (%s)" % (path, e))
+
+
+def _assignments(text, path, keys):
+    """[(key, value, append)] of the shell assignments of `keys` in a sourced config file, in order, quotes taken off.
+    `append` is True for KEY+=value. Lines joined by a trailing backslash are one line; only lines that assign one of
+    `keys` (also after "export") are read, so other shell code in the file cannot make it unreadable. A trailing ";" is
+    not part of the value."""
+    out = []
+    for line in text.replace("\\\n", "").splitlines():
+        s = line.strip()
+        if s.startswith("export "):
+            s = s[len("export "):].lstrip()
+        if not any(s.startswith(k + "=") or s.startswith(k + "+=") for k in keys):
+            continue
+        try:
+            words = shlex.split(s, comments=True)
+        except ValueError:
+            raise _Unknown("%s has a line that cannot be read: %r" % (path, line[:80]))
+        if not words:
+            continue
+        key, _eq, value = words[0].rstrip(";").partition("=")
+        out.append((key.rstrip("+"), value, key.endswith("+")))
+    return out
+
+
+def _cmdline_on(words):
+    """True if the kernel command line turns a read-only root on: overlayroot= with a value that is not off (the
+    overlayroot package; newer raspi-config), or boot=overlay (older raspi-config)."""
+    for word in words:
+        key, eq, value = word.partition("=")
+        if eq and key == "overlayroot" and value.strip("'\"") not in OFF_VALUES:
+            return True
+        if word == "boot=overlay":
+            return True
+    return False
+
+
+def looks_like_pi(root=""):
+    """True on a Raspberry Pi, from the device tree's model (also under a test root)."""
+    for path in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
+        try:
+            text = _read(root, path)
+        except _Unknown:
+            continue
+        if text and "Raspberry Pi" in text:
+            return True
+    return False
+
+
+def next_boot(root="", pi=False):
+    """(state, why) of the next boot: 'overlay' if anything is set to turn the read-only root on, 'normal' if nothing is,
+    'unknown' if that cannot be told. Read: /etc/overlayroot.conf and .local.conf (overlayroot="..." in either quoting;
+    the local one wins), the Pi's cmdline.txt (overlayroot= or boot=overlay; on a Pi, a cmdline.txt that is not found is
+    'unknown'), and a PC's kernel command line in /etc/default/grub and grub.d (GRUB_CMDLINE_LINUX and _DEFAULT). Any
+    one source that turns it on is enough: a refusal is the safe side. Looks only; reads at most 64 KB of each file."""
+    try:
+        value = None
+        for path in OVERLAYROOT_CONFS:
+            text = _read(root, path)
+            for _key, v, append in _assignments(text or "", path, ("overlayroot",)):
+                value = (value or "") + v if append else v
+        if value is not None and value not in OFF_VALUES:
+            return "overlay", "overlayroot is set to %r" % value
+        found = False
+        for path in PI_CMDLINES:
+            text = _read(root, path)
+            if text is None:
+                continue
+            found = True
+            if _cmdline_on(text.split()):
+                return "overlay", "%s turns it on" % path
+        if pi and not found:
+            return "unknown", "the Pi's cmdline.txt was not found in /boot/firmware or /boot (is the boot partition mounted?)"
+        grubs = list(GRUB_FILES)
+        try:
+            grubs += sorted(os.path.join(GRUB_DIR, n) for n in os.listdir(os.path.join(root, GRUB_DIR.lstrip("/")) if root else GRUB_DIR)
+                            if n.endswith(".cfg"))
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise _Unknown("%s could not be read (%s)" % (GRUB_DIR, e))
+        for path in grubs:
+            text = _read(root, path)
+            for key, v, _append in _assignments(text or "", path, GRUB_KEYS):      # += only adds words: either way, read them
+                if _cmdline_on(v.split()):
+                    return "overlay", "%s turns it on in %s" % (path, key)
+    except _Unknown as e:
+        return "unknown", str(e)
+    return "normal", ""
+
+
+def requested_state(root="", pi=False):
+    """The state alone of next_boot()."""
+    return next_boot(root, pi)[0]
 
 
 def detect_backend(board_kind, which=shutil.which):
