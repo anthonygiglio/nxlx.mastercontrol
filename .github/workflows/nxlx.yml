@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-name: pvj platform layer
+name: nxlx platform layer
 
 on:
   push:
@@ -367,14 +367,14 @@ jobs:
           grep -E "^SYNC " /tmp/stuck/out.txt | cut -c1-400 || true
           exit "$bad"
 
-  pvj-render:
+  mctl-render:
     # The box's own renderer (render/, D95): built with every warning an error, then run for real, headless (EGL
     # without a surface on Mesa's software GPU, llvmpipe): a picture, a clip, the mapping, an overlay, text, the
     # socket's answers and refusals, read back by their pixels (tests/test_mctl_render.py), and the player's side
     # against a stand-in helper (tests/test_renderer.py). Twice: on Ubuntu, and on Debian 13 (the Pi's distribution
     # and its libmpv of mpv 0.40, the release the Pi runs; the job fails on another). x86_64 both times: the same
     # source and the same libmpv release, not the Pi's processor, GPU or screen. A skip here is a failure.
-    name: pvj-render (${{ matrix.where }})
+    name: mctl-render (${{ matrix.where }})
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     strategy:
@@ -468,12 +468,12 @@ jobs:
         with:
           packages: ${{ env.PKGS }}
 
-  pvj-link:
+  nxlx-link:
     # The Ableton Link follower (render/link/, D117): built with every warning an error against Debian 13's own
     # ableton-link-dev (the Pi's distribution; arch-independent headers, so this is the source the Pi builds), then run
     # for real beside a stand-in peer inside the container, on its own network and nowhere else. A skip here is a
     # failure. No other job needs the package: tests/test_nxlx_link.py skips without NXLX_LINK_TEST=1.
-    name: pvj-link (Debian 13)
+    name: nxlx-link (Debian 13)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
@@ -510,12 +510,12 @@ jobs:
           grep -q -E "^Ran [1-9]" /tmp/link.txt || { echo "::error::no test ran"; exit 1; }
           exit "${code:-0}"
 
-  pvj-raster:
+  nxlx-raster:
     # The picture helper (render/raster/, D129): built with every warning an error against Debian 13's own libpng and
     # libjpeg (the Pi's distribution), then run for real on good, damaged and hostile pictures (tests/test_raster.py with
     # NXLX_RASTER_TEST=1). A skip here is a failure. Other jobs run the same module without the program, where the real
     # tests skip and the checks around them still run.
-    name: pvj-raster (Debian 13)
+    name: nxlx-raster (Debian 13)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     container:
@@ -551,6 +551,51 @@ jobs:
           fi
           grep -q -E "^Ran [1-9]" /tmp/raster.txt || { echo "::error::no test ran"; exit 1; }
           exit "${code:-0}"
+
+  # The rename (D135) gave three jobs new names. The ruleset "Protect master" requires checks by name, and only the
+  # Owner can edit it, so for one release each of them also runs once under its old name: a job that only reports
+  # what the new job reported, in the way "test" does above (always(), because a skipped check would count as
+  # passed). The old names stay satisfied until the ruleset lists the new ones; then these three jobs are deleted.
+  # Order: add the new names to the ruleset, merge, remove the old names from it, delete these jobs.
+  old-render:
+    name: pvj-render (${{ matrix.where }})
+    needs: [mctl-render]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        where: [Ubuntu, "Debian 13, the Pi's mpv"]
+    steps:
+      - name: The renderer job under its new name, mctl-render, passed
+        run: |
+          echo "mctl-render (both legs): ${{ needs.mctl-render.result }}"
+          test "${{ needs.mctl-render.result }}" = success
+
+  old-link:
+    name: pvj-link (Debian 13)
+    needs: [nxlx-link]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The Link job under its new name, nxlx-link, passed
+        run: |
+          echo "nxlx-link: ${{ needs.nxlx-link.result }}"
+          test "${{ needs.nxlx-link.result }}" = success
+
+  old-raster:
+    name: pvj-raster (Debian 13)
+    needs: [nxlx-raster]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: The picture-helper job under its new name, nxlx-raster, passed
+        run: |
+          echo "nxlx-raster: ${{ needs.nxlx-raster.result }}"
+          test "${{ needs.nxlx-raster.result }}" = success
 
   panel-ui:
     runs-on: ubuntu-24.04

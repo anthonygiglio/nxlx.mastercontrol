@@ -11,7 +11,7 @@ import tests        # the run's own temp folder and the locks' checker, however 
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 NEW_DIRS = ("mctl/", "bin/", "install/", "image/", "tests/", "tools/")
-NEW_FILES = {"security.php", ".github/workflows/ci.yml", ".github/workflows/pvj.yml",
+NEW_FILES = {"security.php", ".github/workflows/ci.yml", ".github/workflows/nxlx.yml",
              ".github/workflows/image.yml", ".github/workflows/security-tests.yml"}
 GPL3_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"     # the FSF's GPL-3.0 text
 APACHE_SHA256 = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"

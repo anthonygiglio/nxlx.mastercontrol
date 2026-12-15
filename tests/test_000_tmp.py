@@ -480,7 +480,7 @@ class Rule(unittest.TestCase):
 
 
 class Watchers(unittest.TestCase):
-    """No test leaves a worker of pvj's that looks again and again (tests/__init__.py, WATCHERS): the check is made
+    """No test leaves a worker of this program's that looks again and again (tests/__init__.py, WATCHERS): the check is made
     after every test, so it is the test that left the thread that fails, not the one it disturbed."""
 
     def test_what_the_check_sees(self):

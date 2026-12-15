@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 name: Device test
 
-# Runs on a real board registered as a self-hosted runner with the label "pvj-device".
+# Runs on a real board registered as a self-hosted runner with the label "nxlx-device".
 # Manual start only: it never runs for pushes or pull requests, so nobody else's code reaches the board.
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ jobs:
   device:
     # Only the repository owner may start it.
     if: github.actor == github.repository_owner
-    runs-on: [self-hosted, pvj-device]
+    runs-on: [self-hosted, nxlx-device]
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

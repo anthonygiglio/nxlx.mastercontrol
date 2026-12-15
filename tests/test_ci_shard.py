@@ -19,7 +19,7 @@ PARTS = 4
 
 
 def workflow():
-    with open(os.path.join(REPO, ".github", "workflows", "pvj.yml")) as f:
+    with open(os.path.join(REPO, ".github", "workflows", "nxlx.yml")) as f:
         return f.read()
 
 
