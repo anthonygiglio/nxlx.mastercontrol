@@ -255,6 +255,14 @@ def _finish_dir(dfd, st, chown):
 LEFT_OUT = "a link that is absolute or leads out with .., or a pipe, socket or device: never copied"
 
 
+def _empty_folder(path):
+    """True for a real folder (not a link) with nothing in it."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode) and not os.listdir(path)
+    except OSError:
+        return False
+
+
 def _unreadable(shown, e):
     """A name that could not be read or written is never left out quietly: the copy is not complete, so it stops."""
     return KeptError("could not copy %s (%s), so the copy is not complete" % (shown, e))
@@ -265,6 +273,8 @@ def _copy_dir(sfd, dfd, rel, skipped, chown, nofollow):
         shown = rel + name
         try:
             st = os.stat(name, dir_fd=sfd, follow_symlinks=False)
+        except FileNotFoundError:
+            continue                    # gone since the folder was listed: nothing to copy
         except OSError as e:
             raise _unreadable(shown, e)
         if stat.S_ISDIR(st.st_mode):
@@ -383,23 +393,28 @@ def panel_view(status_path=None, config_path=CONFIG, proc_mounts="/proc/mounts",
     """What the panel shows of the kept settings disk, read without root: {"state", "message", "folders"}. `state` is
     one of PANEL_STATES or "unknown" (set up, but this start wrote no readable report, or none of its folders is in use
     now). The report is written by root (0644); it is opened without following a link and read with a size cap, and only
-    the known folder names are passed on. The boot step writes the report once, so what it says of each folder is
-    checked against the mounts now (a seed binds more later; a failed prepare --wipe or a release that was undone can
-    leave fewer)."""
-    view = _panel_report(status_path, config_path)
+    the known folder names are passed on. The boot step writes the report once, so a folder it called bound is checked
+    against the mounts now (a failed prepare --wipe or a release that was put back can leave fewer). The check can only
+    take "bound" away, never give it: the panel runs with ProtectSystem=strict and ReadWritePaths=/var/lib/nxlx, so in
+    its own view systemd has bound /var/lib/nxlx onto itself and the folder is a mount point whether or not the kept
+    disk is behind it. A mount whose source is not the report's device does not count either (that self-bind's source
+    is the system disk)."""
+    view, device = _panel_report(status_path, config_path)
     if view["state"] not in ("active", "partial"):
         return view
-    table = {mp for _d, mp, _t in mount_table(proc_mounts)}
+    source = {}
+    for dev, mp, _t in mount_table(proc_mounts):
+        source[mp] = dev                # the last line for a mount point is the one on top
     folders = {}
     for name, place, _create in ITEMS:
         said = view["folders"].get(name)
-        now = _join(root, place) in table
-        if now:
-            folders[name] = "bound"
-        elif said == "bound":
-            folders[name] = "not bound now (it was at this start)"
-        elif said is not None:
-            folders[name] = said
+        if said is None:
+            continue
+        if said == "bound":
+            on = source.get(_join(root, place))
+            if on is None or (device and on != device):
+                said = "not bound now (it was at this start)"
+        folders[name] = said
     view["folders"] = folders
     left = [n for n, v in folders.items() if v not in ("bound", "not on this node")]
     if not any(v == "bound" for v in folders.values()):
@@ -411,20 +426,22 @@ def panel_view(status_path=None, config_path=CONFIG, proc_mounts="/proc/mounts",
 
 
 def _panel_report(status_path, config_path):
+    """(the view as the boot report has it, the report's device or None)."""
     if not os.path.lexists(config_path):
-        return {"state": "off", "message": "", "folders": {}}
+        return {"state": "off", "message": "", "folders": {}}, None
     try:
         data = json.loads(read_small(status_path or STATUS, limit=STATUS_LIMIT).decode("utf-8"))
     except (OSError, ValueError, KeptError, TypeError):
         data = None
     if not isinstance(data, dict):
         return {"state": "unknown", "folders": {},
-                "message": "A kept settings disk is set up, but this start did not say what it did with it (sudo nxlx-kept status)."}
+                "message": "A kept settings disk is set up, but this start did not say what it did with it (sudo nxlx-kept status)."}, None
     state = data.get("state") if data.get("state") in PANEL_STATES else "unknown"
     items = data.get("items") if isinstance(data.get("items"), dict) else {}
     folders = {name: _safe(items[name])[:300] for name, _place, _create in ITEMS if isinstance(items.get(name), str)}
     message = data.get("message") if isinstance(data.get("message"), str) else ""
-    return {"state": state, "message": _safe(message)[:2000], "folders": folders}
+    device = data.get("device") if isinstance(data.get("device"), str) and DEVICE_RE.match(data.get("device")) else None
+    return {"state": state, "message": _safe(message)[:2000], "folders": folders}, device
 
 
 def state_is_kept(view=None):
@@ -1272,10 +1289,11 @@ class Kept:
                 try:
                     self._stop_services(active)
                     for name, place, target in copy_back:
-                        for spare in (target + ".kept-return", target + ".kept-old"):
-                            if os.path.lexists(spare):      # left by a release that was cut off: never in use (see release)
-                                shutil.rmtree(spare)
-                                self.log("nxlx-kept: %s: removed %s, left by an earlier release that was cut off" % (name, spare))
+                        spare = target + ".kept-return"
+                        if os.path.lexists(spare):          # a half copy left by a release that was cut off: never in use
+                            shutil.rmtree(spare)
+                            self.log("nxlx-kept: %s: removed %s, left by an earlier release that was cut off" % (name, spare))
+                    # (a leftover .kept-old is looked at once the places are unbound, below: it may be the only fallback copy)
                     for name, place, target in copy_back:
                         ret = target + ".kept-return"
                         returned.append(ret)                # before the copy: a copy cut off half-way is removed too
@@ -1285,6 +1303,20 @@ class Kept:
                     for ret in returned:
                         self._syncfs(os.path.dirname(ret))
                     self._unbind(bound, unbound)
+                    for name, place, target in copy_back:
+                        old = target + ".kept-old"
+                        if not os.path.lexists(old):
+                            continue
+                        if _empty_folder(target):
+                            # A cut-off release left the system disk's copy here and an empty folder in its place (the boot
+                            # made it to bind over): that copy is the fallback, so it goes back into its place first.
+                            swapped.append((target, old, True))         # the undo then leaves it there
+                            os.rmdir(target)
+                            os.rename(old, target)
+                            self.log("nxlx-kept: %s: put %s back into its place (the place held an empty folder)" % (name, old))
+                        else:
+                            shutil.rmtree(old)
+                            self.log("nxlx-kept: %s: removed %s, left by an earlier release that was cut off" % (name, old))
                     for name, place, target in copy_back:
                         # recorded before the renames: the undo looks at what is on the disk, not at how far this got
                         swapped.append((target, target + ".kept-old", os.path.lexists(target)))
@@ -1328,7 +1360,8 @@ class Kept:
         """Put a release that failed before its commit back as it was: the old copies in their places, the returned ones
         removed, the places bound again. Each step is tried; what fails is said.
 
-        Each swap is judged by what is on the disk: any earlier .kept-old was removed before the swaps began, so a
+        Each swap is judged by what is on the disk: any earlier .kept-old was removed (or put back into an empty place,
+        recorded as a swap that had a copy) before the swaps began, so a
         .kept-old now is the system disk's own copy moved aside, and the place then holds the returned copy (or nothing);
         with no .kept-old the place still holds the system disk's copy and is left alone."""
         for target, old, had in reversed(swapped):
@@ -1349,12 +1382,28 @@ class Kept:
 
     def _after_release(self, copy_back, tidy=True):
         """After the commit: delete the system disk's older copies (the kept disk still has its own copy), flush, and
-        unmount the kept disk. Nothing here can undo the release; a failure is said. With `tidy` off (--forget) nothing is
-        deleted: a leftover .kept-old or .kept-return beside a place is only said."""
+        unmount the kept disk. Nothing here can undo the release; a failure is said. (A leftover .kept-old from a release
+        that was cut off is dealt with before the swaps, see release.) With `tidy` off (--forget) nothing is deleted: a leftover
+        .kept-old beside an empty place is put back into it (the boot made that folder to bind over, and --forget copies
+        nothing back), and any other leftover is only said."""
         for _name, place, _create in self.items:
             target = _join(self.root, place)
             for spare in (target + ".kept-old", target + ".kept-return"):
                 if not os.path.lexists(spare):
+                    continue
+                if not tidy and spare.endswith(".kept-old") and not os.path.islink(spare) and os.path.isdir(spare) \
+                        and _empty_folder(target) and not is_mount_point(target, self.proc_mounts):
+                    # --forget after a cut-off release: the place holds only the empty folder the boot made, and this is
+                    # the system disk's own copy, so it goes back into its place instead of being left beside it
+                    try:
+                        os.rmdir(target)
+                        os.rename(spare, target)
+                        self.log("nxlx-kept: put %s back into its place (the place held an empty folder)" % spare)
+                    except OSError as e:
+                        if not os.path.lexists(target):
+                            with contextlib.suppress(OSError):
+                                os.mkdir(target, 0o700)
+                        self.log("nxlx-kept: %s could not be put back (%s); move it into %s by hand" % (spare, e, target))
                     continue
                 if not tidy or os.path.islink(spare):
                     self.log("nxlx-kept: %s is left from an earlier release; look at it and delete it by hand" % spare)

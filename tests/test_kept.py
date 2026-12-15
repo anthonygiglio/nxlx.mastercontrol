@@ -294,6 +294,31 @@ class CopyTreeTest(unittest.TestCase):
         with self.assertRaises(OSError):
             kept.copy_tree(os.path.join(self.d, "link"), os.path.join(self.d, "dst"))
 
+    def test_a_name_gone_since_the_listing_is_passed_over_and_other_errors_stop_the_copy(self):
+        src = os.path.join(self.d, "src")
+        os.makedirs(src)
+        for n in ("a", "b"):
+            with open(os.path.join(src, n), "w") as f:
+                f.write(n)
+        real = os.stat
+
+        def gone(path, *a, **kw):
+            if path == "a" and kw.get("dir_fd") is not None:
+                raise FileNotFoundError(2, "No such file or directory")
+            return real(path, *a, **kw)
+        with mock.patch("mctl.kept.os.stat", side_effect=gone):
+            self.assertEqual(kept.copy_tree(src, os.path.join(self.d, "dst"), chown=False), [])     # not "left out"
+        self.assertEqual(sorted(os.listdir(os.path.join(self.d, "dst"))), ["b"])
+
+        def broken(path, *a, **kw):
+            if path == "a" and kw.get("dir_fd") is not None:
+                raise PermissionError(13, "Permission denied")
+            return real(path, *a, **kw)
+        with mock.patch("mctl.kept.os.stat", side_effect=broken):
+            with self.assertRaises(kept.KeptError) as cm:
+                kept.copy_tree(src, os.path.join(self.d, "dst2"), chown=False)
+        self.assertIn("could not copy a", str(cm.exception))
+
     def test_set_id_bits_on_files_are_not_kept(self):
         src = os.path.join(self.d, "src")
         os.makedirs(src)
@@ -1468,6 +1493,41 @@ class ReleaseTest(unittest.TestCase):
         self.released()
         self.assertTrue(any("could not be unmounted" in m for m in self.s.logs), self.s.logs)
 
+    def empty_place_with_its_copy_beside(self):
+        """After a power cut between the swaps (place moved aside) and the return (copy put in): the boot made an empty
+        folder in the place and bound over it; the system disk's own copy is .kept-old beside it."""
+        under = self.s.p("var/lib/nxlx.under")
+        shutil.rmtree(under)
+        os.mkdir(under)
+        self.s.write(self.s.p("var/lib/nxlx.kept-old/settings.json"), '{"pin": "old"}')
+
+    def test_forget_puts_the_system_disks_copy_back_into_an_empty_place(self):
+        self.empty_place_with_its_copy_beside()
+        self.release(forget=True)
+        with open(self.s.p("var/lib/nxlx/settings.json")) as f:
+            self.assertEqual(f.read(), '{"pin": "old"}')
+        self.assertFalse(os.path.lexists(self.s.p("var/lib/nxlx.kept-old")))
+        self.assertTrue(any("put" in m and "back into its place" in m for m in self.s.logs), self.s.logs)
+
+    def test_release_keeps_the_copy_beside_an_empty_place_as_the_fallback(self):
+        self.empty_place_with_its_copy_beside()
+        real = os.rename
+
+        def flaky(src, dst, *a, **kw):
+            if str(src).endswith(".kept-return") and str(dst).endswith("nxlx-update"):
+                raise OSError(5, "Input/output error")
+            return real(src, dst, *a, **kw)
+        with mock.patch("mctl.kept.os.rename", side_effect=flaky):
+            with self.assertRaises(OSError):
+                self.release()
+        with open(self.s.p("var/lib/nxlx.under/settings.json")) as f:
+            self.assertEqual(f.read(), '{"pin": "old"}')                                # the fallback is in its place, below the bind
+        self.no_spares()
+        self.assertTrue(os.path.islink(self.s.p("var/lib/nxlx")))
+        self.s.calls = []
+        self.release()                                                                   # and a release that goes through
+        self.released()
+
     def test_release_checks_the_next_boot_itself(self):
         self.s.write(self.s.p("etc/overlayroot.local.conf"), 'overlayroot="tmpfs:recurse=0"\n')
         with self.assertRaises(kept.KeptError) as cm:
@@ -1490,11 +1550,11 @@ class PanelViewTest(unittest.TestCase):
         self.cfg = os.path.join(self.d, "kept.json")
         self.st = os.path.join(self.d, "nxlx-kept.json")
 
-    def view(self, mounted=("state", "wifi")):
+    def view(self, mounted=("state", "wifi"), extra=""):
         places = dict((n, p) for n, p, _c in kept.ITEMS)
         mounts = os.path.join(self.d, "mounts")
         with open(mounts, "w") as f:
-            f.write("/dev/mmcblk0p2 / ext4 rw 0 0\n" + "".join("/dev/sda3 %s ext4 rw 0 0\n" % places[n] for n in mounted))
+            f.write("/dev/mmcblk0p2 / ext4 rw 0 0\n" + "".join("/dev/sda3 %s ext4 rw 0 0\n" % places[n] for n in mounted) + extra)
         return kept.panel_view(self.st, self.cfg, proc_mounts=mounts)
 
     def report(self, data):
@@ -1533,10 +1593,10 @@ class PanelViewTest(unittest.TestCase):
     def test_the_report_is_checked_against_the_mounts_now(self):
         with open(self.cfg, "w") as f:
             f.write('{"uuid": "%s"}' % UUID)
-        # a seed bound the player after the boot wrote its report
+        # a mount the report did not call bound is never taken as bound (see the self-bind test below)
         self.report({"state": "partial", "message": "", "items": {"state": "bound", "player": "left as it is: run seed"}})
         self.assertEqual(self.view(mounted=("state", "player")),
-                         {"state": "active", "message": "", "folders": {"state": "bound", "player": "bound"}})
+                         {"state": "partial", "message": "", "folders": {"state": "bound", "player": "left as it is: run seed"}})
         # a failed prepare --wipe or an undone release left the Wi-Fi unbound since
         self.report({"state": "active", "message": "", "items": {"state": "bound", "wifi": "bound"}})
         v = self.view(mounted=("state",))
@@ -1546,6 +1606,28 @@ class PanelViewTest(unittest.TestCase):
         self.assertEqual(v["state"], "unknown")
         self.assertIn("none of its folders is in use now", v["message"])
         self.assertFalse(kept.state_is_kept(v))
+
+    def test_the_panels_own_self_bind_never_reads_as_kept(self):
+        # PR 330 review: nxlx-web has ProtectSystem=strict and ReadWritePaths=/var/lib/nxlx, so systemd binds
+        # /var/lib/nxlx onto itself in the panel's view: a mount point whose source is the system disk.
+        with open(self.cfg, "w") as f:
+            f.write('{"uuid": "%s"}' % UUID)
+        selfbind = "/dev/mmcblk0p2 /var/lib/nxlx ext4 rw 0 0\n"
+        self.report({"state": "partial", "message": "", "device": "/dev/sda3",
+                     "items": {"state": "left as it is: /var/lib/nxlx is reached through a link", "wifi": "bound"}})
+        v = self.view(mounted=("wifi",), extra=selfbind)
+        self.assertEqual(v["folders"]["state"], "left as it is: /var/lib/nxlx is reached through a link")
+        self.assertEqual(v["state"], "partial")
+        self.assertFalse(kept.state_is_kept(v))
+        # the report says bound, but the only mount there now is the self-bind of the system disk
+        self.report({"state": "active", "message": "", "device": "/dev/sda3", "items": {"state": "bound", "wifi": "bound"}})
+        v = self.view(mounted=("wifi",), extra=selfbind)
+        self.assertEqual(v["folders"]["state"], "not bound now (it was at this start)")
+        self.assertFalse(kept.state_is_kept(v))
+        # the kept bind with the self-bind on top of it (same source): bound
+        v = self.view(mounted=("state", "wifi"), extra="/dev/sda3 /var/lib/nxlx ext4 rw 0 0\n")
+        self.assertEqual((v["state"], v["folders"]["state"]), ("active", "bound"))
+        self.assertTrue(kept.state_is_kept(v))
 
 
 class RequestedStateTest(unittest.TestCase):
@@ -1606,6 +1688,18 @@ class RequestedStateTest(unittest.TestCase):
         self.put("/etc/default/grub", 'GRUB_CMDLINE_LINUX="overlayroot=disabled"\n')
         self.assertEqual(self.state(), "normal")
         self.put("/etc/default/grub.d/50-nxlx.cfg", 'GRUB_CMDLINE_LINUX="$GRUB_CMDLINE_LINUX overlayroot=tmpfs"\n')
+        self.assertEqual(self.state(), "overlay")
+        self.put("/etc/default/grub.d/50-nxlx.cfg", 'GRUB_CMDLINE_LINUX_DEFAULT+=" overlayroot=tmpfs"\n')
+        self.assertEqual(self.state(), "overlay")                          # an append in grub.d
+        self.put("/etc/default/grub.d/50-nxlx.cfg", 'GRUB_CMDLINE_LINUX="quiet \\\n boot=overlay"\n')
+        self.assertEqual(self.state(), "overlay")                          # a value over two lines
+        self.put("/etc/default/grub.d/50-nxlx.cfg", "echo don't\nGRUB_CMDLINE_LINUX=\"quiet\"\n")
+        self.assertEqual(self.state(), "normal")                           # other shell code is not read
+
+    def test_a_trailing_semicolon_is_not_a_value(self):
+        self.put("/etc/overlayroot.local.conf", 'overlayroot="";\n')
+        self.assertEqual(self.state(), "normal")
+        self.put("/etc/overlayroot.local.conf", 'overlayroot="tmpfs"; # on\n')
         self.assertEqual(self.state(), "overlay")
 
     def test_a_file_that_cannot_be_read_is_unknown(self):

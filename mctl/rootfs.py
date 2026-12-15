@@ -70,23 +70,31 @@ def _read(root, path):
 
 
 def _assignments(text, path, keys):
-    """[(key, value)] of the shell assignments of `keys` in a sourced config file, in order, quotes taken off."""
+    """[(key, value, append)] of the shell assignments of `keys` in a sourced config file, in order, quotes taken off.
+    `append` is True for KEY+=value. Lines joined by a trailing backslash are one line; only lines that assign one of
+    `keys` (also after "export") are read, so other shell code in the file cannot make it unreadable. A trailing ";" is
+    not part of the value."""
     out = []
-    for line in text.splitlines():
+    for line in text.replace("\\\n", "").splitlines():
+        s = line.strip()
+        if s.startswith("export "):
+            s = s[len("export "):].lstrip()
+        if not any(s.startswith(k + "=") or s.startswith(k + "+=") for k in keys):
+            continue
         try:
-            words = shlex.split(line, comments=True)
+            words = shlex.split(s, comments=True)
         except ValueError:
             raise _Unknown("%s has a line that cannot be read: %r" % (path, line[:80]))
-        for word in words:
-            key, eq, value = word.partition("=")
-            if eq and key in keys:
-                out.append((key, value))
+        if not words:
+            continue
+        key, _eq, value = words[0].rstrip(";").partition("=")
+        out.append((key.rstrip("+"), value, key.endswith("+")))
     return out
 
 
 def _cmdline_on(words):
     """True if the kernel command line turns a read-only root on: overlayroot= with a value that is not off (the
-    overlayroot package; older raspi-config), or boot=overlay (newer raspi-config)."""
+    overlayroot package; newer raspi-config), or boot=overlay (older raspi-config)."""
     for word in words:
         key, eq, value = word.partition("=")
         if eq and key == "overlayroot" and value.strip("'\"") not in OFF_VALUES:
@@ -118,8 +126,8 @@ def next_boot(root="", pi=False):
         value = None
         for path in OVERLAYROOT_CONFS:
             text = _read(root, path)
-            for _key, v in _assignments(text or "", path, ("overlayroot",)):
-                value = v
+            for _key, v, append in _assignments(text or "", path, ("overlayroot",)):
+                value = (value or "") + v if append else v
         if value is not None and value not in OFF_VALUES:
             return "overlay", "overlayroot is set to %r" % value
         found = False
@@ -142,7 +150,7 @@ def next_boot(root="", pi=False):
             raise _Unknown("%s could not be read (%s)" % (GRUB_DIR, e))
         for path in grubs:
             text = _read(root, path)
-            for key, v in _assignments(text or "", path, GRUB_KEYS):
+            for key, v, _append in _assignments(text or "", path, GRUB_KEYS):      # += only adds words: either way, read them
                 if _cmdline_on(v.split()):
                     return "overlay", "%s turns it on in %s" % (path, key)
     except _Unknown as e:
