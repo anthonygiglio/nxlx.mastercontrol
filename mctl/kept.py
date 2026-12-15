@@ -61,7 +61,8 @@ Rules (D148):
   trusted again), the .kept-old copies deleted and the kept disk unmounted; a failure there is said, never undone.
   The kept disk's own copy is not changed. A name the copy cannot read stops it before anything is unbound. A power
   cut between the swaps and the commit loses nothing (the next boot binds the kept disk again), but leaves the
-  system disk's copy unscrubbed under the bind and .kept-old beside it; the next release removes such leftovers first. `--forget` copies nothing (for a disk that is lost): the places are
+  system disk's copy unscrubbed under the bind and .kept-old beside it; the next release removes it once the places are unbound, or puts it back into a place that is an
+  empty folder (until then it still takes its room, so the room check does not count it as free). `--forget` copies nothing (for a disk that is lost): the places are
   unbound and the node goes on with the system disk's older copies, which hold no paired devices.
 * panel_view() is what the panel shows (the Updates card): it reads /run/nxlx-kept.json without root.
 
@@ -1194,15 +1195,24 @@ class Kept:
                 dev = os.stat(os.path.dirname(target)).st_dev
             except OSError:
                 dev = None
-            got = need.setdefault(dev, [os.path.dirname(target), SPARE_BYTES])
+            got = need.setdefault(dev, [os.path.dirname(target), SPARE_BYTES, []])
             got[1] += tree_size(os.path.join(self.mount_dir, name))
-            got[1] -= sum(tree_size(target + s) for s in (".kept-return", ".kept-old"))     # leftovers, deleted first
-        for _dev, (where, want) in need.items():
+            # A leftover .kept-return is deleted before the copy, so its room counts. A leftover .kept-old is not: it is
+            # looked at only after the copy (it may be the only fallback copy), so it still takes its room during it.
+            got[1] -= tree_size(target + ".kept-return")
+            if os.path.lexists(target + ".kept-old"):
+                got[2].append(target + ".kept-old")
+        for _dev, (where, want, olds) in need.items():
             free = self._free_on(where)
             if free is not None and free < want:
+                left = ""
+                if olds:
+                    left = (" Left by an earlier release that was cut off: %s. Each is an older copy of the settings; once "
+                            "it is checked (and the place beside it holds the settings), it can be removed with sudo rm -r, "
+                            "which frees its room." % ", ".join(olds))
                 raise KeptError("There is not enough room on the system disk to copy the settings back: %d MB free under %s, "
                                 "%d MB needed (media in /var/lib/nxlx/video counts; move it to the media drive or delete "
-                                "what is not needed first). Nothing was changed." % (free // 2**20, where, want // 2**20))
+                                "what is not needed first).%s Nothing was changed." % (free // 2**20, where, want // 2**20, left))
         return bound, bound
 
     def _rebind(self, targets):

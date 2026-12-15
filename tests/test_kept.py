@@ -1270,6 +1270,29 @@ class ReleaseTest(unittest.TestCase):
         self.assertIn("not enough room", str(cm.exception))
         self.changed_nothing()
 
+    def test_a_leftover_kept_old_is_not_counted_as_room_and_is_named(self):
+        # it is looked at only after the copy (it may be the only fallback), so it frees nothing during the copy
+        old = self.s.p("var/lib/nxlx.kept-old")
+        self.s.write(old + "/settings.json", "{}")
+        real = kept.tree_size
+
+        def size(path):
+            return 4 * 2**30 if str(path).endswith(".kept-old") else real(path)      # a large leftover
+        with mock.patch("mctl.kept.tree_size", side_effect=size), \
+                mock.patch.object(kept.Kept, "_free_on", return_value=1024):
+            with self.assertRaises(kept.KeptError) as cm:
+                self.release()
+        msg = str(cm.exception)
+        self.assertIn("not enough room", msg)
+        self.assertIn("/var/lib/nxlx.kept-old", msg)
+        self.assertIn("can be removed", msg)
+        self.assertIn("Nothing was changed", msg)
+        self.assertTrue(os.path.exists(old + "/settings.json"))                         # not touched
+        self.assertTrue(os.path.exists(self.s.p("etc/nxlx/kept.json")))
+        for _n, place, _c in kept.ITEMS:
+            self.assertTrue(os.path.islink(self.s.p(place)), place)
+        self.assertEqual([c for c in self.s.calls if c[:2] == ["systemctl", "stop"]], [])
+
     def test_a_place_that_cannot_be_unmounted_binds_everything_again(self):
         self.s.umount_fail = {self.s.p("var/lib/nxlx")}                             # the last one unbound (reverse order)
         with self.assertRaises(kept.KeptError) as cm:
