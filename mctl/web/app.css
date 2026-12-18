@@ -59,7 +59,8 @@ button:focus-visible, input:focus-visible, a:focus-visible, select:focus-visible
 .pad .n { font: 400 10px ui-monospace, Menlo, monospace; color: var(--mu); }
 .pad.on .n { color: var(--on); }
 .pad.empty { border-style: dashed; color: var(--mu); }
-.pad span.t { overflow-wrap: anywhere; }
+.pad span.t { overflow-wrap: break-word; word-break: normal; hyphens: auto; min-width: 0; max-width: 100%; }      /* (a name breaks between words; a single word too long for a tile is hyphenated, and only a word that cannot be hyphenated is cut) */
+@media (max-width: 480px) { .pad { font-size: 12px; padding: 8px 6px; } }
 /* A pad that holds a shader (D73): the word beside its number, and a name of any length kept to two lines (the whole
    name is in the title). The pad editor's rows keep a long name to one line. */
 .pad .padkind { margin-left: 6px; text-transform: uppercase; letter-spacing: .04em; }
@@ -438,6 +439,11 @@ div.ctl.compact { padding: 4px 0; }
 .fxlib .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: 6px; }
 .fxlib .seg .segbtn { min-width: 0; border-radius: 6px; }
 #fxweight .segbtn { margin-left: 0; }
+/* The work filter (All, Light, Medium, Heavy): four equal columns on one row at every width, never a word on a row of its own. */
+.fxlib #fxweight { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fxlib #fxweight .segbtn { padding-left: 4px; padding-right: 4px; overflow-wrap: normal; }
+@media (max-width: 430px) { .fxlib #fxweight .segbtn { padding-left: 1px; padding-right: 1px; font-size: 13px; letter-spacing: 0; } }
+@media (max-width: 340px) { .fxlib #fxweight .segbtn { font-size: 12px; } }
 .list .item.fxrow { align-items: flex-start; padding: 10px 0; }
 .list .item.fxrow.on { box-shadow: inset 3px 0 0 var(--ac); padding-left: 10px; }
 .fxrow .chip { margin-left: 8px; }
@@ -919,6 +925,12 @@ html { scroll-padding-top: calc(var(--head, 0px) + var(--sub, 0px)); scroll-padd
 
 /* The Sources card's chain rows (D106 step e): a choice keeps a usable width and the row wraps under it at 390 px
    (the review of #172: the advanced row's choice was squeezed to 20 px and the row ran past the card) */
+/* The pads' Play to: label and choice on one row at full width; the help drops below them when it does not fit beside them. */
+#playtorow { flex-wrap: wrap; min-width: 0; }
+#playtorow > .k { flex: 0 0 auto; white-space: nowrap; }
+#playtorow > select { flex: 1 1 10rem; min-width: 10rem; max-width: 100%; width: auto; }
+#playtorow > .hint { flex: 1 1 16rem; min-width: 0; }
+@media (max-width: 480px) { #playtorow > .hint { flex-basis: 100%; } }
 #mapsources .row { flex-wrap: wrap; min-width: 0; }
 #mapsources .row > select { flex: 1 1 12em; min-width: 9em; max-width: 100%; }
 #mapsources .row > input[type=range] { flex: 1 1 8em; min-width: 6em; }
@@ -1024,6 +1036,24 @@ textarea.gfxtext { font: inherit; color: inherit; padding: 8px 10px; }
 .steps { margin: 8px 0; padding-left: 1.5em; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
 #appcard { overflow-wrap: anywhere; }
 
+/* A phone held sideways (about 889 by 363): the rail of areas and the bars that stay put had left the page 280 px, and
+   the rail's last tabs (Room, Setup) were below the window. In a short window the title bar is one line (the area's
+   name, the line that says its job beside it, cut with dots), the rail's tabs are 44 px tall in two columns so all
+   five are on screen without scrolling the rail, and the strip loses its spare padding. Blackout stays 56 px, always
+   at the right end of the strip. Nothing changes from 480 px of height up. */
+@media (max-height: 480px) {
+  @container app (min-width: 600px) {
+    .wshead { flex-wrap: nowrap; align-items: center; padding-top: 2px; padding-bottom: 2px; }
+    .wsheadmain { display: flex; align-items: baseline; gap: 0 12px; flex: 1 1 0; min-width: 0; }
+    .wstitle { flex: 0 0 auto; font-size: 20px; line-height: 1.2; }
+    .wsjob:not(.all) { order: 0; flex: 1 1 0; min-width: 0; margin: 0; font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .frame { grid-template-columns: 144px minmax(0, 1fr); }      /* (the rail is two buttons wide: five buttons are three rows, whether the strip is open or not) */
+    .wsside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 2px; padding: 2px 4px; max-height: calc(100dvh - var(--dock, 120px)); }
+    .wsside .wsar { min-height: 44px; padding: 2px; }
+    .tp { padding-top: 2px; padding-bottom: 2px; row-gap: 2px; }
+    .tp.open { max-height: 34dvh; }      /* (what More opened scrolls inside it; the rail above keeps all its buttons on screen) */
+  }
+}
 /* ==== STYLE: signal ==================================================================================================
    Everything from here to the end of the file belongs to the style "signal" (D54) and applies only while the root
    element carries data-style="signal", which the server writes for a theme that names that style. The look above is
@@ -1670,3 +1700,18 @@ html[data-style="signal"] .gfxframe, html[data-style="signal"] .logothumb { bord
       overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
   }
 }
+
+/* The same short landscape window in this look: the rules above, under its own selectors. */
+@media (max-height: 480px) {
+  @container app (min-width: 600px) {
+    html[data-style="signal"] .wshead { flex-wrap: nowrap; align-items: center; padding-top: 2px; padding-bottom: 2px; }
+    html[data-style="signal"] .wstitle { flex: 0 0 auto; font-size: 20px; line-height: 1.2; }
+    html[data-style="signal"] .wsjob:not(.all) { order: 0; flex: 1 1 0; min-width: 0; margin: 0; font-size: 13px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    html[data-style="signal"] .wsside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 2px; padding: 2px 4px; max-height: calc(100dvh - var(--dock, 120px)); }
+    html[data-style="signal"] .wsside .wsar { min-height: 44px; padding: 2px 0; font-size: 13px; letter-spacing: 0; }
+    html[data-style="signal"] .tp { padding-top: 2px; padding-bottom: 2px; row-gap: 2px; }
+  }
+}
+/* The work filter (All, Light, Medium, Heavy) on a phone, in this look (its buttons are in capitals with spacing). */
+@media (max-width: 430px) { html[data-style="signal"] .fxlib #fxweight .segbtn { padding-left: 1px; padding-right: 1px; font-size: 13px; letter-spacing: 0; } }
+@media (max-width: 340px) { html[data-style="signal"] .fxlib #fxweight .segbtn { font-size: 12px; } }

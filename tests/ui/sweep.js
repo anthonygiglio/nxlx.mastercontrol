@@ -25,7 +25,7 @@
 // window under 480 px tall is short. The heights are those of common devices of each width; the last three are
 // phones held sideways.
 const SIZES = [[320, 568], [360, 740], [390, 844], [600, 960], [768, 1024], [899, 900], [900, 900], [1200, 800], [1366, 768], [1600, 900],
-  [667, 375], [844, 390], [932, 430]];      // the last: a large phone sideways, wide enough for the laptop's columns
+  [667, 375], [844, 390], [889, 363], [932, 430]];      // the last: a large phone sideways, wide enough for the laptop's columns
 
 /* eslint-disable no-undef */
 function measure(o) {
@@ -130,6 +130,11 @@ function measure(o) {
   if (paired && tabs && shown(tabs) && side && shown(side)) add('the tabs and the rail are both shown', null, vw + ' px');
   if (paired && (vw < 600) !== !!(tabs && shown(tabs))) add(vw < 600 ? 'under 600 px there are no tabs' : 'from 600 px the tabs are still there', null, vw + ' px');
   if (side && shown(side)) { const r = side.getBoundingClientRect(); if (r.right > vw / 2 || r.left < -1) add('the rail is cut off or takes half the window', null, px(r.left) + ' to ' + px(r.right)); }
+  if (side && shown(side) && short) {
+    // a phone held sideways: every area's button is on the screen with the rail not scrolled (the last ones were below the window)
+    const dock = document.getElementById('wstp'), top = dock ? dock.getBoundingClientRect().top : vh;
+    side.querySelectorAll('.wsar').forEach((b) => { const r = b.getBoundingClientRect(); if (r.bottom > Math.min(vh, top) + 1 || r.top < -1) add('a button of the rail is out of sight without scrolling it', b, px(r.top) + ' to ' + px(r.bottom) + ' in a window ' + vh + ' px high'); });
+  }
   if (tabs && shown(tabs)) {
     const r = tabs.getBoundingClientRect();
     if (r.bottom > vh + 1 || r.top < -1 || r.right > vw + 1 || r.left < -1) add('the tab bar is cut off', null, px(r.top) + ' to ' + px(r.bottom) + ' in a window ' + vh + ' px high');

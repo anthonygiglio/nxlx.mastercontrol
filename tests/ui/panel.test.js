@@ -3511,6 +3511,25 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForSelector('#playto');
     assert.strictEqual(await page.inputValue('#playto'), '1', 'the pads play to Source 1 unless another is chosen');
     assert.deepStrictEqual(await page.$$eval('#playto option', (os) => os.map((o) => o.value)), ['1', '2', '3', '4']);
+    // Phone widths (411 px, the narrowest the Moto g play makes, and 360): Play to is the label and the whole choice on one row,
+    // the help under them; a pad's name is cut between words, never in the middle of one; the work filter is four equal columns on one row.
+    {
+      const wasPhone = page.viewportSize();
+      for (const width of [360, 411, 820, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.waitForTimeout(150);
+        const row = await page.$eval('#playtorow', (r) => { const k = r.querySelector('.k').getBoundingClientRect(), sel = r.querySelector('select'), sr = sel.getBoundingClientRect(), hint = r.querySelector('.hint').getBoundingClientRect();
+          const probe = document.createElement('span'); probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + getComputedStyle(sel).font; probe.textContent = sel.options[sel.selectedIndex].text; document.body.appendChild(probe);
+          const need = probe.getBoundingClientRect().width; probe.remove();
+          return { kh: k.height, kTop: k.top, selTop: sr.top, selW: sr.width, need, hintTop: hint.top, selBottom: sr.bottom }; });
+        assert(row.kh < 24 && Math.abs(row.kTop + row.kh / 2 - (row.selTop + 22)) < 20, 'Play to is one line, beside its choice, at ' + width + ' px');
+        assert(row.selW >= row.need + 20, 'the choice shows its whole value at ' + width + ' px: ' + Math.round(row.selW) + ' px for ' + Math.round(row.need));
+        if (width <= 480) assert(row.hintTop >= row.selBottom - 1, 'the help is under the label and the choice at ' + width + ' px');
+        const pad = await page.$eval('#pads .pad span.t', (e) => { const c = getComputedStyle(e); return { wrap: c.overflowWrap, brk: c.wordBreak, hy: c.hyphens }; });
+        assert(pad.wrap !== 'anywhere' && pad.brk !== 'break-all' && pad.hy === 'auto', 'a pad name is never cut in the middle of a word without a hyphen at ' + width + ' px: ' + JSON.stringify(pad));
+      }
+      await page.setViewportSize(wasPhone);
+    }
     await page.selectOption('#playto', '2');
     await page.click('#pads button[data-pad="11"]');
     await page.waitForFunction(() => /Source 2 plays intro\.mkv: this may drop frames/.test(document.getElementById('msg').textContent));
@@ -5329,6 +5348,18 @@ function startServer(env) {          // env: more for the harness's environment 
       assert(medium >= 1 && medium < fxs.length, 'the work filter narrows the list: ' + medium);
       await page.click('#fxweight [data-weight="all"]');
       await page.waitForFunction((n) => document.querySelectorAll('#fxlist [data-effect]').length === n, fxs.length);
+      {
+        const wasFx = page.viewportSize();
+        for (const width of [360, 390, 411, 820, 1440]) {
+          await page.setViewportSize({ width, height: wasFx.height });
+          await page.waitForTimeout(150);
+          const cells = await page.$$eval('#fxweight .segbtn', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), w: Math.round(r.width), clipped: e.scrollWidth > e.clientWidth + 1 || e.getBoundingClientRect().height > 60 }; }));
+          assert.strictEqual(cells.length, 4);
+          assert(cells.every((c) => c.top === cells[0].top), 'All, Light, Medium and Heavy are on one row at ' + width + ' px: ' + JSON.stringify(cells));
+          assert(cells.every((c) => Math.abs(c.w - cells[0].w) <= 1 && !c.clipped), 'the four are equal and whole at ' + width + ' px: ' + JSON.stringify(cells));
+        }
+        await page.setViewportSize(wasFx);
+      }
       // Put on: the clip plays on, the card shows the effect with Amount first, then its own controls by type
       const put = page.waitForResponse((r) => r.url().endsWith('/api/effects') && r.request().method() === 'POST');
       await page.click('#fxlist [data-put="fx-vignette.fs"]');
