@@ -1463,7 +1463,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForFunction(() => /Slideshow.*8 s a picture.*shuffled/.test(document.getElementById('autoline').textContent));
     await page.selectOption('#automode', 'usb');
     await page.click('#autosave');
-    await page.waitForFunction(() => /media drive/.test(document.getElementById('autoline').textContent));
+    await page.waitForFunction(() => /USB drive/.test(document.getElementById('autoline').textContent));
     await page.selectOption('#automode', 'off');
     await page.click('#autosave');
     await page.waitForFunction(() => /^Off/.test(document.getElementById('autoline').textContent));
@@ -2189,6 +2189,21 @@ function startServer(env) {          // env: more for the harness's environment 
       assert(!/EPSON epson/i.test(line) && /^epson X27/.test(line), 'the maker is not repeated when the model starts with it: ' + line);
       await page.unroute('**/api/projectors', both);
       await page.waitForSelector('.proj-details:has-text("NXLX Test Works FP-1")', { timeout: 15000 });
+      // The same in what Test of the add form says (the answer is made up here: a projector that answers "EPSON" and "EPSON X27")
+      const asked = async (route) => {
+        if (route.request().method() !== 'POST' || !/"test"/.test(route.request().postData() || '')) return route.fallback();
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ test: { pjlink: { ok: true, maker: 'EPSON', model: 'EPSON X27' } } }) });
+      };
+      await page.route('**/api/projectors', asked);
+      await page.click('#projopen');
+      await page.fill('#projhost', '127.0.0.1');
+      await page.click('#projtest');
+      await page.waitForFunction(() => /PJLink answers/.test(document.getElementById('projfound').textContent));
+      const found = await page.textContent('#projfound');
+      assert(/^PJLink answers: EPSON X27\./.test(found), 'the Test result does not repeat the maker: ' + found);
+      await page.unroute('**/api/projectors', asked);
+      await page.click('#projcancel');
+      await page.waitForSelector('#projopen');
     }
     await page.waitForSelector('.proj-status:has-text("lamp 1234 h")', { timeout: 15000 });
     if (!/^On/.test(await page.textContent('.proj-status'))) problems.push('the projector status does not say On: ' + await page.textContent('.proj-status'));
@@ -5912,7 +5927,7 @@ function startServer(env) {          // env: more for the harness's environment 
     if (shots) await page.screenshot({ path: path.join(shots, '5-desktop.png') });
 
     // The phone-width faults of the second batch, in the default look (Signal has its own step below)
-    await titleBesideSwitch(TITLE_PAGES, [360, 411, 820], 'default look');
+    await titleBesideSwitch(TITLE_PAGES, [320, 360, 411, 481, 820], 'default look');
     await slidersApart([360, 411], 'default look');
     await modeShowsWhole([360, 411], 'default look');
 
@@ -5977,7 +5992,7 @@ function startServer(env) {          // env: more for the harness's environment 
         await page.waitForSelector('#lookthemes');
       }
       // The second batch of phone-width faults in this look: the big title and its switch on one row, the Picture sliders apart, Mode whole.
-      await titleBesideSwitch(TITLE_PAGES, [360, 411, 820], 'Signal');
+      await titleBesideSwitch(TITLE_PAGES, [320, 360, 411, 481, 600, 820], 'Signal');
       await slidersApart([360, 411], 'Signal');
       await modeShowsWhole([360, 411], 'Signal');
       await page.setViewportSize({ width: 390, height: 844 });

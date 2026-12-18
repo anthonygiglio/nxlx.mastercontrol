@@ -2523,7 +2523,7 @@
       (info.usb || []).map(function (drive) {
         return h('div', { class: 'card usb-drive', 'data-drive': drive.drive },
           h('div', { class: 'k sent', text: 'USB drive: ' + drive.drive + ' (read only, plays straight from the drive)' }),
-          info.autostart_usb ? h('div', { class: 'k', text: 'Autostart is set to play USB sticks: plugging one in starts it, even during a show.' }) : null,
+          info.autostart_usb ? h('div', { class: 'k', text: 'Autostart is set to play USB drives: plugging one in starts it, even during a show.' }) : null,
           h('div', { class: 'list' }, drive.files.length ? drive.files.map(function (f) {
             var have = S.media.indexOf(f.name) >= 0;
             return h('div', { class: 'item' },
@@ -2845,7 +2845,7 @@
       var c = d.config;
       if (c.mode === 'off') return st('off', 'The node waits for you at power-up');
       if (d.last && d.last.ok === false) return st('problem', 'Last run failed: ' + d.last.message);
-      return st('ready', ({ file: 'Plays ' + c.file, all: 'Plays every clip', slideshow: 'Shows the pictures', pad: 'Plays a pad', usb: 'Plays the media drive',
+      return st('ready', ({ file: 'Plays ' + c.file, all: 'Plays every clip', slideshow: 'Shows the pictures', pad: 'Plays a pad', usb: 'Plays a USB drive',
         preset: 'Runs ' + c.preset, vibes: 'Starts Vibes' })[c.mode] || c.mode);
     },
     streams: function (d) {
@@ -4600,7 +4600,7 @@
     var body = h('div', { class: 'list sp', id: 'autobody' });
     var card = h('div', { class: 'card', id: 'autocard' }, h('h2', { text: 'At power-up' }), body);
     var MODES = [['off', 'Nothing: the node waits for you'], ['file', 'Play one clip'], ['all', 'Play every clip'], ['slideshow', 'Slideshow of the pictures'],
-      ['pad', 'Play a pad'], ['usb', 'Play the media drive (and any drive plugged in later)'], ['vibes', 'Start Vibes'], ['preset', 'Old start script']];
+      ['pad', 'Play a pad'], ['usb', 'Play a USB drive (and any drive plugged in later)'], ['vibes', 'Start Vibes'], ['preset', 'Old start script']];
     function padName(p) {
       var b = (S.banks || [])[p[0]], pad = b && b.pads && b.pads[p[1]];
       return 'Bank ' + (p[0] + 1) + ', pad ' + (p[1] + 1) + (pad && (pad.label || pad.file || padShaderNice(padShader(pad))) ? ': ' + (pad.label || pad.file || padShaderNice(padShader(pad))) : '');
@@ -4685,7 +4685,7 @@
       body.appendChild(tryNote);
       show();
       if (autoTried) { bar.result.textContent = autoTried; bar.result.className = 'msg inmsg' + (/did not/.test(autoTried) ? ' err' : ''); autoTried = ''; }
-      body.appendChild(h('div', { class: 'hint', text: 'It runs when the node starts, and again if the player is restarted after a crash. A Stop from the panel is not undone. "Play the media drive" also plays each new drive the moment it is plugged in.' }));
+      body.appendChild(h('div', { class: 'hint', text: 'It runs when the node starts, and again if the player is restarted after a crash. A Stop from the panel is not undone. "Play a USB drive" also plays each new drive the moment it is plugged in.' }));
     }
     api('GET', '/api/autostart').then(function (r) {
       if (!document.getElementById('autocard')) return;
