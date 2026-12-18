@@ -129,6 +129,7 @@ body.visitor[data-open="0"] #visitorform, body.visitor[data-open="1"] #visitorof
 .picker .sheet { background: var(--bg); border: 1.5px solid var(--ln); border-radius: 12px 12px 0 0; width: 100%; max-width: 600px; max-height: 80dvh; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
 
 @media (min-width: 900px) { .shell:not(.wsp) > .screen { padding: 24px 28px; } }      /* before pairing */
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }      /* (one column on a phone with the same space between its cards as the screen has: the Picture screen's four sliders had none) */
 @container ws (min-width: 900px) {
   .screen { padding: 24px 28px; }
   .pads { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -270,6 +271,11 @@ details.fold { display: block; }
 .syshead { flex-wrap: wrap; }
 .syshead h1, .syshead h2 { margin: 0; font-size: 22px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }      /* (h2: a page that is a column of an area, D72) */
 .switchwrap { flex: none; }
+/* A page's title and its switch on a phone (360 to 480 px): the switch stays on the title's row and the title takes what is left, a long one on two lines. */
+@media (max-width: 480px) {
+  .syshead { flex-wrap: nowrap; }
+  .syshead h1, .syshead h2 { flex: 1 1 0; }
+}
 .switchlabel { font-weight: 600; font-size: 14px; }
 /* The switch: a 52 by 32 track inside a 44 px tall button, so a thumb finds it */
 .switch { position: relative; flex: none; width: 52px; height: 44px; padding: 0; border: 0; background: none; cursor: pointer; }
@@ -894,7 +900,7 @@ html { scroll-padding-top: calc(var(--head, 0px) + var(--sub, 0px)); scroll-padd
      beside that box squeezed it to a column of three lines. Now the name and the status share the first line (the
      status goes under the name when there is no room, the name is never narrowed) and the job has a line of its
      own, as wide as the bar.
-   - A page's title is cut between words, never inside one: the switch goes under it first.
+   - A page's title is cut between words, never inside one. (At 480 px and under the switch stays beside it and a long title goes on to a second line; see the rules at the end of the file.)
    - A name with no space in it (a preset, a projector, a USB drive, a group) is cut where the box ends.
    The strip's own line at every width is with its rules, above. ---- */
 @container app (max-width: 899px) {
@@ -1357,7 +1363,8 @@ html[data-style="signal"] .list .item.fxrow.on { box-shadow: inset 8px 0 0 var(-
 html[data-style="signal"] .fxbuttons > .btn, html[data-style="signal"] .fxbuttons > .btn.big { white-space: nowrap; font-size: 14px; letter-spacing: 0; padding: 4px 4px; }
 
 /* -- a page under System on a phone: the title a little smaller than on a laptop, so "Projectors" and its switch
-   share a line; a title is never cut inside a word (the switch goes under it first) -- */
+   share a line; a title is never cut inside a word. (Under 900 px the switch stays beside the title and a long title
+   goes on to a second line: the last rules of the file.) -- */
 html[data-style="signal"] .syshead h1, html[data-style="signal"] .syshead h2 { font-size: 28px; min-width: min-content; }
 html[data-style="signal"] .switchwrap { margin-left: auto; }
 
@@ -1630,8 +1637,8 @@ html[data-style="signal"] .navrow.on .navname { color: var(--fg); text-decoratio
 }
 /* Narrow widths, text that overran (2026-10-09). A page's title: this look had asked for it to be cut anywhere, which
    also made its least width one letter, so "Projectors" beside its switch became "PROJECTOR" and "S". It is cut
-   between words; a title that does not fit beside the switch has the line, and the switch goes under it. The
-   area's name in the bar likewise. */
+   between words; a title that does not fit beside the switch goes on to a second line (the rules at the end of the
+   file keep the switch beside it under 900 px). The area's name in the bar likewise. */
 html[data-style="signal"] .syshead h1, html[data-style="signal"] .syshead h2 { flex-basis: auto; min-width: 0; overflow-wrap: break-word; }
 html[data-style="signal"] .wstitle { overflow-wrap: break-word; }
 /* The title bar is the same on every screen (2026-11-07): the area's name and one line under it, which a page with
@@ -1716,3 +1723,17 @@ html[data-style="signal"] .gfxframe, html[data-style="signal"] .logothumb { bord
 /* The work filter (All, Light, Medium, Heavy) on a phone, in this look (its buttons are in capitals with spacing). */
 @media (max-width: 430px) { html[data-style="signal"] .fxlib #fxweight .segbtn { padding-left: 1px; padding-right: 1px; font-size: 13px; letter-spacing: 0; } }
 @media (max-width: 340px) { html[data-style="signal"] .fxlib #fxweight .segbtn { font-size: 12px; } }
+
+/* A page's title and its switch on a phone, in this look (the rules above leave it on a row of its own when the title is long): the title is a
+   step smaller (22 px, 20 px at 340 px and under), takes what the switch leaves and goes on to a second line; the switch stays 44 px tall and beside it. */
+@media (max-width: 899px) {      /* (from 900 px the panel's own width decides, above) */
+  html[data-style="signal"] .syshead { flex-wrap: nowrap; }
+  html[data-style="signal"] .syshead h1, html[data-style="signal"] .syshead h2 { flex: 1 1 0; min-width: 0; overflow-wrap: break-word; }
+  html[data-style="signal"] .syshead .switchwrap { margin-left: 0; }
+}
+@media (max-width: 480px) {
+  html[data-style="signal"] .syshead h1, html[data-style="signal"] .syshead h2 { font-size: 22px; line-height: 1.2; }
+}
+@media (max-width: 340px) {      /* (320 px: the longest word, Projection or controller, has to fit between the switch and the edge whole) */
+  html[data-style="signal"] .syshead h1, html[data-style="signal"] .syshead h2 { font-size: 20px; padding-left: 10px; padding-right: 10px; }
+}
