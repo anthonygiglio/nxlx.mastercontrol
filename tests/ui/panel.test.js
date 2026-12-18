@@ -5873,6 +5873,29 @@ function startServer(env) {          // env: more for the harness's environment 
         assert(got[0] === 200 && got[1] === 'font/woff2' && got[2] > 4000, f + ' is served by the box as a font: ' + JSON.stringify(got));
       }
       assert(/^"?Archivo/.test(await page.evaluate(() => getComputedStyle(document.querySelector('#syspage .syshead :is(h1, h2)')).fontFamily)), 'titles are set in Archivo');
+      // The phone-width fixes in this look (the one the panel normally runs in): a long pad name is not cut in the middle of
+      // a word, and the work filter is four equal columns on one row. Measured on what is drawn, at 360 and 411 px.
+      {
+        const wasSignal = page.viewportSize();
+        assert.strictEqual(await post('/api/pads', { bank: 0, index: 10, label: 'Kaleidoscope', file: 'intro.mkv' }), 200);
+        for (const width of [360, 411]) {
+          await page.setViewportSize({ width, height: 900 });
+          await go(page, 'play/pads');
+          await page.waitForSelector('#pads .pad .t:text-is("Kaleidoscope")');
+          const pad = await page.$eval('#pads .pad .t:text-is("Kaleidoscope")', (t) => { const r = document.createRange(); r.selectNodeContents(t); const c = getComputedStyle(t);
+            return { lines: r.getClientRects().length, over: t.scrollWidth > t.clientWidth + 1, wrap: c.overflowWrap, brk: c.wordBreak, hy: c.hyphens, size: parseFloat(c.fontSize) }; });
+          assert(pad.lines === 1 && !pad.over, 'Kaleidoscope is one line, not cut inside the word, in the Signal look at ' + width + ' px: ' + JSON.stringify(pad));
+          assert(pad.wrap !== 'anywhere' && pad.brk !== 'break-all' && pad.hy === 'auto' && pad.size >= 13, 'a pad name is held to the same rules in the Signal look at ' + width + ' px: ' + JSON.stringify(pad));
+          await go(page, 'shape/effect');
+          await page.waitForSelector('#fxweight .segbtn');
+          const cells = await page.$$eval('#fxweight .segbtn', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), w: Math.round(r.width), clipped: e.scrollWidth > e.clientWidth + 1 }; }));
+          assert(cells.length === 4 && cells.every((c) => c.top === cells[0].top && Math.abs(c.w - cells[0].w) <= 1 && !c.clipped), 'All, Light, Medium and Heavy are four equal columns in the Signal look at ' + width + ' px: ' + JSON.stringify(cells));
+        }
+        assert.strictEqual(await post('/api/pads', { bank: 0, index: 10, label: '', file: '' }), 200);
+        await page.setViewportSize(wasSignal);
+        await sys('Look');
+        await page.waitForSelector('#lookthemes');
+      }
 
       // Every screen, page and state in the list of tests/ui/signal-pages.js (the same list the pictures are taken
       // from), at 390 and at 1366 px in the dark and at 390 px in the light, each held to the rules of the look by
