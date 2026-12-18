@@ -430,6 +430,65 @@ function startServer(env) {          // env: more for the harness's environment 
     }
     const post = (path, body) => page.evaluate(([p, b]) => fetch(p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify(b) }).then((r) => r.status), [path, body]);
     const get = (path) => page.evaluate((p) => fetch(p).then((r) => r.json()), path);
+    // Phone-width faults, measured on what is drawn (the same checks run in the default look and in Signal).
+    // A page's big title and its switch share one row at phone widths (a long title goes on to a second line, the switch stays
+    // beside it, 44 px at least, nothing cut); Shape > Picture's four sliders have space between one bar and the next label;
+    // Screen output's Mode choice shows its whole first option.
+    async function titleBesideSwitch(names, widths, what) {
+      const was = page.viewportSize();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        for (const name of names) {
+          await sys(name);
+          await page.waitForSelector('#syspage .syshead .switchwrap');
+          await page.waitForTimeout(150);
+          const m = await page.evaluate(() => {
+            const head = document.querySelector('#syspage .syshead'), t = head.querySelector('h1, h2'), w = head.querySelector('.switchwrap'), s = document.getElementById('sysswitch');
+            const tr = t.getBoundingClientRect(), wr = w.getBoundingClientRect(), sr = s.getBoundingClientRect(), hr = head.getBoundingClientRect();
+            return { titleRight: tr.right, titleH: tr.height, wrapLeft: wr.left, wrapRight: wr.right, wrapH: wr.height, headH: hr.height, sw: sr.width, sh: sr.height, clip: t.scrollWidth > t.clientWidth + 1, vw: window.innerWidth };
+          });
+          const msg = what + ', ' + name + ' at ' + width + ' px: ' + JSON.stringify(m);
+          assert(m.wrapLeft >= m.titleRight - 1, 'the switch is beside the title: ' + msg);
+          assert(m.headH <= Math.max(m.titleH, m.wrapH) + 1, 'the title and the switch share one row: ' + msg);
+          assert(m.sw >= 43.5 && m.sh >= 43.5 && m.wrapRight <= m.vw + 1, 'the switch is 44 px at least and in the window: ' + msg);
+          assert(!m.clip, 'the title is not cut: ' + msg);
+        }
+      }
+      await page.setViewportSize(was);
+    }
+    async function slidersApart(widths, what) {
+      const was = page.viewportSize();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await go(page, 'shape/picture');
+        await page.waitForSelector('#picturescreen #mo');
+        const rows = await page.$$eval('#picturescreen .slider', (cs) => cs.map((c) => { const l = c.querySelector('label'), b = c.getBoundingClientRect();
+          return { name: l.firstChild.textContent, labelTop: l.getBoundingClientRect().top, barBottom: c.querySelector('input').getBoundingClientRect().bottom, top: b.top, bottom: b.bottom }; }));
+        assert.deepStrictEqual(rows.map((r) => r.name), ['Opacity', 'Size', 'Position X', 'Position Y']);
+        for (let i = 1; i < rows.length; i++) {
+          assert(rows[i].top - rows[i - 1].bottom >= 11.5 && rows[i].labelTop - rows[i - 1].barBottom >= 11.5, what + ': ' + rows[i].name + ' has space above it at ' + width + ' px: ' + JSON.stringify(rows.slice(i - 1, i + 1)));
+        }
+      }
+      await page.setViewportSize(was);
+    }
+    async function modeShowsWhole(widths, what) {
+      const was = page.viewportSize();
+      for (const width of widths) {
+        await page.setViewportSize({ width, height: 900 });
+        await sys('Screen output');
+        await page.waitForSelector('#screenmode');
+        const r = await page.$eval('#screenmode', (sel) => {
+          const cs = getComputedStyle(sel), probe = document.createElement('span');
+          probe.style.cssText = 'position:absolute;visibility:hidden;white-space:nowrap;font:' + cs.font + ';text-transform:' + cs.textTransform + ';letter-spacing:' + cs.letterSpacing;
+          probe.textContent = sel.options[0].text; document.body.appendChild(probe);
+          const need = probe.getBoundingClientRect().width; probe.remove();
+          return { w: sel.getBoundingClientRect().width, need, text: sel.options[0].text };
+        });
+        assert(r.w >= r.need + 40, what + ': the first option is shown whole at ' + width + ' px (' + Math.round(r.w) + ' px for ' + Math.round(r.need) + ' px of text and the arrow): ' + r.text);
+      }
+      await page.setViewportSize(was);
+    }
+    const TITLE_PAGES = ['Streams', 'OSC', 'Network', 'Projectors', 'MIDI controller', 'DMX lighting desk', 'Remote support', 'NDI® discovery server', 'Projection mapping', 'Shaders and Vibes'];
     const moduleIsOn = async (id) => (await get('/api/modules')).modules.some((m) => m.id === id && m.enabled);
     // Switching off with the page's switch: the page then shows only the description and the big button
     async function switchOff(name) {
@@ -914,14 +973,15 @@ function startServer(env) {          // env: more for the harness's environment 
       await chip('Graphics', 'Set up');
     }
     // Screen output (D90): the screen's own list (the harness writes the report a player on the owner's 1440p monitor
-    // would write), Automatic first with what it chose; a try is asked in place first, and Cancel sends nothing
+    // would write), Automatic first (its pick is in the note under the choice); a try is asked in place first, and Cancel sends nothing
     await chip('Screen output', 'Ready');
     await sys('Screen output');
     await page.waitForSelector('#screenline');
     assert.strictEqual(await page.textContent('#screenline'), 'In use: 1920 x 1080 at 60 Hz, Automatic.');
-    assert.strictEqual(await page.$eval('#screenmode', (s) => s.options[0].textContent), 'Automatic (recommended): 1920 x 1080 at 60 Hz');
+    assert.strictEqual(await page.$eval('#screenmode', (s) => s.options[0].textContent), 'Automatic (recommended)');
     assert.strictEqual(await page.$eval('#screenmode', (s) => s.options[1].textContent), '2560 x 1440 at 74.97 Hz (the screen\'s own)');
     assert(/2560 x 1440 at 74.97 Hz/.test(await page.textContent('#screenauto')), 'why Automatic chose what it chose');
+    assert(/here it picks 1920 x 1080 at 60 Hz/.test(await page.textContent('#screenmodewrap')), 'the Mode note says what Automatic picks, so the option itself stays short');
     assert(/50 Hz suits clips made at 25/.test(await page.textContent('#screenmodewrap')), 'the note on 50 Hz');
     assert(await page.isDisabled('#screentry'), 'nothing to try while what is saved is chosen');
     await page.selectOption('#screenmode', '1920x1080@50.00');
@@ -1403,7 +1463,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForFunction(() => /Slideshow.*8 s a picture.*shuffled/.test(document.getElementById('autoline').textContent));
     await page.selectOption('#automode', 'usb');
     await page.click('#autosave');
-    await page.waitForFunction(() => /USB stick/.test(document.getElementById('autoline').textContent));
+    await page.waitForFunction(() => /media drive/.test(document.getElementById('autoline').textContent));
     await page.selectOption('#automode', 'off');
     await page.click('#autosave');
     await page.waitForFunction(() => /^Off/.test(document.getElementById('autoline').textContent));
@@ -2115,6 +2175,21 @@ function startServer(env) {          // env: more for the harness's environment 
     if (!told[0].includes('"has_password": true') && !told[0].includes('"has_password":true')) problems.push('the projector list did not answer: ' + told[0].slice(0, 200));
     if ((await page.content()).includes('secret1')) problems.push('the projector password came back to the page');
     await page.waitForSelector('.proj-details:has-text("NXLX Test Works FP-1")', { timeout: 15000 });
+    {
+      // A model that already starts with the maker is not printed after it ("EPSON EPSON X27")
+      const both = async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch(), body = await response.json();
+        (body.projectors || []).forEach((q) => { q.details = Object.assign({}, q.details, { maker: 'EPSON', model: 'epson X27', name: '' }); });
+        await route.fulfill({ response, json: body });
+      };
+      await page.route('**/api/projectors', both);
+      await page.waitForSelector('.proj-details:has-text("epson X27")', { timeout: 15000 });
+      const line = await page.textContent('.proj-details');
+      assert(!/EPSON epson/i.test(line) && /^epson X27/.test(line), 'the maker is not repeated when the model starts with it: ' + line);
+      await page.unroute('**/api/projectors', both);
+      await page.waitForSelector('.proj-details:has-text("NXLX Test Works FP-1")', { timeout: 15000 });
+    }
     await page.waitForSelector('.proj-status:has-text("lamp 1234 h")', { timeout: 15000 });
     if (!/^On/.test(await page.textContent('.proj-status'))) problems.push('the projector status does not say On: ' + await page.textContent('.proj-status'));
     await page.waitForSelector('.proj-status .proj-warn:has-text("Warning: filter")');       // the warning is in the state line
@@ -5836,6 +5911,11 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForSelector('.pads');
     if (shots) await page.screenshot({ path: path.join(shots, '5-desktop.png') });
 
+    // The phone-width faults of the second batch, in the default look (Signal has its own step below)
+    await titleBesideSwitch(TITLE_PAGES, [360, 411, 820], 'default look');
+    await slidersApart([360, 411], 'default look');
+    await modeShowsWhole([360, 411], 'default look');
+
     // ---- The look "Signal" (D54): chosen under System > Look, it restyles the whole panel; the default look, which
     // every step above ran in, never loads its fonts. The layout checks run again with it on: nothing sticks out at
     // 390 px, everything that can be tapped is 44 px at least (56 px on the Room screen), no text is under 13 px, every
@@ -5896,6 +5976,13 @@ function startServer(env) {          // env: more for the harness's environment 
         await sys('Look');
         await page.waitForSelector('#lookthemes');
       }
+      // The second batch of phone-width faults in this look: the big title and its switch on one row, the Picture sliders apart, Mode whole.
+      await titleBesideSwitch(TITLE_PAGES, [360, 411, 820], 'Signal');
+      await slidersApart([360, 411], 'Signal');
+      await modeShowsWhole([360, 411], 'Signal');
+      await page.setViewportSize({ width: 390, height: 844 });
+      await sys('Look');
+      await page.waitForSelector('#lookthemes');
 
       // Every screen, page and state in the list of tests/ui/signal-pages.js (the same list the pictures are taken
       // from), at 390 and at 1366 px in the dark and at 390 px in the light, each held to the rules of the look by
