@@ -1651,6 +1651,7 @@ class SoundAfterFadesTest(FadeBase):
         self.r("loadfile", self.TONE, "replace")
         self.assertSound(self.TONE)
         self.assertNotIn("No video or audio streams selected", self.r.stderr())
+        self.assertEqual(self.st()["sound-held"], 0)
 
     def test_a_crossfade_that_is_a_cut_has_its_sound(self):
         r = self.r
@@ -1661,6 +1662,26 @@ class SoundAfterFadesTest(FadeBase):
         self.fade(self.a, 0.3)
         self.assertEqual(self.st()["fades-from-nothing"], cuts + 1, "nothing on the screen: a cut")
         self.assertSound(self.a)
+        self.assertEqual(self.st()["sound-held"], 0)
+
+    def test_a_step_in_the_list_after_a_fade_to_a_program_has_its_sound(self):
+        r = self.r
+        self.to_program()
+        r("set_property", "loop-file", "no")
+        r("loadfile", self.a, "replace")
+        r("loadfile", self.b, "append")
+        self.assertSound(self.a)
+        r("playlist-next")
+        self.assertSound(self.b)
+        self.assertEqual(self.st()["sound-held"], 0)
+
+    def test_a_load_over_a_clip_that_has_its_sound_keeps_it(self):
+        r = self.r
+        r.load(self.a)
+        self.assertSound(self.a)
+        r("loadfile", self.b, "replace")
+        self.assertSound(self.b)
+        self.assertEqual(self.st()["sound-held"], 0)
 
     def test_a_crossfade_after_that_hands_the_sound_over(self):
         r = self.r

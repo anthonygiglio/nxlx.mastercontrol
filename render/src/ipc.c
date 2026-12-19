@@ -438,8 +438,9 @@ static int has_audio_out(mpv_handle *h)
 
 // Source 1's sound goes with the front layer: the other layer's track is taken off, this thread waits (at most
 // SOUND_WAIT seconds) until that core has closed its sound output, and only then is the layer `to` given its track.
-// Every load that makes a layer the one that plays comes here, so a layer that was once a fade's outgoing one (aid=no)
-// never plays silent later, and two cores never hold the device at once. Under layer_lock.
+// Every load the socket starts on source 1 comes here (a crossfade, its cut, a loadfile, a step in the list), so a
+// layer that was once a fade's outgoing one (aid=no) never plays silent later, and two cores never hold the device at
+// once. mpv's own step to the next file in the list needs nothing: the layer already has its track. Under layer_lock.
 static void give_sound(int to, const char *who)
 {
     mpv_handle *from = app.layer[1 - to];
@@ -456,7 +457,8 @@ static void give_sound(int to, const char *who)
         app.sound_held++;
         pthread_mutex_unlock(&app.lock);
     }
-    set_str(app.layer[to], "aid", "auto");
+    r = set_str(app.layer[to], "aid", "auto");
+    if (r < 0) LOG("ipc: %s: the sound could not be given to the front layer: %s", who, mpv_error_string(r));
 }
 
 static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
@@ -544,7 +546,8 @@ static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
 }
 
 // A command that changes what the front plays: a crossfade on its way ends first (end_fade), then the command goes
-// to the front. One that may start a clip there (`plays`: a load, a step in the list) gives the front its sound first.
+// to the front. One that may start a clip there (`plays`: any loadfile, playlist-next, playlist-prev) gives the front
+// its sound first; on a front that already plays with its sound that changes nothing.
 // The answer is sent after the lock is let go: a client that does not read must not hold up the layers.
 static void forward_front(int fd, const mpv_node *id, const mpv_node *cmd, int ends_fade, int plays)
 {
