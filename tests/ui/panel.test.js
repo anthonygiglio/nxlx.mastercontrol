@@ -330,7 +330,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForTimeout(10000);
     assert(await page.locator('#confirmrow').count() === 1, 'a delete question is still open after 10 s');
     await page.waitForSelector('#confirmrow', { state: 'detached', timeout: 15000 });
-    await page.waitForSelector('#msg:has-text("Nothing was deleted: the question closed after 20 seconds.")');
+    await page.waitForSelector('#confirmgone:has-text("Nothing was deleted: the question closed after 20 seconds.")');
     assert(await page.locator('.item:has-text("renamed-on-phone.mp4")').count() === 1, 'a delete question that closes by itself deletes nothing');
     await page.click('.item:has-text("renamed-on-phone.mp4") >> text=Delete');
     await page.click('#confirmyes');
