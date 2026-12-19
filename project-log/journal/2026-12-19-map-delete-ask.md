@@ -8,3 +8,7 @@
 - The saved mapping's name is taken when Delete is tapped, so a change of the list meanwhile deletes nothing else.
 - The card's own follow-up while the show picture builds waits while a question is open, so the question is not wiped.
 - The UI test checks both questions: Keep it keeps the saved mapping, and nothing is removed before the answer.
+- Review: an answer that came while a question was open was dropped (keepCursor skips the draw), so a Hide, a nudge
+  or Mapping on made meanwhile did not show. The card's draw now keeps that answer and draws it once the question has
+  closed; a newer draw drops it. The test hides a surface from outside while the question is open and checks the
+  card shows it after Keep it.

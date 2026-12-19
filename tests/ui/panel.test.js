@@ -3416,9 +3416,17 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.click('#mapdelete');
     assert.strictEqual(await page.textContent('#confirmrow > span'), 'Delete the saved mapping Main stage?');
     assert((await get('/api/mapper')).sets.includes('Main stage'), 'nothing is deleted before the answer');
+    // A change made while the question is open (here by another phone: Quad hidden) is drawn once it has closed.
+    const q0 = (await get('/api/mapper')).surfaces[0];
+    const showQ = (on) => page.evaluate((b) => fetch('/api/mapper', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify(b) }), { action: 'show', id: q0.id, on });
+    await showQ(false);
+    await press('mapleft'); await press('mapright');               // their answers come while the question is open
+    await page.waitForTimeout(800);
     await page.click('#confirmno');
     await page.waitForSelector('#confirmrow', { state: 'detached' });
     assert((await get('/api/mapper')).sets.includes('Main stage'), 'Keep it keeps the saved mapping');
+    await page.waitForSelector('.map-entry button[aria-label="Show ' + q0.name + '"]', { timeout: 5000 });
+    await showQ(true);
     // Finding 2a. The surface's name field belongs to the chosen surface. Another surface is chosen by an answer
     // that arrives while a new name is being typed (held back here; it could as well come from another phone):
     // the field then holds the new surface's name, never the text typed for the old one, or Rename would give

@@ -2000,9 +2000,7 @@
       if (!d || d.status.state !== 'building') return;
       waiting = setTimeout(function () {
         mapApi('GET').then(function (r) {
-          if (!r.ok || r.stale || !document.getElementById('mapcard')) return;
-          if (asking(body)) { watch(); return; }      // a question is open in the card: look again later
-          draw(r.data);
+          if (r.ok && !r.stale && document.getElementById('mapcard')) draw(r.data);
         });
       }, 1200);
     }
@@ -2105,7 +2103,19 @@
     }
     // Every answer rebuilds the card, and one can arrive while a name is being typed or the canvas is being moved
     // with the arrow keys: the control in use keeps the cursor, and a field what was typed into it.
-    function draw(data) { keepCursor(body, function () { build(data); }); }
+    // While a question is open in the card (a Delete or a Remove), an answer is kept and drawn once it has closed,
+    // so the card never shows an older state than the node's; a newer draw drops the kept one.
+    var late = null, lateTimer = null;
+    function draw(data) {
+      clearTimeout(lateTimer);
+      if (asking(body)) {
+        late = data;
+        lateTimer = setTimeout(function () { if (late && body.isConnected) draw(late); }, 500);
+        return;
+      }
+      late = null;
+      keepCursor(body, function () { build(data); });
+    }
     // the Sources strip learns the box's number of sources every few seconds: Shows is drawn again when it differs
     S.mapSources = function (n) {
       if (!body.isConnected) { S.mapSources = null; return; }
