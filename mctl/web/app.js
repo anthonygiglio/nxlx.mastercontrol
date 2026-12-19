@@ -3233,8 +3233,12 @@
   }
   // Replaces the tapped control's row with a question, a danger button and a plain one; "no", or 8 seconds, puts it
   // back (and calls onNo, when the caller is waiting for an answer).
-  function confirmRow(question, yesText, noText, onYes, control, onNo, ms) {      // ms: how long the question waits (8 s)
+  // A question to delete something waits longer (DELETE_WAIT), and when it closes by itself nothing is deleted and
+  // the page says so.
+  var DELETE_WAIT = 20000;
+  function confirmRow(question, yesText, noText, onYes, control, onNo, ms) {      // ms: how long the question waits (8 s; a Delete 20 s)
     var row = control.closest('.row') || control.parentNode;
+    var deleting = yesText === 'Delete';
     clearTimeout(confirmTimer);
     var box = h('div', { class: 'confirm', id: 'confirmrow', role: 'alert' }, h('span', { text: question }));
     function revert() { clearTimeout(confirmTimer); if (box.parentNode) box.parentNode.removeChild(box); row.hidden = false; }
@@ -3244,7 +3248,10 @@
       h('button', { class: 'btn grow', id: 'confirmno', text: noText, onclick: no })));
     row.hidden = true;
     row.parentNode.insertBefore(box, row.nextSibling);
-    confirmTimer = setTimeout(no, ms || 8000);
+    confirmTimer = setTimeout(function () {
+      no();
+      if (deleting) say('Nothing was deleted: the question closed after ' + Math.round((ms || DELETE_WAIT) / 1000) + ' seconds.');
+    }, ms || (deleting ? DELETE_WAIT : 8000));
   }
   // A card that redraws by itself waits while a question is open in it, so the question is not wiped.
   function asking(el) { return !!(el && el.querySelector('#confirmrow')); }

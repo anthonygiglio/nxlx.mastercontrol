@@ -324,6 +324,14 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForSelector('#confirmrow:has-text("Delete renamed-on-phone.mp4? The file is removed from the node.")');
     await page.click('#confirmno');
     await page.waitForSelector('.item:has-text("renamed-on-phone.mp4") >> text=Delete');
+    // Left alone, the question waits 20 s (past the 8 s of other questions), then closes and nothing is deleted
+    await page.click('.item:has-text("renamed-on-phone.mp4") >> text=Delete');
+    await page.waitForSelector('#confirmrow');
+    await page.waitForTimeout(10000);
+    assert(await page.locator('#confirmrow').count() === 1, 'a delete question is still open after 10 s');
+    await page.waitForSelector('#confirmrow', { state: 'detached', timeout: 15000 });
+    await page.waitForSelector('#msg:has-text("Nothing was deleted: the question closed after 20 seconds.")');
+    assert(await page.locator('.item:has-text("renamed-on-phone.mp4")').count() === 1, 'a delete question that closes by itself deletes nothing');
     await page.click('.item:has-text("renamed-on-phone.mp4") >> text=Delete');
     await page.click('#confirmyes');
     await page.waitForFunction(() => !/renamed-on-phone/.test(document.body.textContent));
