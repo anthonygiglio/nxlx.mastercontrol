@@ -1999,7 +1999,11 @@
       clearTimeout(waiting);
       if (!d || d.status.state !== 'building') return;
       waiting = setTimeout(function () {
-        mapApi('GET').then(function (r) { if (r.ok && !r.stale && document.getElementById('mapcard')) draw(r.data); });
+        mapApi('GET').then(function (r) {
+          if (!r.ok || r.stale || !document.getElementById('mapcard')) return;
+          if (asking(body)) { watch(); return; }      // a question is open in the card: look again later
+          draw(r.data);
+        });
       }, 1200);
     }
     function geometry() {
@@ -2217,7 +2221,9 @@
             h('button', { class: 'btn small', text: 'Up', 'aria-label': 'Up: bring ' + x.name + ' forward', disabled: i === 0, onclick: function () { send({ action: 'order', id: x.id, dir: 'up' }); } }),
             h('button', { class: 'btn small', text: 'Down', 'aria-label': 'Down: send ' + x.name + ' back', disabled: i === d.surfaces.length - 1, onclick: function () { send({ action: 'order', id: x.id, dir: 'down' }); } }),
             h('button', { class: 'btn small', text: x.on ? 'Hide' : 'Show', 'aria-label': (x.on ? 'Hide ' : 'Show ') + x.name, onclick: function () { send({ action: 'show', id: x.id, on: !x.on }); } }),
-            h('button', { class: 'btn small', text: 'Remove', 'aria-label': 'Remove ' + x.name, onclick: function () { send({ action: 'remove', id: x.id }); } }))));
+            h('button', { class: 'btn small', text: 'Remove', 'aria-label': 'Remove ' + x.name, onclick: function (e) {
+              confirmRow('Remove ' + x.name + '? Its corners are lost.', 'Remove', 'Keep it', function () { send({ action: 'remove', id: x.id }); }, e.currentTarget);
+            } }))));
       });
       if (!d.surfaces.length) list.appendChild(h('div', { class: 'hint', text: 'No surface yet. Add one, then drag its corners on the display above.' }));
       tools.appendChild(list);
@@ -2273,7 +2279,10 @@
         var pick = h('select', { class: 'text-input', id: 'mapsets', 'aria-label': 'Saved mapping' }, d.sets.map(function (n) { return h('option', { value: n, text: n }); }));
         tools.appendChild(h('div', { class: 'row' }, pick,
           h('button', { class: 'btn small', id: 'mapload', text: 'Load', onclick: function () { send({ action: 'load', name: pick.value }); } }),
-          h('button', { class: 'btn small', id: 'mapdelete', text: 'Delete', onclick: function () { send({ action: 'delete', name: pick.value }); } })));
+          h('button', { class: 'btn small', id: 'mapdelete', text: 'Delete', onclick: function (e) {
+            var name = pick.value;
+            confirmRow('Delete the saved mapping ' + name + '?', 'Delete', 'Keep it', function () { send({ action: 'delete', name: name }); }, e.currentTarget);
+          } })));
       }
       // The name being typed lives in mapUi.name (every keystroke), so each rebuild starts from it and keepCursor
       // leaves the text alone (data-kept). It is emptied when the box has taken the Save and BEFORE the card is
