@@ -4032,6 +4032,27 @@ function startServer(env) {          // env: more for the harness's environment 
         await page.waitForSelector('#audiodev');
         assert.strictEqual(await page.textContent('#audioline'), 'Automatic: HDMI 1, screen connected. This is the HDMI sound of the screen, when the node can tell which it is.', 'Automatic in words');
         assert.strictEqual(await page.inputValue('#audiodev'), 'auto');
+        await sysIndex();                               // the Sound row of the Setup index says it in words too
+        await page.waitForSelector(`${rowOf('Sound')} .navstate:text-is("Automatic: HDMI 1, screen connected")`, { timeout: 8000 });
+        // a saved output the player no longer lists: the line says what really plays (ensure_audio's Automatic pick)
+        await page.unroute('**/api/audio', handler);
+        handler = piAudio(Object.assign({}, pi, { device: 'alsa/plughw:CARD=Device,DEV=0', device_label: 'Device, not found now',
+          outputs: pi.outputs.concat([{ name: 'alsa/plughw:CARD=Device,DEV=0', label: 'Device, not found now' }]) }));
+        await page.route('**/api/audio', handler);
+        await sys('Sound');
+        await page.waitForSelector('#audiodev');
+        assert.strictEqual(await page.textContent('#audioline'), 'Fixed to Device, not found now; playing on Automatic: HDMI 1, screen connected.', 'a gone output says what plays');
+        assert.strictEqual(await page.inputValue('#audiodev'), 'alsa/plughw:CARD=Device,DEV=0', 'and stays chosen');
+        // an older node (no `outputs`): the whole list by description, and a fixed output still shown as chosen
+        await page.unroute('**/api/audio', handler);
+        handler = piAudio({ device: 'alsa/plughw:CARD=vc4hdmi0,DEV=0', automatic_is: 'auto', automatic_note: '', devices: pi.devices });
+        await page.route('**/api/audio', handler);
+        await sys('Updates');
+        await page.waitForSelector('#updateversion');
+        await sys('Sound');
+        await page.waitForSelector('#audiodev');
+        assert.strictEqual(await page.inputValue('#audiodev'), 'alsa/plughw:CARD=vc4hdmi0,DEV=0', 'an older node: the fixed output is chosen');
+        assert(/^Fixed to vc4-hdmi-0, MAI PCM/.test(await page.textContent('#audioline')), 'an older node: the line names it');
       } finally {
         await page.unroute('**/api/audio', handler);
         await page.setViewportSize(was);

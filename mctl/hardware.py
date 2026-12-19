@@ -345,6 +345,13 @@ _ALSA_CARD = re.compile(r"alsa/([a-z0-9_]{1,24}):CARD=([A-Za-z0-9_-]{1,32})(?:,D
 # Which of a card's forms stands for it, best first: sysdefault is what Automatic picks on a Pi, plughw on a PC (D137).
 _SOUND_FORMS = ("sysdefault", "plughw", "hdmi", "default", "front", "iec958", "dmix", "hw")
 _SOUND_NOT_OUTPUTS = ("usbstream",)
+# ALSA's own plugins, listed without a card: not an output of this node. Any other cardless ALSA name with a
+# description (alsa/bluealsa, a PCM someone defined in an asoundrc) is one, named by its description.
+_ALSA_PLUGINS = frozenset("""null default sysdefault dmix dsnoop hw plughw front rear center_lfe side surround21
+    surround40 surround41 surround50 surround51 surround71 iec958 spdif hdmi modem phoneline a52 dca lavrate lavcrate
+    lavcrate_fast lavcrate_faster lavcrate_high lavcrate_higher samplerate samplerate_best samplerate_linear
+    samplerate_medium samplerate_order speexrate speexrate_best speexrate_medium speex upmix vdownmix jack oss pulse
+    pipewire usbstream""".split())
 _SOUND_SERVERS = {"pulse": "PulseAudio", "pipewire": "PipeWire"}
 _SOUND_BACKENDS = {"auto": "Automatic", "alsa": "ALSA's default", "pulse": "PulseAudio's default",
                    "pipewire": "PipeWire's default", "jack": "JACK", "sdl": "SDL", "sndio": "sndio", "oss": "OSS",
@@ -400,9 +407,11 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
       that HDMI connector is in `connected` (DRM connector names). On a PC: "HDMI or DisplayPort K" (ALSA's HDMI K-1),
       with ", NAME connected" or ", screen connected" when `screens` (hardware.hdmi_sound_screens()) has a screen on
       it; "Analog jack"; "Digital out (S/PDIF)"; any other card by its name. Two outputs with one label get the card's
-      name after it.
-    - PulseAudio and PipeWire outputs (`pulse/X`, `pipewire/X`) are kept, by mpv's description. The bare backends
-      (auto, alsa, jack, sdl, sndio, pulse, pipewire, oss, openal...) and ALSA names without a card are left out.
+      name, or the PCM's name, after it; every label in the list is different (a number when nothing else differs).
+    - PulseAudio and PipeWire outputs (`pulse/X`, `pipewire/X`) are kept, by mpv's description, and so is an ALSA
+      name without a card that has a description and is not one of ALSA's own plugins (alsa/bluealsa, a PCM of an
+      asoundrc), by its description. The bare backends (auto, alsa, jack, sdl, sndio, pulse, pipewire, oss, openal...)
+      and ALSA's plugins (alsa/null, alsa/default, alsa/dmix, the rate converters...) are left out.
     - `chosen` (the saved output) is always in the list, so the page shows what is in use: when it was left out above
       it is added at the end, with ", not found now" when mpv does not list it at all.
 
@@ -410,7 +419,7 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
     connected = set(connected or ())
     groups, order = {}, []
     listed = set()
-    servers = []
+    servers, others = [], []
     for d in devices or []:
         name, desc = d.get("name"), str(d.get("description") or "")
         if not isinstance(name, str):
@@ -425,7 +434,7 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
             if key not in groups:
                 label, card_name, conn, index = _sound_card_label(card, form, dev, head)
                 groups[key] = {"names": [], "label": label, "card": card, "card_name": card_name, "conn": conn,
-                               "index": index, "pcms": set()}
+                               "index": index, "pcms": set(), "pcm": head.partition(", ")[2].strip() if ", " in head else ""}
                 order.append(key)
             g = groups[key]
             g["names"].append((form, name))
@@ -435,6 +444,10 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
         server, _, rest = name.partition("/")
         if server in _SOUND_SERVERS and rest:
             servers.append({"name": name, "label": "%s, through %s" % (desc.strip()[:80] or rest, _SOUND_SERVERS[server])})
+        elif server == "alsa" and rest and rest.split(":")[0] not in _ALSA_PLUGINS and ":CARD=" not in rest:
+            words = desc.split("/")[0].strip()[:80]
+            if words and not words.startswith("Default ("):
+                others.append({"name": name, "label": words})
     out, labels = [], {}
     for key in order:
         g = groups[key]
@@ -442,15 +455,27 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
         pick = chosen if chosen in names else automatic if automatic in names else \
             sorted(g["names"], key=lambda fn: _SOUND_FORMS.index(fn[0]) if fn[0] in _SOUND_FORMS else len(_SOUND_FORMS))[0][1]
         out.append({"name": pick, "group": g})
+    # Two outputs of one name get what tells them apart: the card's name, else the PCM's name (ALC892 "Analog" and
+    # "Alt Analog" on one card), else the card's id; a number when none does (the last pass makes every label unique).
     alike = {}
     for o in out:
-        alike.setdefault(o["group"]["label"], []).append(o["group"]["card_name"])
+        alike.setdefault(o["group"]["label"], []).append(o["group"])
+    suffix = {}
+    for label, gs in alike.items():
+        if len(gs) < 2:
+            continue
+        for part in ("card_name", "pcm", "card"):
+            values = [g[part] for g in gs]
+            if all(values) and len(set(values)) == len(values):
+                for g in gs:
+                    suffix[id(g)] = g[part]
+                break
     result = []
     for o in out:
         g = o["group"]
         label = g["label"]
-        if len(alike[label]) > 1:           # two outputs of one name: the card's name, or its id when that is alike too
-            label = "%s (%s)" % (label, g["card_name"] if alike[label].count(g["card_name"]) == 1 else g["card"])
+        if id(g) in suffix:
+            label = "%s (%s)" % (label, suffix[id(g)])
         if g["conn"] and g["conn"] in connected:
             label += ", screen connected"
         elif g["index"] is not None or g["pcms"]:
@@ -459,16 +484,18 @@ def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic=
             if on:
                 who = (on[0].get("identity") or ("",))[0]
                 label += ", %s connected" % who if who else ", screen connected"
-        result.append({"name": o["name"], "label": label})
-        for _, n in g["names"]:
-            labels[n] = label
-    seen = set()
-    for s in servers:
-        if s["label"] in seen:
-            s["label"] = "%s, %s" % (s["label"], s["name"].partition("/")[2])
-        seen.add(s["label"])
-        result.append(s)
-        labels[s["name"]] = s["label"]
+        result.append({"name": o["name"], "label": label, "names": [n for _, n in g["names"]]})
+    result += [dict(s, names=[s["name"]]) for s in others + servers]
+    used = set()
+    for r in result:                    # every label in the list is different from every other
+        label, n = r["label"], 2
+        while label in used:
+            label = "%s %d" % (r["label"], n)
+            n += 1
+        used.add(label)
+        r["label"] = label
+        for name in r.pop("names"):
+            labels[name] = r["label"]
     device_label = "Automatic"
     if chosen != "auto":
         device_label = labels.get(chosen) or sound_name_label(chosen) + ("" if chosen in listed else ", not found now")

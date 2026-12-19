@@ -114,7 +114,27 @@ class SoundOutputsTest(unittest.TestCase):
         self.assertEqual(labels, ["Analog jack", "USB Audio Device (Device)", "USB Audio Device (Device_1)",
                                   "Built-in Audio Digital Stereo (HDMI), through PulseAudio", "USB Speaker, through PipeWire"])
 
-    def test_no_backend_or_cardless_alsa_name_is_offered(self):
+    def test_two_outputs_of_one_name_on_one_card_are_told_apart(self):
+        devices = [dev("alsa/plughw:CARD=PCH,DEV=0", "HDA Intel PCH, ALC892 Analog/Hardware device"),
+                   dev("alsa/plughw:CARD=PCH,DEV=2", "HDA Intel PCH, ALC892 Alt Analog/Hardware device"),
+                   dev("alsa/plughw:CARD=PCH,DEV=1", "HDA Intel PCH, ALC892 Digital/Hardware device")]
+        self.assertEqual([o["label"] for o in hardware.sound_outputs(devices)["outputs"]],
+                         ["Analog jack (ALC892 Analog)", "Analog jack (ALC892 Alt Analog)", "Digital out (S/PDIF)"])
+        # nothing tells them apart (no PCM name): a number, so no two labels are the same
+        same = [dev("alsa/plughw:CARD=X,DEV=0", "X"), dev("alsa/plughw:CARD=X,DEV=1", "X")]
+        self.assertEqual([o["label"] for o in hardware.sound_outputs(same)["outputs"]], ["X", "X 2"])
+        labels = [o["label"] for o in hardware.sound_outputs(PC + devices[:2], [], SCREENS)["outputs"]]
+        self.assertEqual(len(labels), len(set(labels)))
+
+    def test_a_cardless_alsa_output_with_a_description_is_kept(self):
+        devices = PI4 + [dev("alsa/bluealsa", "Bluetooth Audio ALSA Backend/playback"), dev("alsa/room", "Room speakers"),
+                         dev("alsa/lavrate", "Rate Converter Plugin Using Libav/FFmpeg Library"), dev("alsa/nodesc", "")]
+        r = hardware.sound_outputs(devices, [], None)
+        self.assertEqual(pairs(r)[3:], [("alsa/bluealsa", "Bluetooth Audio ALSA Backend"), ("alsa/room", "Room speakers")])
+        r = hardware.sound_outputs(devices, [], None, "alsa/room")
+        self.assertEqual(r["device_label"], "Room speakers")
+
+    def test_no_backend_or_alsa_plugin_is_offered(self):
         junk = [dev(n, "x") for n in ("auto", "alsa", "jack", "sdl", "sndio", "oss", "openal", "pulse", "pipewire",
                                       "alsa/null", "alsa/default", "alsa/usbstream:CARD=Headphones", "null")]
         self.assertEqual(hardware.sound_outputs(junk)["outputs"], [])

@@ -2838,7 +2838,11 @@
       return st(null, [plural(S.devices.length, 'device'), guests ? plural(guests, 'guest code') : '', operators ? plural(operators, 'operator code') : ''].filter(Boolean).join(', '));
     },
     sound: function (d) {
-      var words = d.device === 'auto' ? d.automatic_label : d.device_label;     // plain names (D154)
+      var words = d.device === 'auto' ? d.automatic_label : d.device_label;     // plain names (D154); none from an older node
+      if (words === undefined) {
+        var name = d.device === 'auto' ? d.automatic_is : d.device, dev = (d.devices || []).filter(function (x) { return x.name === name; })[0];
+        words = dev && dev.description;
+      }
       return st(null, (d.device === 'auto' ? 'Automatic' : 'Fixed') + (words ? ': ' + words : ''));
     },
     autostart: function (d) {
@@ -4235,10 +4239,17 @@
     // The node sends one entry per real output with a plain name (`outputs`, D154); `devices` is the player's whole list
     function draw(d, saved) {
       body.textContent = '';
-      var outs = d.outputs || [];
-      var autoName = d.automatic_label || 'the player\'s own choice';
+      var devs = d.devices || [];
+      function described(name) { var x = devs.filter(function (y) { return y.name === name; })[0]; return x && x.description ? x.description : name; }
+      // an older node sends no `outputs`: its whole list, as before, so a fixed output still shows
+      var outs = d.outputs || devs.filter(function (x) { return x.name !== 'auto'; }).map(function (x) { return { name: x.name, label: described(x.name) }; });
+      var autoName = d.automatic_label || (d.automatic_is && d.automatic_is !== 'auto' ? described(d.automatic_is) : 'the player\'s own choice');
+      var fixedName = d.device_label || described(d.device);
+      // a saved output the player does not list now: the node plays on Automatic's pick until it is back (ensure_audio)
+      var gone = d.device !== 'auto' && !devs.some(function (x) { return x.name === d.device; });
       body.appendChild(h('div', { class: 'state', id: 'audioline', text: d.device === 'auto' ?
-        'Automatic: ' + autoName + '. This is the HDMI sound of the screen, when the node can tell which it is.' : 'Fixed to ' + (d.device_label || d.device) + '.' }));
+        'Automatic: ' + autoName + '. This is the HDMI sound of the screen, when the node can tell which it is.' :
+        'Fixed to ' + fixedName + (gone ? '; playing on Automatic: ' + autoName : '') + '.' }));
       if (d.automatic_note && d.device === 'auto') body.appendChild(h('div', { class: 'hint', id: 'audionote', text: d.automatic_note + '.' }));
       if (full) {
         var result = h('div', { class: 'msg inmsg', id: 'audiosaved', role: 'status', text: saved ? 'Saved' : '' });
