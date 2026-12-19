@@ -3233,18 +3233,36 @@
   }
   // Replaces the tapped control's row with a question, a danger button and a plain one; "no", or 8 seconds, puts it
   // back (and calls onNo, when the caller is waiting for an answer).
-  function confirmRow(question, yesText, noText, onYes, control, onNo, ms) {      // ms: how long the question waits (8 s)
+  // A question to delete or remove something (its yes is Delete or Remove...) waits longer (DELETE_WAIT). When it
+  // closes by itself nothing is deleted, and a line where the row is says so for a few seconds. One question is
+  // open at a time: a new one answers the open one No first, so no older question stays without its timeout.
+  var DELETE_WAIT = 20000, confirmOpen = null;
+  function confirmRow(question, yesText, noText, onYes, control, onNo, ms) {      // ms: how long the question waits (8 s; a delete 20 s)
+    if (confirmOpen) confirmOpen();
     var row = control.closest('.row') || control.parentNode;
+    var deleting = /^(Delete|Remove)\b/.test(yesText);
+    var wait = ms || (deleting ? DELETE_WAIT : 8000);
     clearTimeout(confirmTimer);
     var box = h('div', { class: 'confirm', id: 'confirmrow', role: 'alert' }, h('span', { text: question }));
-    function revert() { clearTimeout(confirmTimer); if (box.parentNode) box.parentNode.removeChild(box); row.hidden = false; }
+    function revert() { clearTimeout(confirmTimer); confirmOpen = null; if (box.parentNode) box.parentNode.removeChild(box); row.hidden = false; }
     function no() { revert(); if (onNo) onNo(); }
     box.appendChild(h('div', { class: 'row' },
       h('button', { class: 'btn danger grow', id: 'confirmyes', text: yesText, onclick: function () { revert(); onYes(); } }),
       h('button', { class: 'btn grow', id: 'confirmno', text: noText, onclick: no })));
     row.hidden = true;
     row.parentNode.insertBefore(box, row.nextSibling);
-    confirmTimer = setTimeout(no, ms || 8000);
+    confirmOpen = no;
+    confirmTimer = setTimeout(function () {
+      var shown = box.isConnected;           // (a question a redraw took away says nothing)
+      no();
+      if (!deleting || !shown || !row.parentNode) return;
+      var note = h('div', { class: 'hint confirmgone', id: 'confirmgone', role: 'status',
+        text: 'Nothing was ' + (/^Delete/.test(yesText) ? 'deleted' : 'removed') + ': the question closed after ' + Math.round(wait / 1000) + ' seconds.' });
+      var old = document.getElementById('confirmgone');
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      row.parentNode.insertBefore(note, row.nextSibling);
+      setTimeout(function () { if (note.parentNode) note.parentNode.removeChild(note); }, 8000);
+    }, wait);
   }
   // A card that redraws by itself waits while a question is open in it, so the question is not wiped.
   function asking(el) { return !!(el && el.querySelector('#confirmrow')); }
