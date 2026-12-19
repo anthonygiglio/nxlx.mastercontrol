@@ -338,6 +338,146 @@ def hdmi_sound_for(connector, connectors, root="/", run=None, screens=None):
     return dict(same[0], how="monitor name and model") if len(same) == 1 else None
 
 
+# The sound outputs the panel offers (D154). mpv's audio-device-list names every way into every card: on a Pi 4 that is
+# 19 entries for 3 outputs (the bare backends, then plughw, default, sysdefault, hdmi and dmix of each card). The panel
+# gets one entry per output, with a plain name; any name mpv lists is still accepted when it is chosen.
+_ALSA_CARD = re.compile(r"alsa/([a-z0-9_]{1,24}):CARD=([A-Za-z0-9_-]{1,32})(?:,DEV=([0-9]{1,3}))?")
+# Which of a card's forms stands for it, best first: sysdefault is what Automatic picks on a Pi, plughw on a PC (D137).
+_SOUND_FORMS = ("sysdefault", "plughw", "hdmi", "default", "front", "iec958", "dmix", "hw")
+_SOUND_NOT_OUTPUTS = ("usbstream",)
+_SOUND_SERVERS = {"pulse": "PulseAudio", "pipewire": "PipeWire"}
+_SOUND_BACKENDS = {"auto": "Automatic", "alsa": "ALSA's default", "pulse": "PulseAudio's default",
+                   "pipewire": "PipeWire's default", "jack": "JACK", "sdl": "SDL", "sndio": "sndio", "oss": "OSS",
+                   "openal": "OpenAL", "null": "No sound"}
+
+
+def _sound_card_label(card, form, dev, head):
+    """(label, card name, Pi connector or None, HDMI index or None) for one form of an ALSA card. `head` is the first
+    part of mpv's description ("vc4-hdmi-0, MAI PCM i2s-hifi-0"), or "" when only the name is known."""
+    card_name, _, pcm = head.partition(", ") if ", " in head else ("", "", "")
+    card_name, pcm = card_name.strip() or card, pcm.strip()
+    if card == "Headphones":
+        return "Headphone jack", card_name, None, None
+    m = re.fullmatch(r"vc4hdmi([0-9]?)", card)
+    if m:
+        n = int(m.group(1) or 0) + 1
+        return ("HDMI %d" % n if m.group(1) else "HDMI"), card_name, "HDMI-A-%d" % n, None
+    k = re.fullmatch(r"HDMI ([0-9]{1,2})", pcm)
+    if k or (form == "hdmi" and dev is not None):
+        index = int(k.group(1)) if k else dev
+        return "HDMI or DisplayPort %d" % (index + 1), card_name, None, index
+    if "analog" in pcm.lower():
+        return "Analog jack", card_name, None, None
+    if "digital" in pcm.lower() or form == "iec958":
+        return "Digital out (S/PDIF)", card_name, None, None
+    if pcm and pcm not in ("USB Audio", card_name):
+        return "%s, %s" % (card_name, pcm), card_name, None, None
+    return card_name, card_name, None, None
+
+
+def sound_name_label(name):
+    """A plain name for an mpv sound output known only by its name (one saved before, or one no longer listed)."""
+    if name in _SOUND_BACKENDS:
+        return _SOUND_BACKENDS[name]
+    m = _ALSA_CARD.fullmatch(name)
+    if m:
+        return _sound_card_label(m.group(2), m.group(1), int(m.group(3)) if m.group(3) else None, "")[0]
+    server, _, rest = name.partition("/")
+    if server in _SOUND_SERVERS and rest:
+        return "%s, through %s" % (rest, _SOUND_SERVERS[server])
+    return name
+
+
+def sound_outputs(devices, connected=(), screens=None, chosen="auto", automatic="auto"):
+    """The panel's list of sound outputs from mpv's `devices` ([{"name", "description"}]): one per real output, with a
+    plain label. Pure: everything it needs is passed in.
+
+    - An ALSA card device (`alsa/FORM:CARD=X[,DEV=N]`) is grouped with the other forms of the same output: the same
+      card and the same first part of mpv's description (the PCM's name, which mpv puts before the first "/"). The
+      group is offered once, by `chosen` if that is one of its names, else by `automatic`, else by its best form in
+      _SOUND_FORMS order (sysdefault on a Pi, as Automatic picks; plughw on a PC). usbstream is not an output.
+    - Names on a Pi: "Headphone jack", "HDMI 1" and "HDMI 2" (vc4hdmi0 and vc4hdmi1), with ", screen connected" when
+      that HDMI connector is in `connected` (DRM connector names). On a PC: "HDMI or DisplayPort K" (ALSA's HDMI K-1),
+      with ", NAME connected" or ", screen connected" when `screens` (hardware.hdmi_sound_screens()) has a screen on
+      it; "Analog jack"; "Digital out (S/PDIF)"; any other card by its name. Two outputs with one label get the card's
+      name after it.
+    - PulseAudio and PipeWire outputs (`pulse/X`, `pipewire/X`) are kept, by mpv's description. The bare backends
+      (auto, alsa, jack, sdl, sndio, pulse, pipewire, oss, openal...) and ALSA names without a card are left out.
+    - `chosen` (the saved output) is always in the list, so the page shows what is in use: when it was left out above
+      it is added at the end, with ", not found now" when mpv does not list it at all.
+
+    Returns {"outputs": [{"name", "label"}], "device_label", "automatic_label"}."""
+    connected = set(connected or ())
+    groups, order = {}, []
+    listed = set()
+    servers = []
+    for d in devices or []:
+        name, desc = d.get("name"), str(d.get("description") or "")
+        if not isinstance(name, str):
+            continue
+        listed.add(name)
+        m = _ALSA_CARD.fullmatch(name)
+        if m and m.group(1) not in _SOUND_NOT_OUTPUTS:
+            form, card, dev = m.group(1), m.group(2), int(m.group(3)) if m.group(3) else None
+            head = desc.split("/")[0].strip()
+            # mpv gives ALSA's "CARD NAME, PCM NAME/what this form is"; without a PCM name, the device number
+            key = (card, head) if ", " in head else (card, form == "hdmi", dev or 0)
+            if key not in groups:
+                label, card_name, conn, index = _sound_card_label(card, form, dev, head)
+                groups[key] = {"names": [], "label": label, "card": card, "card_name": card_name, "conn": conn,
+                               "index": index, "pcms": set()}
+                order.append(key)
+            g = groups[key]
+            g["names"].append((form, name))
+            if dev is not None and form != "hdmi":
+                g["pcms"].add(dev)
+            continue
+        server, _, rest = name.partition("/")
+        if server in _SOUND_SERVERS and rest:
+            servers.append({"name": name, "label": "%s, through %s" % (desc.strip()[:80] or rest, _SOUND_SERVERS[server])})
+    out, labels = [], {}
+    for key in order:
+        g = groups[key]
+        names = [n for _, n in g["names"]]
+        pick = chosen if chosen in names else automatic if automatic in names else \
+            sorted(g["names"], key=lambda fn: _SOUND_FORMS.index(fn[0]) if fn[0] in _SOUND_FORMS else len(_SOUND_FORMS))[0][1]
+        out.append({"name": pick, "group": g})
+    alike = {}
+    for o in out:
+        alike.setdefault(o["group"]["label"], []).append(o["group"]["card_name"])
+    result = []
+    for o in out:
+        g = o["group"]
+        label = g["label"]
+        if len(alike[label]) > 1:           # two outputs of one name: the card's name, or its id when that is alike too
+            label = "%s (%s)" % (label, g["card_name"] if alike[label].count(g["card_name"]) == 1 else g["card"])
+        if g["conn"] and g["conn"] in connected:
+            label += ", screen connected"
+        elif g["index"] is not None or g["pcms"]:
+            on = [s for s in (screens or []) if s.get("card_id") == g["card"]
+                  and ((g["index"] is not None and s.get("hdmi_index") == g["index"]) or s.get("device") in g["pcms"])]
+            if on:
+                who = (on[0].get("identity") or ("",))[0]
+                label += ", %s connected" % who if who else ", screen connected"
+        result.append({"name": o["name"], "label": label})
+        for _, n in g["names"]:
+            labels[n] = label
+    seen = set()
+    for s in servers:
+        if s["label"] in seen:
+            s["label"] = "%s, %s" % (s["label"], s["name"].partition("/")[2])
+        seen.add(s["label"])
+        result.append(s)
+        labels[s["name"]] = s["label"]
+    device_label = "Automatic"
+    if chosen != "auto":
+        device_label = labels.get(chosen) or sound_name_label(chosen) + ("" if chosen in listed else ", not found now")
+        if chosen not in [r["name"] for r in result]:
+            result.append({"name": chosen, "label": device_label})
+    automatic_label = "the player's own choice" if automatic == "auto" else labels.get(automatic) or sound_name_label(automatic)
+    return {"outputs": result, "device_label": device_label, "automatic_label": automatic_label}
+
+
 # PC graphics by PCI vendor: the Debian package with its VA-API driver (install/install.sh installs it on x86_64) and the
 # driver files it brings. An Intel PC node played 4K60 HEVC with nothing dropped only once intel-media-va-driver was in
 # (J-152); without it mpv's --hwdec=auto-safe falls back to software decoding without a word.

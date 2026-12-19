@@ -3991,6 +3991,54 @@ function startServer(env) {          // env: more for the harness's environment 
     await sys('Sound');
     await page.waitForSelector('#audioline, #audiomsg');
     await onPage('Sound');
+    {
+      // D154: the select offers the node's short list by plain names, never mpv's backends or raw ALSA names. This
+      // machine's own answer first, then a Pi 4's (node-01's 19 entries come to three outputs; the list itself is
+      // tests/test_sound_outputs.py's), at phone width.
+      const real = await get('/api/audio');
+      if (real.outputs) {
+        const texts = await page.$$eval('#audiodev option', (os) => os.map((o) => [o.value, o.textContent]));
+        assert.deepStrictEqual(texts.slice(1).map((t) => t[0]), real.outputs.map((o) => o.name), 'the select is the short list');
+        assert(!texts.some((t) => ['alsa', 'jack', 'sdl', 'sndio'].includes(t[0])), 'no bare backend is offered: ' + JSON.stringify(texts));
+      }
+      const pi = { device: 'alsa/plughw:CARD=vc4hdmi0,DEV=0', automatic_is: 'alsa/sysdefault:CARD=vc4hdmi0', automatic_note: '',
+        devices: [{ name: 'auto', description: 'Autoselect device' }, { name: 'alsa/plughw:CARD=vc4hdmi0,DEV=0', description: 'vc4-hdmi-0, MAI PCM i2s-hifi-0/Hardware device with all software conversions' }],
+        outputs: [{ name: 'alsa/sysdefault:CARD=Headphones', label: 'Headphone jack' }, { name: 'alsa/plughw:CARD=vc4hdmi0,DEV=0', label: 'HDMI 1, screen connected' },
+          { name: 'alsa/sysdefault:CARD=vc4hdmi1', label: 'HDMI 2' }],
+        device_label: 'HDMI 1, screen connected', automatic_label: 'HDMI 1, screen connected' };
+      const piAudio = (body) => async (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) }) : route.fallback());
+      const was = page.viewportSize();
+      await page.setViewportSize({ width: 390, height: 844 });
+      let handler = piAudio(pi);
+      await page.route('**/api/audio', handler);
+      try {
+        await sys('Updates');
+        await page.waitForSelector('#updateversion');
+        await sys('Sound');
+        await page.waitForSelector('#audiodev');
+        const seen = await page.evaluate(() => ({ line: document.getElementById('audioline').textContent,
+          options: Array.from(document.querySelectorAll('#audiodev option')).map((o) => o.textContent), value: document.getElementById('audiodev').value }));
+        assert.deepStrictEqual(seen.options, ['Automatic: HDMI 1, screen connected', 'Headphone jack', 'HDMI 1, screen connected', 'HDMI 2'], 'a Pi 4 shows three outputs by name');
+        assert.strictEqual(seen.value, 'alsa/plughw:CARD=vc4hdmi0,DEV=0', 'an output saved in another form is shown as chosen');
+        assert.strictEqual(seen.line, 'Fixed to HDMI 1, screen connected.', 'the line names the output in words');
+        await onPage('Sound');
+        await page.unroute('**/api/audio', handler);
+        handler = piAudio(Object.assign({}, pi, { device: 'auto' }));
+        await page.route('**/api/audio', handler);
+        await sys('Updates');
+        await page.waitForSelector('#updateversion');
+        await sys('Sound');
+        await page.waitForSelector('#audiodev');
+        assert.strictEqual(await page.textContent('#audioline'), 'Automatic: HDMI 1, screen connected. This is the HDMI sound of the screen, when the node can tell which it is.', 'Automatic in words');
+        assert.strictEqual(await page.inputValue('#audiodev'), 'auto');
+      } finally {
+        await page.unroute('**/api/audio', handler);
+        await page.setViewportSize(was);
+      }
+      await sys('Sound');
+      await page.waitForSelector('#audioline, #audiomsg');
+    }
     await sys('Updates');
     await page.waitForSelector('#updateversion');
     await onPage('Updates');

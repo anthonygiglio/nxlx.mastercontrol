@@ -272,7 +272,8 @@ added). Showing the card sends `{"arm": true}`, so the first hold is quick.
 ### Sound (the page "Sound", a column of Shape)
 
 Volume (`#mvol`, 0 to 130 %), Audio on or mute, and the Sound output card: where the sound comes out (Automatic or a
-device), and a test tone left, right, both. Server: `POST /api/control` (volume, mute), `GET`/`POST /api/audio`,
+device), and a test tone left, right, both. The choice lists the node's `outputs`, one per real output by a plain name
+("Headphone jack", "HDMI 1, screen connected"), not the player's whole `devices` list (D154). Server: `POST /api/control` (volume, mute), `GET`/`POST /api/audio`,
 `POST /api/testtone`. A Guest sees the volume and mute (disabled) without the page.
 
 ### Mapping (Shape > Mapping, the page "Projection mapping")

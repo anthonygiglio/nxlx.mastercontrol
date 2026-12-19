@@ -6084,8 +6084,13 @@ class Api:
         if screens is self._UNREAD:         # one read of the PC's HDMI screens for the answer and its note
             screens = None if self._is_pi() else self._pc_screens()
         automatic_is = self._auto_audio(names, screens)
-        return {"device": self.settings.data["audio"]["device"], "devices": devices, "automatic_is": automatic_is,
-                "automatic_note": self._automatic_note(automatic_is, screens)}
+        chosen = self.settings.data["audio"]["device"]
+        # `devices` is mpv's whole list; `outputs` is the panel's, one per real output with a plain name (D154)
+        connected = [c["connector"] for c in hardware.drm_connectors() if c.get("status") == "connected"]
+        listing = hardware.sound_outputs(devices, connected, screens, chosen, automatic_is)
+        return {"device": chosen, "devices": devices, "automatic_is": automatic_is,
+                "automatic_note": self._automatic_note(automatic_is, screens), "outputs": listing["outputs"],
+                "device_label": listing["device_label"], "automatic_label": listing["automatic_label"]}
 
     def set_audio(self, body, device, client):
         chosen = body.get("device")
