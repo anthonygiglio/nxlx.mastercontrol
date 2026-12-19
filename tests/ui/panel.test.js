@@ -2350,6 +2350,8 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForSelector(`${rowOf('Projectors')} .navstate:has-text("Main has a warning")`);
     await sys('Health');
     await page.waitForSelector('#healthcard .item:has-text("Projector: Main"):has-text("lamp 1234 h"):has-text("Warning: filter")', { timeout: 15000 });
+    assert.strictEqual(await page.getAttribute('#healthcard > h2', 'class'), 'samename', 'the Health card keeps its heading, marked as the page name again');
+    assert(!(await page.locator('#healthcard > h2').isVisible()), 'on the Health page the card does not say Health again under the title');
     // A timed card knows its own element: a late answer to a Health card that was drawn again meanwhile is dropped,
     // and does not take the card's next look away from the new one (another card with the same id). Every request
     // made while the first card is open is held back 4 s, so its answer lands while a press is down, after the page
@@ -2376,8 +2378,8 @@ function startServer(env) {          // env: more for the harness's environment 
       if (held4 === 0) lateDone();
       await sysIndex();
       await sys('Health');                                   // the new card
-      const head = await page.locator('#healthcard h2').boundingBox();
-      await page.mouse.move(head.x + 10, head.y + head.height / 2);
+      const head = await page.locator('#healthcard').boundingBox();          // (its heading is left out on Health)
+      await page.mouse.move(head.x + 6, head.y + 6);
       await page.mouse.down();
       try {
         if (lateIn) throw new Error('the held-back Health answers came before the press: the case did not test anything');
@@ -4336,6 +4338,7 @@ function startServer(env) {          // env: more for the harness's environment 
     assert.deepStrictEqual(await page.$$eval('#shaderpage .card', (cs) => cs.map((x) => x.id)), ['shadernow', 'shadercard', 'vibessettings', 'shaderremote'],
       'the page, top to bottom: now, the library, Vibes settings, other ways to control it (no sliders while nothing plays)');
     assert.strictEqual(await page.textContent('#shaderplaying'), 'No shader on screen');
+    assert(/\bnoshader\b/.test(await page.getAttribute('#shaderplaying', 'class')), 'with nothing playing the line is plain type, not a shader name');
     assert.strictEqual(await page.textContent('#vibesbtn'), 'Start Vibes');
     assert(/Light work/.test(await page.textContent('#shadercard [data-shader="nxlx-silk.fs"]')), 'a shader says how much work it is');
     await onPage('Shaders and Vibes');

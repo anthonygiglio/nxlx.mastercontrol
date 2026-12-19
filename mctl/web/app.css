@@ -269,6 +269,7 @@ details.fold { display: block; }
 .fold summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; font-size: 14px; color: var(--mu); }
 .btn.back { align-self: flex-start; }
 .syshead { flex-wrap: wrap; }
+.syspage .card > h2.samename { display: none; }      /* (the page's own name again, under its title) */
 .syshead h1, .syshead h2 { margin: 0; font-size: 22px; flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }      /* (h2: a page that is a column of an area, D72) */
 .switchwrap { flex: none; }
 /* A page's title and its switch on a phone (360 to 480 px): the switch stays on the title's row and the title takes what is left, a long one on two lines. */
@@ -316,6 +317,7 @@ details.fold { display: block; }
 .shaderslot { min-width: 0; }
 .stageline { font-size: 16px; font-weight: 600; }
 .shaderstage .shadername { font-size: 26px; }
+.shaderstage .shadername.noshader { font-size: 18px; font-weight: 600; color: var(--mu); }      /* (nothing playing: a plain line, not a name) */
 .shaderfind { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: 8px; }      /* (two choosers side by side where each has room for its words, else each on a row of its own: a narrow column of a desk cut "From anywhere") */
 .shaderfind > input { grid-column: 1 / -1; }
 .slidervalue { font: 600 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre; }
@@ -1283,6 +1285,7 @@ html[data-style="signal"] .row.transport .btn { flex: 1 1 4.5rem; padding: 4px 6
 html[data-style="signal"] #np { font: 900 20px/1.2 var(--sans); text-transform: uppercase; overflow-wrap: anywhere; }
 html[data-style="signal"] .stageline { font-size: 16px; font-weight: 600; }
 html[data-style="signal"] .shaderstage .shadername { font-size: 30px; line-height: 1.1; }
+html[data-style="signal"] .shaderstage .shadername.noshader { font: 600 18px/1.3 var(--sans); text-transform: none; color: var(--mu); }      /* (any width) */
 html[data-style="signal"] .shader-entry > span:first-child > b { font: 900 20px/1.2 var(--sans); text-transform: uppercase; }
 html[data-style="signal"] .preset.was { border-color: var(--ink); border-style: dashed; }
 html[data-style="signal"] .presetrow .btn, html[data-style="signal"] .preset { text-align: left; }
@@ -1398,6 +1401,7 @@ html[data-style="signal"] .proj-power { min-height: var(--tk-chl, 56px); font-si
 html[data-style="signal"] .proj-entry .morebtn { min-height: var(--tk-chl, 56px); }
 html[data-style="signal"] .proj-entry[data-power="warming up"] .proj-power:disabled, html[data-style="signal"] .proj-entry[data-power="cooling down"] .proj-power:disabled { opacity: 1; background: var(--st-setup, var(--cd)); border-color: var(--st-setup, var(--fg)); color: var(--st-setup-on, var(--fg)); }
 html[data-style="signal"] .proj-status { font-size: 16px; color: var(--fg); }
+html[data-style="signal"] .proj-entry[data-power="no answer"] .proj-status { display: none; }      /* (the chip says it; the problem line says why) */
 html[data-style="signal"] #projall .btn { min-height: var(--tk-chl, 56px); }
 
 /* -- Room: read at arm's length in the dark. Ambience is a block of its own under a label in the screen's colour;
