@@ -1599,6 +1599,81 @@ class FadeEdgesTest(FadeBase):
             return None
 
 
+class SoundAfterFadesTest(FadeBase):
+    """A layer that gave its sound up as a fade's outgoing one (aid=no) gets it back when it is the front again and a
+    clip is loaded there: a loadfile, a crossfade that is a cut. Seen on the test node (2026-12-18): after a crossfade
+    and a fade to a program, the next clip had no sound and the test tone failed with "No video or audio streams
+    selected"."""
+    NO_SOUND = (False, None, "no")
+    TONE = "av://lavfi:aevalsrc=0.2*sin(2*PI*440*t):d=5"
+
+    def setUp(self):
+        super().setUp()
+        self.r.close()
+        # ALSA's null device, as the crossfade's sound test
+        self.r = r = Renderer("--audio-device=alsa/null")
+        r("set_property", "image-display-duration", "inf")
+        self.a, self.b = os.path.join(self.tmp, "a.mp4"), os.path.join(self.tmp, "b.mp4")
+        make_clip_with_sound(self, self.a, 4)
+        shutil.copy(self.a, self.b)
+        r("set_property", "loop-file", "inf")
+
+    def to_program(self):
+        """A crossfade from a to b, then a fade to a program: the front is then the layer a's crossfade took the
+        sound off."""
+        from mctl import shaders as S
+        program = os.path.join(self.tmp, "solid.prog")
+        with open(program, "w") as f:
+            f.write(S.translate_native(S.parse("/*{}*/\nvoid main() { gl_FragColor = vec4(0.0, 0.0, 0.8, 1.0); }\n",
+                                               passes=True), (W, H)))
+        self.r.load(self.a)
+        self.fade(self.b, 0.3)
+        self.settled()
+        self.assertEqual(self.st()["front"], 1)
+        self.assertEqual(self.r("mctl-fade-to-program", program, 0.3), None)
+        self.settled()
+        self.assertEqual(self.st()["front"], 0, "the program is on the layer the first crossfade left")
+
+    def assertSound(self, what):
+        r = self.r
+        self.assertTrue(r.wait(lambda: r.playing() == what, 5), "not playing %s: %s" % (what, r.stderr()))
+        self.assertNotIn(r("get_property", "aid"), self.NO_SOUND, "the front plays with no sound track")
+        self.assertTrue(r.wait(lambda: FadeEdgesTest.output(r) == "alsa", 5), "no sound output opened: %s" % r.stderr())
+
+    def test_a_clip_loaded_after_a_fade_to_a_program_has_its_sound(self):
+        self.to_program()
+        self.r("loadfile", self.a, "replace")
+        self.assertSound(self.a)
+        self.assertEqual(self.st()["sound-held"], 0)
+
+    def test_the_test_tone_plays_after_a_fade_to_a_program(self):
+        self.to_program()
+        self.r("loadfile", self.TONE, "replace")
+        self.assertSound(self.TONE)
+        self.assertNotIn("No video or audio streams selected", self.r.stderr())
+
+    def test_a_crossfade_that_is_a_cut_has_its_sound(self):
+        r = self.r
+        self.to_program()
+        r("mctl-shader", "clear", 1, 0)
+        self.assertTrue(r.wait(lambda: r("get_property", "mctl-shaders")[0]["state"] == "off", 5), "the program stayed")
+        cuts = self.st()["fades-from-nothing"]
+        self.fade(self.a, 0.3)
+        self.assertEqual(self.st()["fades-from-nothing"], cuts + 1, "nothing on the screen: a cut")
+        self.assertSound(self.a)
+
+    def test_a_crossfade_after_that_hands_the_sound_over(self):
+        r = self.r
+        self.to_program()
+        r("loadfile", self.a, "replace")
+        self.assertSound(self.a)
+        self.fade(self.b, 0.3)
+        self.settled()
+        self.assertSound(self.b)
+        self.assertEqual(self.st()["sound-held"], 0, r.stderr())
+        self.assertNotIn("still holds the sound device", r.stderr())
+
+
 class MoveBase(FadeBase):
     """The wipes and the slides drawn by the renderer (D111): ["mctl-crossfade", URL, SECONDS, OPTIONS, MOVE]."""
     OPTS = "keep-open=no,image-display-duration=inf"

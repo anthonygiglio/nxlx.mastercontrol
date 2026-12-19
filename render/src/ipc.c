@@ -436,6 +436,29 @@ static int has_audio_out(mpv_handle *h)
     return open;
 }
 
+// Source 1's sound goes with the front layer: the other layer's track is taken off, this thread waits (at most
+// SOUND_WAIT seconds) until that core has closed its sound output, and only then is the layer `to` given its track.
+// Every load that makes a layer the one that plays comes here, so a layer that was once a fade's outgoing one (aid=no)
+// never plays silent later, and two cores never hold the device at once. Under layer_lock.
+static void give_sound(int to, const char *who)
+{
+    mpv_handle *from = app.layer[1 - to];
+    int r = set_str(from, "aid", "no");
+    if (r < 0) LOG("ipc: %s: the other layer's sound could not be taken off: %s", who, mpv_error_string(r));
+    double until = now_s() + SOUND_WAIT;
+    while (has_audio_out(from) && now_s() < until) {
+        struct timespec ts = { 0, 5 * 1000 * 1000 };
+        nanosleep(&ts, NULL);
+    }
+    if (has_audio_out(from)) {
+        LOG("ipc: %s: the other layer still holds the sound device after %.1f s; this clip may be silent", who, SOUND_WAIT);
+        pthread_mutex_lock(&app.lock);
+        app.sound_held++;
+        pthread_mutex_unlock(&app.lock);
+    }
+    set_str(app.layer[to], "aid", "auto");
+}
+
 static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
 {
     int nargs = cmd->u.list->num;
@@ -466,6 +489,7 @@ static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
         // nothing on the screen to fade from (no clip, no generator): a cut, into the front layer
         set_str(O, "pause", "no");
         set_str(O, "keep-open", "no");
+        give_sound(out, "mctl-crossfade");      // the front may have been a fade's outgoing layer, its sound off
         int r = apply_options(O, opts);
         if (r >= 0) r = mpv_command(O, load);
         pthread_mutex_lock(&app.lock);
@@ -501,20 +525,7 @@ static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
         return;
     }
     // the sound: off the outgoing core, its output closed, then on the incoming one
-    int ro = set_str(O, "aid", "no");
-    if (ro < 0) LOG("ipc: mctl-crossfade: the outgoing clip's sound could not be taken off: %s", mpv_error_string(ro));
-    double until = now_s() + SOUND_WAIT;
-    while (has_audio_out(O) && now_s() < until) {
-        struct timespec ts = { 0, 5 * 1000 * 1000 };
-        nanosleep(&ts, NULL);
-    }
-    if (has_audio_out(O)) {
-        LOG("ipc: mctl-crossfade: the outgoing clip still holds the sound device after %.1f s; the incoming clip may be silent", SOUND_WAIT);
-        pthread_mutex_lock(&app.lock);
-        app.sound_held++;
-        pthread_mutex_unlock(&app.lock);
-    }
-    set_str(H, "aid", "auto");
+    give_sound(in, "mctl-crossfade");
     pthread_mutex_lock(&app.lock);
     app.fade.phase = FADE_WAITING;
     app.fade.seconds = s;
@@ -533,13 +544,14 @@ static void crossfade(int fd, const mpv_node *id, const mpv_node *cmd)
 }
 
 // A command that changes what the front plays: a crossfade on its way ends first (end_fade), then the command goes
-// to the front.
+// to the front. One that may start a clip there (`plays`: a load, a step in the list) gives the front its sound first.
 // The answer is sent after the lock is let go: a client that does not read must not hold up the layers.
-static void forward_front(int fd, const mpv_node *id, const mpv_node *cmd, int ends_fade)
+static void forward_front(int fd, const mpv_node *id, const mpv_node *cmd, int ends_fade, int plays)
 {
     mpv_node res;
     pthread_mutex_lock(&layer_lock);
     if (ends_fade) end_fade();
+    if (plays) give_sound(front_layer(), arg_str(cmd, 0));
     int r = mpv_command_node(front_handle(), (mpv_node *)cmd, &res);
     pthread_mutex_unlock(&layer_lock);
     if (r < 0) {
@@ -1600,7 +1612,7 @@ static void handle(int fd, const char *line, size_t len)
         if (ok && nargs == 5) ok = arg_str(cmd, 4) && load_options_ok(arg_str(cmd, 4));
         // a load that replaces what the front plays ends a crossfade first; one appended to its list does not
         int replaces = nargs < 3 || !arg_str(cmd, 2) || !strcmp(arg_str(cmd, 2), "replace");
-        if (ok) forward_front(fd, id, cmd, replaces);
+        if (ok) forward_front(fd, id, cmd, replaces, 1);
         else reply(fd, id, "invalid parameter", NULL);
     } else if (!strcmp(name, "mctl-shader") && nargs >= 4 && nargs <= 5) {
         shader_command(fd, id, cmd);
@@ -1613,10 +1625,10 @@ static void handle(int fd, const char *line, size_t len)
     } else if (!strcmp(name, "mctl-fade-to-program") && nargs >= 3 && nargs <= 4) {
         fade_to_program(fd, id, cmd);
     } else if ((!strcmp(name, "stop") || !strcmp(name, "playlist-shuffle")) && nargs == 1) {
-        forward_front(fd, id, cmd, !strcmp(name, "stop"));
+        forward_front(fd, id, cmd, !strcmp(name, "stop"), 0);
     } else if ((!strcmp(name, "playlist-next") || !strcmp(name, "playlist-prev")) && nargs <= 2) {
         const char *f = nargs == 2 ? arg_str(cmd, 1) : "weak";
-        if (f && (!strcmp(f, "weak") || !strcmp(f, "force"))) forward_front(fd, id, cmd, 1);
+        if (f && (!strcmp(f, "weak") || !strcmp(f, "force"))) forward_front(fd, id, cmd, 1, 1);
         else reply(fd, id, "invalid parameter", NULL);
     } else if (!strcmp(name, "seek") && nargs >= 2 && nargs <= 3 && is_num(arg(cmd, 1))) {
         if (nargs == 2 || (arg_str(cmd, 2) && seek_flags_ok(arg_str(cmd, 2)))) forward(fd, id, front_handle(), cmd);
