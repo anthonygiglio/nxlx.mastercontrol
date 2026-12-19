@@ -3700,6 +3700,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.click('#mapon');
     await page.waitForSelector('#mapstatus:has-text("Mapping is off")');
     await page.click('.map-entry >> button:has-text("Remove")');
+    await page.click('#confirmyes');                              // a surface's Remove asks first (D50)
     await page.waitForFunction(() => !document.querySelector('.map-entry'));
     await sys('Remote support');
     // Remote support: off by default; settings saved and checked; allowing it shows the start controls
