@@ -12,3 +12,5 @@
   or Mapping on made meanwhile did not show. The card's draw now keeps that answer and draws it once the question has
   closed; a newer draw drops it. The test hides a surface from outside while the question is open and checks the
   card shows it after Keep it.
+- Re-check: a redraw of the card's own state (Move the whole surface, an error) could replace the kept answer with the
+  older one. It no longer does.

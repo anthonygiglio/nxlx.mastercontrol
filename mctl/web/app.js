@@ -2109,7 +2109,7 @@
     function draw(data) {
       clearTimeout(lateTimer);
       if (asking(body)) {
-        late = data;
+        if (!late || data !== d) late = data;      // a redraw of the card's own state never displaces a kept answer
         lateTimer = setTimeout(function () { if (late && body.isConnected) draw(late); }, 500);
         return;
       }
