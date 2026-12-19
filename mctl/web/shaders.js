@@ -710,7 +710,7 @@
       var v = d.vibes || {}, running = !!v.running, many = d.sets.length > 1;
       var chosen = startSet(d) || activeSet(d), n = members(d, chosen);
       var card = h('div', { class: 'card shaderstage', id: 'shadernow' }, h('h2', { text: 'On screen now' }),
-        h('div', { class: 'row wrap' }, h('span', { class: 'shadername', id: 'shaderplaying', text: d.playing ? nice(d.playing.name) : 'No shader on screen' }),
+        h('div', { class: 'row wrap' }, h('span', { class: 'shadername' + (d.playing ? '' : ' noshader'), id: 'shaderplaying', text: d.playing ? nice(d.playing.name) : 'No shader on screen' }),
           d.playing ? h('span', { class: 'chip chip-active', id: 'shadermode', text: running ? 'Vibes' : 'Playing' }) : null,
           h('span', { class: 'chip chip-check', id: 'shaderpending', hidden: true, text: 'Changing' })),
         h('div', { class: 'stageline', id: 'shaderline', role: 'status', text: stateLine(d) }));

@@ -3406,6 +3406,11 @@
       h('div', { class: 'card', id: 'sysoff' }, h('div', { text: 'Off. Your settings are kept while it is off.' }),
         full ? h('div', { class: 'row' }, h('button', { class: 'btn on pri big grow', id: 'sysswitchon', text: 'Switch on ' + title, onclick: function (e) { flipSwitch(opts, steps, true, e.target); } })) : null);
     setTimeout(pageState, 0);
+    // A card whose heading is only the page's name again (Health on Health, Projectors on Projectors) loses the
+    // heading here: the page title says it just above. The card keeps it where it stands on another page.
+    if (!part && body.id === 'sysbody') Array.prototype.forEach.call(body.querySelectorAll('.card > h2'), function (c) {
+      if (c.textContent.trim().toLowerCase() === String(title).trim().toLowerCase()) c.classList.add('samename');
+    });
     return h('div', { class: 'screen syspage', id: 'syspage', 'data-page': id },
       // Back: to the Setup index from a page of Setup, and to where the page was opened from. A page that is a
       // screen of another area (Shaders, Mapping, Sound) and was opened from the menu has nowhere to go back to.
