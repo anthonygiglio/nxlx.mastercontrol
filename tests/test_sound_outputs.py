@@ -3,6 +3,8 @@
 """The panel's short list of sound outputs (D154): one entry per real output, with a plain name."""
 import unittest
 
+import tests  # noqa: F401  (the package sets up the test run)
+
 from mctl import hardware
 
 
