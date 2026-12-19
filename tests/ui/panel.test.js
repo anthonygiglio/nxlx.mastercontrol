@@ -2350,6 +2350,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.waitForSelector(`${rowOf('Projectors')} .navstate:has-text("Main has a warning")`);
     await sys('Health');
     await page.waitForSelector('#healthcard .item:has-text("Projector: Main"):has-text("lamp 1234 h"):has-text("Warning: filter")', { timeout: 15000 });
+    assert.strictEqual(await page.getAttribute('#healthcard > h2', 'class'), 'samename', 'the Health card keeps its heading, marked as the page name again');
     assert(!(await page.locator('#healthcard > h2').isVisible()), 'on the Health page the card does not say Health again under the title');
     // A timed card knows its own element: a late answer to a Health card that was drawn again meanwhile is dropped,
     // and does not take the card's next look away from the new one (another card with the same id). Every request
