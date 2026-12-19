@@ -3412,6 +3412,21 @@ function startServer(env) {          // env: more for the harness's environment 
       await drawnAgain();
       assert.deepStrictEqual(await nameField(), { cursorIn: 'mapsetname', text: '' }, 'a redraw after Save does not put the saved name back into #mapsetname: ' + JSON.stringify(await nameField()));
     }
+    // A saved mapping's Delete asks first (D50); Keep it leaves the mapping saved.
+    await page.click('#mapdelete');
+    assert.strictEqual(await page.textContent('#confirmrow > span'), 'Delete the saved mapping Main stage?');
+    assert((await get('/api/mapper')).sets.includes('Main stage'), 'nothing is deleted before the answer');
+    // A change made while the question is open (here by another phone: Quad hidden) is drawn once it has closed.
+    const q0 = (await get('/api/mapper')).surfaces[0];
+    const showQ = (on) => page.evaluate((b) => fetch('/api/mapper', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify(b) }), { action: 'show', id: q0.id, on });
+    await showQ(false);
+    await press('mapleft'); await press('mapright');               // their answers come while the question is open
+    await page.waitForTimeout(800);
+    await page.click('#confirmno');
+    await page.waitForSelector('#confirmrow', { state: 'detached' });
+    assert((await get('/api/mapper')).sets.includes('Main stage'), 'Keep it keeps the saved mapping');
+    await page.waitForSelector('.map-entry button[aria-label="Show ' + q0.name + '"]', { timeout: 5000 });
+    await showQ(true);
     // Finding 2a. The surface's name field belongs to the chosen surface. Another surface is chosen by an answer
     // that arrives while a new name is being typed (held back here; it could as well come from another phone):
     // the field then holds the new surface's name, never the text typed for the old one, or Rename would give
@@ -3433,6 +3448,9 @@ function startServer(env) {          // env: more for the harness's environment 
     assert.deepStrictEqual(surfaceName, { cursorIn: 'mapname', text: chosen.name }, 'the name field #mapname shows the surface that is chosen now, not what was typed for the one before: ' + JSON.stringify(surfaceName));
     assert.deepStrictEqual((await get('/api/mapper')).surfaces.map((x) => x.name).sort(), ['Quad', chosen.name].sort(), 'nothing was renamed');
     await page.click(`.map-entry:has-text("${chosen.name}") >> button:has-text("Remove")`);
+    assert.strictEqual(await page.textContent('#confirmrow > span'), 'Remove ' + chosen.name + '? Its corners are lost.', 'a surface\'s Remove asks first (D50)');
+    assert.strictEqual((await get('/api/mapper')).surfaces.length, 2, 'nothing is removed before the answer');
+    await page.click('#confirmyes');
     await page.waitForFunction(() => document.querySelectorAll('.map-entry').length === 1);
     await page.waitForSelector('.map-entry:has-text("Quad")');
     // Sources (D101). The harness's player is classic mpv: the chosen surface's Shows offers Source 1 alone and says
@@ -3682,6 +3700,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.click('#mapon');
     await page.waitForSelector('#mapstatus:has-text("Mapping is off")');
     await page.click('.map-entry >> button:has-text("Remove")');
+    await page.click('#confirmyes');                              // a surface's Remove asks first (D50)
     await page.waitForFunction(() => !document.querySelector('.map-entry'));
     await sys('Remote support');
     // Remote support: off by default; settings saved and checked; allowing it shows the start controls

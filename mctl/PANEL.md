@@ -429,8 +429,8 @@ rename | grid | load | delete | save | source (D101)}`, each answering the whole
 (Owner). Answers are numbered so an old one is never drawn over a newer one. Operator and up use it; anyone else gets
 the stage with the status and Test pattern only.
 
-Facts noted for the proposals: a surface's Remove and a saved mapping's Delete act at once, without the question in
-place that D50 asks for every Remove; the display's colours are written in the script (`#ffd800`, `#00ccff`,
+A surface's Remove and a saved mapping's Delete ask in place first (D50), and the question waits 20 seconds like
+every delete. Facts noted for the proposals: the display's colours are written in the script (`#ffd800`, `#00ccff`,
 `#ff2878`, `#808080`, `#111`), not taken from the look.
 
 ## 12. Sources (D101) and their chains (D106)
