@@ -52,6 +52,12 @@ class AudioTest(ServerBase):
         st, body, _ = self.call("GET", "/api/audio", token=self.full)
         self.assertEqual((st, body["device"], body["automatic_is"]), (200, "auto", "alsa/sysdefault:CARD=vc4hdmi0"))
         self.assertEqual(len(body["devices"]), 5)
+        # the panel's list (D154): one entry per output, named plainly; Automatic named the same way
+        self.assertEqual([(o["name"], o["label"]) for o in body["outputs"]],
+                         [("alsa/plughw:CARD=Headphones,DEV=0", "Headphone jack"),
+                          ("alsa/sysdefault:CARD=vc4hdmi0", "HDMI 1, screen connected"),
+                          ("alsa/sysdefault:CARD=vc4hdmi1", "HDMI 2"), ("alsa/default:CARD=Mix", "Mix")])
+        self.assertEqual((body["automatic_label"], body["device_label"]), ("HDMI 1, screen connected", "Automatic"))
         self.assertEqual(self.api.apply_audio(), "alsa/sysdefault:CARD=vc4hdmi0")
         self.assertEqual(self.sets(), ["alsa/sysdefault:CARD=vc4hdmi0"])
 
@@ -66,6 +72,7 @@ class AudioTest(ServerBase):
     def test_choosing_an_output_is_saved_applied_and_survives_a_restart_of_the_program(self):
         st, body, _ = self.call("POST", "/api/audio", {"device": "alsa/default:CARD=Mix"}, token=self.full)
         self.assertEqual((st, body["in_use"]), (200, "alsa/default:CARD=Mix"))
+        self.assertEqual(body["device_label"], "Mix")
         self.assertEqual(self.sets()[-1], "alsa/default:CARD=Mix")
         self.assertEqual(Settings(self.settings.path).load()["audio"]["device"], "alsa/default:CARD=Mix")
 
@@ -79,6 +86,9 @@ class AudioTest(ServerBase):
     def test_a_saved_output_that_has_gone_falls_back_to_automatic(self):
         self.settings.data["audio"]["device"] = "alsa/default:CARD=Unplugged"
         self.assertEqual(self.api.apply_audio(), "alsa/sysdefault:CARD=vc4hdmi0")
+        body = self.call("GET", "/api/audio", token=self.full)[1]
+        self.assertEqual(body["outputs"][-1], {"name": "alsa/default:CARD=Unplugged", "label": "Unplugged, not found now"})
+        self.assertEqual(body["device_label"], "Unplugged, not found now")
 
     def test_no_player_is_a_503_not_a_crash(self):
         self.ipc.down = True

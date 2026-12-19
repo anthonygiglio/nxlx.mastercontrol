@@ -4997,13 +4997,15 @@ class Api:
         except Exception:
             return None
 
-    def _auto_audio(self, names, screens=_UNREAD):
+    def _auto_audio(self, names, screens=_UNREAD, conns=None):
         """The sound output "automatic" means: on a Pi, HDMI on the connected port (the picture and the sound go to
         the same screen); otherwise mpv's own choice, which on a Pi is the headphone jack (found on a real Pi 4).
         On a PC (any board that is not a Pi), the HDMI or DisplayPort sound device of the screen the picture is on,
         when it can be told (J-155, D137); mpv's own choice there is the analog jack. When it cannot be told, mpv's own
-        choice, as before. `screens` is the PC's HDMI screens when the caller has read them already."""
-        conns = hardware.drm_connectors()
+        choice, as before. `screens` is the PC's HDMI screens, and `conns` hardware.drm_connectors(), when the caller
+        has read them already."""
+        if conns is None:
+            conns = hardware.drm_connectors()
         for c in conns:
             m = re.fullmatch(r"HDMI-A-([0-9])", c["connector"])
             if m and c["status"] == "connected":
@@ -6083,9 +6085,15 @@ class Api:
         names = {d["name"] for d in devices}
         if screens is self._UNREAD:         # one read of the PC's HDMI screens for the answer and its note
             screens = None if self._is_pi() else self._pc_screens()
-        automatic_is = self._auto_audio(names, screens)
-        return {"device": self.settings.data["audio"]["device"], "devices": devices, "automatic_is": automatic_is,
-                "automatic_note": self._automatic_note(automatic_is, screens)}
+        conns = hardware.drm_connectors()          # one read for the pick and the names
+        automatic_is = self._auto_audio(names, screens, conns)
+        chosen = self.settings.data["audio"]["device"]
+        # `devices` is mpv's whole list; `outputs` is the panel's, one per real output with a plain name (D154)
+        connected = [c["connector"] for c in conns if c.get("status") == "connected"]
+        listing = hardware.sound_outputs(devices, connected, screens, chosen, automatic_is)
+        return {"device": chosen, "devices": devices, "automatic_is": automatic_is,
+                "automatic_note": self._automatic_note(automatic_is, screens), "outputs": listing["outputs"],
+                "device_label": listing["device_label"], "automatic_label": listing["automatic_label"]}
 
     def set_audio(self, body, device, client):
         chosen = body.get("device")

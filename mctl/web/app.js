@@ -2838,8 +2838,12 @@
       return st(null, [plural(S.devices.length, 'device'), guests ? plural(guests, 'guest code') : '', operators ? plural(operators, 'operator code') : ''].filter(Boolean).join(', '));
     },
     sound: function (d) {
-      var name = d.device === 'auto' ? d.automatic_is : d.device, dev = d.devices.filter(function (x) { return x.name === name; })[0];
-      return st(null, (d.device === 'auto' ? 'Automatic' : 'Fixed') + (dev && dev.description ? ': ' + dev.description : ''));
+      var words = d.device === 'auto' ? d.automatic_label : d.device_label;     // plain names (D154); none from an older node
+      if (words === undefined) {
+        var name = d.device === 'auto' ? d.automatic_is : d.device, dev = (d.devices || []).filter(function (x) { return x.name === name; })[0];
+        words = dev && dev.description;
+      }
+      return st(null, (d.device === 'auto' ? 'Automatic' : 'Fixed') + (words ? ': ' + words : ''));
     },
     autostart: function (d) {
       var c = d.config;
@@ -4232,13 +4236,20 @@
   function audioCard(full) {
     var body = h('div', { class: 'list sp', id: 'audiobody' });
     var card = h('div', { class: 'card', id: 'audiocard' }, h('h2', { text: 'Sound output' }), body);
-    function label(d) { return d.description ? d.description + ' (' + d.name.replace(/^alsa\//, '') + ')' : d.name; }
+    // The node sends one entry per real output with a plain name (`outputs`, D154); `devices` is the player's whole list
     function draw(d, saved) {
       body.textContent = '';
-      var auto = d.devices.filter(function (x) { return x.name === d.automatic_is; })[0];
-      var now = d.devices.filter(function (x) { return x.name === (d.device === 'auto' ? d.automatic_is : d.device); })[0];
+      var devs = d.devices || [];
+      function described(name) { var x = devs.filter(function (y) { return y.name === name; })[0]; return x && x.description ? x.description : name; }
+      // an older node sends no `outputs`: its whole list, as before, so a fixed output still shows
+      var outs = d.outputs || devs.filter(function (x) { return x.name !== 'auto'; }).map(function (x) { return { name: x.name, label: described(x.name) }; });
+      var autoName = d.automatic_label || (d.automatic_is && d.automatic_is !== 'auto' ? described(d.automatic_is) : 'the player\'s own choice');
+      var fixedName = d.device_label || described(d.device);
+      // a saved output the player does not list now: the node plays on Automatic's pick until it is back (ensure_audio)
+      var gone = d.device !== 'auto' && !devs.some(function (x) { return x.name === d.device; });
       body.appendChild(h('div', { class: 'state', id: 'audioline', text: d.device === 'auto' ?
-        'Automatic' + (now ? ': ' + label(now) : '') + '. This is the HDMI sound of the screen, when the node can tell which it is.' : 'Fixed to ' + (now ? label(now) : d.device) + '.' }));
+        'Automatic: ' + autoName + '. This is the HDMI sound of the screen, when the node can tell which it is.' :
+        'Fixed to ' + fixedName + (gone ? '; playing on Automatic: ' + autoName : '') + '.' }));
       if (d.automatic_note && d.device === 'auto') body.appendChild(h('div', { class: 'hint', id: 'audionote', text: d.automatic_note + '.' }));
       if (full) {
         var result = h('div', { class: 'msg inmsg', id: 'audiosaved', role: 'status', text: saved ? 'Saved' : '' });
@@ -4248,8 +4259,8 @@
             say('Saved'); draw(r.data, true);
           });
         } },
-          [h('option', { value: 'auto', text: 'Automatic: ' + (auto ? auto.description : 'the player\'s own choice'), selected: d.device === 'auto' })].concat(
-            d.devices.filter(function (x) { return x.name !== 'auto'; }).map(function (x) { return h('option', { value: x.name, text: label(x), selected: x.name === d.device }); })));
+          [h('option', { value: 'auto', text: 'Automatic: ' + autoName, selected: d.device === 'auto' })].concat(
+            outs.map(function (x) { return h('option', { value: x.name, text: x.label, selected: x.name === d.device }); })));
         body.appendChild(labelled('Where the sound comes out', sel, 'Applies as soon as you choose.'));
         body.appendChild(result);
       }
