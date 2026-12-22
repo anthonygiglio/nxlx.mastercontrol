@@ -658,7 +658,7 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live page and the Library:
+`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages and the Library:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -676,7 +676,7 @@ every role has it. While the choice is kept the node's address opens the new pan
   Cut and Crossfade with its time as buttons, the node's other transitions in the menu `#nxtransmore`, and Time,
   `#nxtranstime`; `POST /api/mix`; only what the status names in `mix.transitions`, D157) and **Volume** (`#nxvol`, 0 to
   the status's `player.volume_max`; `POST /api/control` `volume`). Both are greyed for a Guest.
-- **Play, its pages** (`#nxmode`): Live, Playlist, Auto, FX. Live is built; the other three say that they come later.
+- **Play, its pages** (`#nxmode`): Live and FX. Playlist and Auto are not in the page until they are built.
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
   A pad shows its number (A1 to C16), a flat tile with the kind of what it holds (Clip, Still, Shader, NDI, Cue) and
@@ -692,6 +692,33 @@ every role has it. While the choice is kept the node's address opens the new pan
   being a picture file, `GET /api/ndi`, `GET /api/shaders` with the preset a shader starts with, `#nxpadpreset`); and
   the list (`#nxpadlist`), where a tap chooses a row. Nothing is written before Save: one `POST /api/pads` in the form
   this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open.
+- **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
+  (`#nxfxslots`, each `#nxfx-N`): its number, the FX's name or Empty, a line with Mix and the FX's own numbers (or
+  "Select an FX"), and On and Off (`#nxfxon-N`, `#nxfxoff-N`) for an Owner and an Operator, a chip for others; every
+  row keeps its height whatever it holds. Slot 1 is the Effects engine's effect (`GET /api/effects`; `POST /api/effects`
+  `{id}` and `{off}`; `POST /api/effects/values` `{id, values, controls}`); slots 2 and up are the chain of source 1 on
+  the New renderer (`GET` and `POST /api/effects/chain` `{source: 1, slot, ...}`, D106), drawn only when the node says
+  the chain is there: three slots on the New renderer today (the chain's limit is three, `fxchain.MAX_SLOTS`), one on
+  the classic renderer and for a Guest. A slot holding the Strobe's parked copy reads as Empty. Off is a Mix of 0 (the
+  node keeps the FX and draws nothing for it); On puts back the Mix the page last saw, else 100%. Read every two
+  seconds while FX is in view. A refusal is said in the slot's line for five seconds and in the status line.
+- **A slot's popup** (`#nxfxsheet`, over the whole panel from the top; Close, Escape): an empty slot opens on the list
+  of the node's FX (`#nxfxlist`, from its library; the Strobe's own filter left out; one that flashes only where the node
+  allows it; one the node cannot use shown and not offered); a slot with an FX opens on On and Off (`#nxfxonoff`), Mix
+  (`#nxfxmix`, 0 to 100%), Speed for one that moves and its own controls by type (`#nxfxctls`), then Change FX
+  (`#nxfxchange`, the list, Back) and Clear slot (`#nxfxclear`), which asks in place (`#nxfxask`: the confirming Clear
+  first, Keep where Clear slot was; the confirming Clear takes no tap for 500 ms; 20 seconds, then "Nothing was
+  cleared."). For 500 ms after it opens the popup takes no tap, and the key that opened it presses nothing in it until it
+  is let go. A Guest with open controls has the list and Clear slot for slot 1; a watching device opens nothing and is
+  told it watches. Audio-reactive and Static are not offered: the node's sound follows an input of the shader on the
+  screen, not an effect.
+- **Strobe** (`#nxstrobe`, `#nxstrobeset`, under the slots; the node's Strobe, D134): Hold to strobe flashes for as long
+  as it is held, from the press (`POST /api/strobe/hold` under a holder of the tab, `/renew` as the node says, `/release`
+  on letting go, sliding off, the browser taking the press, the button or the window losing focus, the page hidden or
+  FX leaving view); Space and Enter hold it, their repeats hold nothing more; a press with no pointer and no key is told
+  to hold. Showing FX arms the node (`{arm: true}`). Settings (`#nxstrobesheet`): Flashes a second (up to the node's
+  cap), Flash length, Flash to (To the colour, To black, Colour added) and Colour, each sent as it is set (`POST
+  /api/strobe`). An Owner's and an Operator's, not over remote support.
 - **Library** (`#nx-library`, D159): where the files are (`#nxstore`: This node or Media drive and its label, the free
   space and the largest file, or the drive's own sentence), the kinds (`#nxlibkinds`: Clips, Stills, Inputs, Shaders),
   Add and Refresh (`#nxlibadd`, "Add clips", "Add stills", "Add shaders"; kept in its room and not shown on Inputs;
@@ -733,5 +760,6 @@ the panel. Under 380 the strip is 13 px with smaller gaps. The page is as tall a
 scrolls. From 760 px the Now panel is one band with Transition and Volume always in view and no More, and the pads are
 as large as the height allows so that the sixteen stay in view; the mock-up's second column, its tabs beside the strip
 and its rail are not built. From 760 px the Library's kinds and its two buttons share a line; the mock-up's popup with a
-bottom edge of its own and its list beside the opened item from 1200 px are not built. Held by `tests/test_next_panel.py`,
-`tests/ui/next-frame.js`, `tests/ui/next-live.js` and `tests/ui/next-library.js`.
+bottom edge of its own and its list beside the opened item from 1200 px are not built. FX is one column at every
+width. Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js` and
+`tests/ui/next-library.js`.

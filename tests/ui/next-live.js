@@ -17,7 +17,7 @@
 // cancels and a finger that moves open nothing; Save writes the pad (POST /api/pads) and Cancel writes nothing;
 // Clear pad asks in place first; pads 13 to 16 are assigned and played as the others; More opens Transition and
 // Volume in place and moves the pads by the height of its box and no more; the transitions offered are the ones the
-// node names and no Beat sync; the volume goes as far as the node says; Playlist, Auto and FX say they come later;
+// node names and no Beat sync; the volume goes as far as the node says; Play has two pages, Live and FX;
 // a Guest (a real one, paired with a guest link) plays a pad and can assign none, by the panel and by the node; at
 // 820 and 1440 Transition and Volume are in view without More and the 16 pads stay in view; and none of it breaks
 // the page's policy. The pads, the transition and the volume are put back as they were.
@@ -496,13 +496,11 @@ async function check(o) {
     assert.strictEqual(await page.textContent('#nxmore'), 'More');
     assert.deepStrictEqual(await page.evaluate(places), first, 'closing More puts everything back');
 
-    // -- Playlist, Auto and FX say they come later; Live is back as it was --
-    for (const [m, word] of [['list', 'Playlist'], ['auto', 'Auto'], ['fx', 'FX']]) {
-      await page.click('#nxmode [data-m="' + m + '"]');
-      assert.strictEqual(await page.textContent('#nxm-' + m), word + ' comes in a later piece of the new panel.');
-      assert.strictEqual(await page.isHidden('#nxm-live'), true);
-      assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('.nx-mode')).filter((x) => !x.hidden).length), 1, 'one page of Play is shown');
-    }
+    // -- Play has two pages, Live and FX (FX has its own test, next-fx.js); Live is back as it was --
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxmode button')).map((b) => b.textContent)), ['Live', 'FX'], 'Play has Live and FX');
+    await page.click('#nxmode [data-m="fx"]');
+    assert.strictEqual(await page.isHidden('#nxm-live'), true);
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('.nx-mode')).filter((x) => !x.hidden).map((x) => x.id)), ['nxm-fx'], 'one page of Play is shown');
     await page.click('#nxmode [data-m="live"]');
     assert.deepStrictEqual(await page.evaluate(places), first, 'back on Live nothing has moved');
 

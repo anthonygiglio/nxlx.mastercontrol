@@ -6516,6 +6516,14 @@ function startServer(env) {          // env: more for the harness's environment 
     }
 
     {
+      // Play of the new panel, the FX page (D160, tests/ui/next-fx.js): the slots the node reports, a slot's popup, On and
+      // Off as Mix 0, Clear slot with its question, the chain faked as the New renderer's, the Strobe, a real Guest. It
+      // takes its effect off and puts back the Strobe's settings and the guests' lock.
+      await require('./next-fx').check({ browser, base, cookies: await page.context().cookies() });
+      console.log('new panel Play, FX: the slots, the popup, Mix, Clear slot, the chain, the Strobe, a Guest');
+    }
+
+    {
       // The Library of the new panel (D159, tests/ui/next-library.js): the kinds, Add at the top, an item over the whole
       // panel, Play now, Add to a pad, Rename, Delete with its question, a real Guest. It deletes only the file it added,
       // and puts back the pad and the transition it changed.
