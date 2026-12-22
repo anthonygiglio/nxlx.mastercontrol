@@ -34,3 +34,9 @@
 - Not tested: on a phone, a tablet or the FireTab launcher, in Safari, on a node, over https, with a Guest device, or with a real second
   node (the list of other nodes and the refusals are tested with stand-in answers; opening a trusted node signed in
   is the classic code moved over and has no browser test here).
+- Review: a first status that is refused (not 401) is said in the status line; the line is cleared when the node is
+  back, whatever it said about the lost connection; the node button drops OK or CHECK while the node cannot be
+  reached; Pause says what the node answered (`paused`), not what the button showed; a hold looks at the button
+  again before it acts; one status request at a time; the classic panel gives its question for the new page 2.5
+  seconds. D155 now says plainly that a tab already on the new page of a node put back to an older release gets
+  "not found" on a reload. Browser checks for each, and for a hold the browser cancels.

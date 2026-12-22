@@ -16,7 +16,10 @@
 // another node is a link to its https address only when its address passes the checks; Stop and Blackout need a
 // hold and say so on a tap; Pause is Play while paused; the fade button follows the node; a device that only
 // watches can press nothing on the strip; no press moves the page; nothing is wider than the panel at 320, 390, 820
-// and 1440; a device that is not paired is sent to the classic panel; and none of it breaks the page's policy.
+// and 1440; a device that is not paired is sent to the classic panel; a node that cannot be reached is said, the
+// node button drops its word, and the line is cleared when the node is back; a refusal of the first status is
+// said; Pause says what the node did, not what the button showed; a hold that the browser cancels does nothing;
+// a question for the new page that never ends opens the classic panel; and none of it breaks the page's policy.
 'use strict';
 
 const assert = require('assert');
@@ -48,7 +51,8 @@ async function check(o) {
   const problems = [];
   // The device that is not paired (401), the node without the new page (404) and the refusal (409) are provoked below;
   // 503 is what the classic panel is answered about a player that has not started yet, when this file runs alone.
-  const expected = /status of (401|404|409|503)/;
+  // 500 is the first status refused on purpose; a request cut on purpose prints ERR_FAILED.
+  const expected = /status of (401|404|409|500|503)|net::ERR_FAILED/;
   const watch = (pg, who) => {
     pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
@@ -232,6 +236,64 @@ async function check(o) {
     assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status nx-err');
     await page.unroute('**/api/control', refuse);
     assert.deepStrictEqual(await page.evaluate(places), first, 'a refusal moved no bar');
+    {
+      // Pause says what the node did. Another device pauses while this page still shows Pause (its status held at the
+      // old answer): the press plays again, and the line says Playing, not Paused.
+      const old = await get('/api/status');
+      assert.strictEqual(old.player.paused, false, 'the clip plays before the other device pauses');
+      const held = (route) => route.fulfill({ json: old });
+      await page.route('**/api/status', held);
+      assert.strictEqual(await post('/api/control', { action: 'pause', value: true }), 200);
+      assert.strictEqual((await get('/api/status')).player.paused, true, 'another device paused the node');
+      assert.strictEqual(await page.textContent('#nxpausel'), 'Pause', 'this page has not heard of it');
+      await page.click('#nxpause');
+      await says('Playing.');
+      assert.strictEqual(await page.textContent('#nxpausel'), 'Pause');
+      assert.strictEqual((await get('/api/status')).player.paused, false, 'the press played again');
+      await page.unroute('**/api/status', held);
+      await page.click('#nxpause');
+      await says('Paused.');
+      await page.waitForFunction(() => document.getElementById('nxpausel').textContent === 'Play', null, { timeout: 5000 });
+      await page.click('#nxpause');
+      await says('Playing.');
+      await page.waitForFunction(() => document.getElementById('nxpausel').textContent === 'Pause', null, { timeout: 5000 });
+    }
+    {
+      // The node cannot be reached: the line says so, the node button drops OK or CHECK, a press says there is no
+      // connection, and when the node is back the line is cleared and the word returns.
+      const before = await page.textContent('#nxnode');
+      assert(/ \u00b7 (OK|CHECK)$/.test(before), 'the node button has its word before the connection is lost: ' + before);
+      const cut = (route) => route.abort();
+      await page.route('**/api/**', cut);
+      await says('No connection to the node. It keeps playing. Reconnecting...', 10000);
+      assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status nx-err');
+      assert.strictEqual(await page.textContent('#nxnode'), nodeName, 'no OK or CHECK while the node cannot be reached');
+      await page.click('#nxpause');
+      await says('No connection to the node');
+      assert.deepStrictEqual(await page.evaluate(places), first, 'a lost connection moved no bar');
+      await page.unroute('**/api/**', cut);
+      await says('Connected again.', 10000);
+      assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status');
+      await page.waitForFunction((t) => document.getElementById('nxnode').textContent === t, before, { timeout: 15000 })
+        .catch(async () => { throw new Error('the node button has its word again: ' + JSON.stringify(await page.textContent('#nxnode'))); });
+      await page.waitForFunction(() => document.getElementById('nxpausel').textContent === 'Pause', null, { timeout: 5000 });
+    }
+    {
+      // A hold the browser cancels (a scroll that takes the finger, a call coming in) does nothing and says nothing
+      sent.length = 0;
+      const line = await status();
+      await page.evaluate(() => {
+        const b = document.getElementById('nxstop');
+        b.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 7, pointerType: 'touch' }));
+      });
+      assert.strictEqual(await page.evaluate(() => document.getElementById('nxstop').classList.contains('nx-holding')), true, 'the hold has begun');
+      await pause(150);
+      await page.evaluate(() => document.getElementById('nxstop').dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 7, pointerType: 'touch' })));
+      assert.strictEqual(await page.evaluate(() => document.getElementById('nxstop').classList.contains('nx-holding')), false, 'the hold is over');
+      await pause(700);
+      assert.deepStrictEqual(sent, [], 'a cancelled hold of Stop sends nothing');
+      assert.strictEqual(await status(), line, 'a cancelled hold says nothing');
+    }
     sent.length = 0;
     // the one fade button follows the node: out, then in
     await page.click('#nxfade');
@@ -342,7 +404,32 @@ async function check(o) {
     await page.waitForSelector('#wstp');
     assert.strictEqual(new URL(page.url()).pathname, '/', 'no new page on the node: the classic panel');
     await page.unroute('**/next.html', gone);
+    {
+      // the question for the new page never ends: after 2.5 seconds the classic panel is drawn
+      let free = () => {};
+      const hung = (route) => route.request().method() === 'HEAD' ? new Promise((res) => { free = () => { route.abort().then(res, res); }; }) : route.continue();
+      await page.route('**/next.html', hung);
+      const t0 = Date.now();
+      await page.goto(base + '/');
+      await page.waitForSelector('#wstp', { timeout: 12000 });
+      const took = Date.now() - t0;
+      assert.strictEqual(new URL(page.url()).pathname, '/', 'a question that hangs: the classic panel');
+      assert(took >= 2300 && took < 11000, 'the classic panel waited for its 2.5 seconds and no longer: ' + took + ' ms');
+      free();
+      await page.unroute('**/next.html', hung);
+    }
     await page.evaluate(() => localStorage.removeItem('mctl.panel'));
+    {
+      // the first status is refused (a node that is starting): the line says the node's words, then Ready when it answers
+      const starting = (route) => route.fulfill({ status: 500, json: { error: 'the node is starting' } });
+      await page.route('**/api/status', starting);
+      await page.goto(base + '/next.html');
+      await says('The node is starting');
+      assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status nx-err');
+      assert.strictEqual(new URL(page.url()).pathname, '/next.html', 'a refusal that is not "not paired" stays on the page');
+      await page.unroute('**/api/status', starting);
+      await says('Ready.');
+    }
 
     // -- a device that is not paired is sent to the classic panel, which has the way in --
     {

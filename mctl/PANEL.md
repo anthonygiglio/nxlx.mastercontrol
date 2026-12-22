@@ -592,7 +592,6 @@ phone). It reads Health, the sources and the room every 5 s, and the rows of Set
   address from Health, and Sound reactivity, Network and Remote support as their rows of Setup say them, with Open.
 
 ## 17. Graphics (D129): text and logos on the screen
-18. The new panel (preview, D155)
 
 Play > Graphics (`play/graphics`, `#graphicscard` and `#logofilescard`), Owner and Operator only (a Guest has neither the
 screen nor the Setup row, and the box refuses every route). It is a page of Setup (`id: graphics`, group Show tools, role

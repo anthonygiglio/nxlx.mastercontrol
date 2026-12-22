@@ -3203,11 +3203,14 @@
     var want = false;
     try { want = localStorage.getItem(PANEL_KEY) === 'next'; } catch (e) { want = false; }
     if (!want) return Promise.resolve(false);
-    return fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) {
-      if (!r.ok) return false;
+    // (the question has 2.5 seconds: a request that hangs must not leave this panel undrawn)
+    var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); });
+    var asked = fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r; }, function () { return null; });
+    return Promise.race([asked, late]).then(function (r) {
+      if (!r || !r.ok) return false;
       location.replace('/next.html');
       return true;
-    }, function () { return false; });
+    });
   }
 
   // -- the page shell --

@@ -27,6 +27,8 @@
   var NAMES = { play: 'Play', library: 'Library', control: 'Control', setup: 'Setup' };
   var WAITING = 'Waiting for the node...';
   var AWAY = 'No connection to the node. It keeps playing. Reconnecting...';
+  var NO_NODE = 'No connection to the node';      // what a press is answered with while the node cannot be reached
+  var CONNECTING = 'Connecting to the node...';   // the line as next.html has it
 
   function $(id) { return document.getElementById(id); }
   var root = $('nx');
@@ -68,14 +70,16 @@
     return fetch(path, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         S.failures = 0;
-        if (S.away) { S.away = false; if (S.msg === AWAY) say('Connected again.'); }
+        // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
+        // replaced, and the node button gets its word back
+        if (S.away) { S.away = false; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
         if (r.status === 401) toClassic();
         return { ok: r.ok, status: r.status, data: data || {} };
       });
     }, function () {
       S.failures++;
-      if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); }
-      return { ok: false, status: 0, data: { error: 'no connection to the node' } };
+      if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); draw(); }
+      return { ok: false, status: 0, data: { error: NO_NODE } };
     });
   }
   // A press: the result goes to the status line. A node that is slow to answer is said after a moment.
@@ -108,9 +112,10 @@
     return String(sys.name || '').replace(/^nxlx-/i, '') || sys.board || 'This node';
   }
   // OK or CHECK: the node's own health (its "overall"), and CHECK at once when its player is not running. Nothing is
-  // said before the node has answered.
+  // said before the node has answered, or while it cannot be reached.
   function healthWord() {
     var pl = (S.status && S.status.player) || {};
+    if (S.away) return '';                 // not reachable: what it last said about itself is not known to hold
     if (S.status && pl.running === false) return 'CHECK';
     if (!S.health) return '';
     return S.health.overall === 'ok' ? 'OK' : 'CHECK';
@@ -158,15 +163,27 @@
     if (!$('nxnodes').hidden) drawHere();
   }
 
+  // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
+  // is made when that one has answered, so an older answer never lands after a newer one.
+  var polling = false, pollAgain = false, pollSaid = '';
   function poll() {
     if (document.visibilityState === 'hidden' || S.leaving) return Promise.resolve();
+    if (polling) { pollAgain = true; return Promise.resolve(); }
+    polling = true;
     return api('GET', '/api/status').then(function (r) {
-      if (!r.ok) return;
+      polling = false;
+      if (pollAgain) { pollAgain = false; setTimeout(poll, 0); }
+      if (!r.ok) {
+        // before the first answer the node's refusal is said (a node that is starting, an address it does not take):
+        // the line must not stay on "Connecting". Not paired is on its way to the classic panel; no connection has its own words.
+        if (!S.status && r.status !== 401 && r.status !== 0) { pollSaid = sentence(r.data.error || 'The node did not answer as expected (' + r.status + ')'); say(pollSaid, true); }
+        return;
+      }
       var first = !S.status;
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === 'Connecting to the node...') say('Ready.'); askHealth(); }
+      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); }
     });
   }
   function askHealth() {
@@ -223,7 +240,8 @@
     function start() {
       if (btn.disabled || timer) return;
       btn.classList.add('nx-holding');
-      timer = setTimeout(function () { timer = null; btn.classList.remove('nx-holding'); done(); }, HOLD_MS);
+      // (looked at again when the hold is over: the button may have been disabled while it was held)
+      timer = setTimeout(function () { timer = null; btn.classList.remove('nx-holding'); if (!btn.disabled) done(); }, HOLD_MS);
     }
     function end(tell) {
       if (!timer) return;
@@ -258,9 +276,14 @@
     act('/api/blackout', { on: on }, function () { return on ? 'Blackout is on. Hold Blackout again to restore the output.' : 'Output restored.'; });
   }, function () { return blackoutOn() ? 'Hold Blackout to restore the output.' : 'Hold Blackout to black out the screen.'; },
   function () { return blackoutOn() ? 'Press Blackout again to restore the output.' : 'Press Blackout again to black out the screen.'; });
+  // The node answers what it did ({paused}, and {replayed} when it started the last clip again): another device may
+  // have paused meanwhile, so the words and the label are the node's, not a guess from what the button said.
   $('nxpause').addEventListener('click', function () {
-    var playing = $('nxpausel').textContent === 'Pause';
-    act('/api/control', { action: 'pause' }, function () { return playing ? 'Paused.' : 'Playing.'; });
+    act('/api/control', { action: 'pause' }, function (d) {
+      var paused = d.paused === true;
+      if (S.status && S.status.player) { S.status.player.paused = paused; if (d.replayed) S.status.player.loaded = true; draw(); }
+      return paused ? 'Paused.' : 'Playing.';
+    });
   });
   $('nxfade').addEventListener('click', function () {
     act('/api/fade', { seconds: 2 }, function (d) { return d.fade === 'in' ? 'Fading in over 2 s.' : 'Fading out over 2 s.'; });
