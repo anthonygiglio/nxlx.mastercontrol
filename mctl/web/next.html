@@ -384,9 +384,9 @@
                 <option value="a">5 GHz</option>
               </select></label>
               <label class="nx-sl nx-field" id="nxnetaddrrow" for="nxnetaddr" hidden><span>Address</span><input type="text" id="nxnetaddr" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
-              <label class="nx-sl nx-field" id="nxnetprefixrow" for="nxnetprefix" hidden><span>Size</span><select id="nxnetprefix"></select></label>
-              <label class="nx-sl nx-field" id="nxnetgwrow" for="nxnetgw" hidden><span>Router</span><input type="text" id="nxnetgw" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
-              <label class="nx-sl nx-field" id="nxnetdnsrow" for="nxnetdns" hidden><span>Name servers</span><input type="text" id="nxnetdns" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+              <label class="nx-sl nx-field" id="nxnetprefixrow" for="nxnetprefix" hidden><span>Prefix length</span><select id="nxnetprefix"></select></label>
+              <label class="nx-sl nx-field" id="nxnetgwrow" for="nxnetgw" hidden><span>Gateway</span><input type="text" id="nxnetgw" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+              <label class="nx-sl nx-field" id="nxnetdnsrow" for="nxnetdns" hidden><span>DNS servers</span><input type="text" id="nxnetdns" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
             </div>
             <pre class="nx-plan" id="nxnetplan" hidden></pre>
             <div class="nx-rows">
@@ -644,7 +644,7 @@
     </div>
     <div class="nx-padmsg" id="nxpsformmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll">
-      <label class="nx-sl nx-field" for="nxpsname"><span>Name</span><input type="text" id="nxpsname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Movie night"></label>
+      <label class="nx-sl nx-field" for="nxpsname"><span>Name</span><input type="text" id="nxpsname" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Movie night"></label>
       <div class="nx-sl nx-field"><span>Guests</span><div class="nx-seg nx-wide" id="nxpsguests" role="group" aria-label="Guests">
         <button type="button" data-v="false" aria-pressed="true">Allowed</button>
         <button type="button" data-v="true" aria-pressed="false">Staff only</button>
@@ -668,7 +668,7 @@
     </div>
     <div class="nx-padmsg" id="nxgpformmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll">
-      <label class="nx-sl nx-field" for="nxgpname"><span>Name</span><input type="text" id="nxgpname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
+      <label class="nx-sl nx-field" for="nxgpname"><span>Name</span><input type="text" id="nxgpname" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
       <h3 class="nx-cap" id="nxgpmemcap">Projectors in it</h3>
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
     </div>

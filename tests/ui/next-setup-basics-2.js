@@ -157,8 +157,13 @@ async function check(o) {
     await page.fill('#nxpjname', 'Side');
     await page.fill('#nxpjhost', '127.0.0.1');
     await page.fill('#nxpjport', String(ports[4]));
+    await page.selectOption('#nxpjproto', 'epson');
     await page.click('#nxpjtest');
     await until(async () => /^No PJLink answer|^PJLink answers/.test(await page.textContent('#nxpjfound')) || await page.textContent('#nxpjfound'), 'Test says what answered', 20000);
+    // (the Control chosen stays; what the node suggests is offered beside it)
+    assert.strictEqual(await page.inputValue('#nxpjproto'), 'epson', 'Test keeps the Control chosen');
+    assert.match(await page.textContent('#nxpjfound'), /Best: PJLink[^.]*\. To use it, choose it under Control\.$/, 'the suggestion is offered');
+    await page.selectOption('#nxpjproto', 'pjlink');
     await page.click('#nxpjsave');
     await page.waitForSelector('#nxpjform', { state: 'hidden' });
     await shown(page, '#nxpjmsg', 'Added. The node is asking it who it is.', 'added');
@@ -192,6 +197,23 @@ async function check(o) {
     await page.click('[data-keep="pjc-' + main.id + '-remove"]');
     await shown(page, '#nxpjctlmsg', 'Main is kept.', 'Keep keeps');
     assert.deepStrictEqual(taken(), [], 'no question sent anything');
+    // a read of the projectors that changes nothing shown here replaces nothing: the Input menu keeps the cursor (an
+    // open menu stays open) and the buttons stay the same buttons (a tap is not lost), though each check of the
+    // projector has a new time
+    {
+      await page.focus('#nxpjinput');
+      await page.evaluate(() => { for (const id of ['nxpjinput', 'nxpjpower', 'nxpjmute', 'nxpjcheck']) document.getElementById(id).__kept = id; });
+      const reads = [];
+      const count = (q) => { if (q.method() === 'GET' && new URL(q.url()).pathname === '/api/projectors') reads.push(Date.now()); };
+      page.on('request', count);
+      const t0 = (await get('/api/projectors')).projectors.filter((p) => p.id === main.id)[0].status.checked;
+      await until(async () => (reads.length >= 2 && (await get('/api/projectors')).projectors.filter((p) => p.id === main.id)[0].status.checked !== t0) || reads.length, 'reads of a projector checked again', 20000);
+      await pause(800);
+      page.off('request', count);
+      assert.deepStrictEqual(await page.evaluate(() => [['nxpjinput', 'nxpjpower', 'nxpjmute', 'nxpjcheck'].map((id) => document.getElementById(id).__kept || null), document.activeElement.id]),
+        [['nxpjinput', 'nxpjpower', 'nxpjmute', 'nxpjcheck'], 'nxpjinput'], 'nothing shown changed, so nothing was replaced');
+      await page.evaluate(() => document.activeElement.blur());
+    }
 
     // -- the back key: the popup on top, then the page, and the panel stays --
     await page.goBack();
@@ -208,6 +230,44 @@ async function check(o) {
     await page.goBack();
     await until(async () => await page.isVisible('#nxsetlist') || 'still open', 'one step for the page');
     assert.strictEqual(new URL(page.url()).pathname, '/next.html');
+    // the steps match what is open, so one Back closes the page: after a reload with a popup open, after two popups
+    // closed at once, and after the projector of an open Edit form was removed elsewhere
+    const backCloses = async (what) => {
+      await pause(300);
+      await page.goBack();
+      await until(async () => await page.isVisible('#nxsetlist') || 'the page is still open', what + ': one Back closes the page', 5000);
+      assert.strictEqual(new URL(page.url()).pathname, '/next.html', what + ': the panel stays');
+    };
+    await open(page, 'projectors');
+    await page.click('#nxpjopen-' + mainAt);
+    await page.waitForSelector('#nxpjctl:not([hidden])');
+    await page.reload();
+    await ready(page);
+    await page.waitForSelector('#nxpg-projectors:not([hidden])');
+    assert.strictEqual(await page.isVisible('#nxpjctl'), false, 'a reload opens the page, not its popup');
+    await backCloses('a reload with a popup open');
+    await open(page, 'projectors');
+    await until(async () => await page.$('#nxpjopen-' + mainAt) !== null || 'no list', 'the list');
+    await page.click('#nxpjopen-' + mainAt);
+    await page.waitForSelector('#nxpjctl:not([hidden])');
+    await page.click('#nxpjedit');
+    await page.waitForSelector('#nxpjform:not([hidden])');
+    await page.evaluate(() => { document.getElementById('nxpjctlclose').click(); document.getElementById('nxpjcancel').click(); });
+    assert.deepStrictEqual(await page.evaluate(() => ['nxpjctl', 'nxpjform'].map((id) => document.getElementById(id).hidden)), [true, true]);
+    await backCloses('two popups closed at once');
+    assert.strictEqual((await post('/api/projectors', { add: { name: 'Spare', host: '127.0.0.1', port: ports[3] } })).status, 200);
+    const spare = (await get('/api/projectors')).projectors.filter((p) => p.name === 'Spare')[0];
+    await open(page, 'projectors');
+    await until(async () => (await page.textContent('#nxpjlist')).includes('Spare') || 'not yet', 'Spare is listed');
+    await page.click('#nxpjopen-' + await page.evaluate(() => Array.from(document.querySelectorAll('#nxpjlist .nx-row b')).map((b) => b.textContent).indexOf('Spare')));
+    await page.waitForSelector('#nxpjctl:not([hidden])');
+    await page.click('#nxpjedit');
+    await page.waitForSelector('#nxpjform:not([hidden])');
+    assert.strictEqual((await post('/api/projectors', { remove: spare.id })).status, 200);
+    await page.waitForSelector('#nxpjctl', { state: 'hidden', timeout: 10000 });
+    await page.click('#nxpjcancel');
+    await backCloses('a projector removed under its Edit form');
+    taken();
 
     // -- Presets: New preset and New group at the top; a group's projectors from the list; Off clears the rest --
     await open(page, 'presets');
@@ -231,6 +291,22 @@ async function check(o) {
     await page.click('#nxpsadd');
     await page.waitForSelector('#nxpsform:not([hidden])');
     await page.waitForSelector('#nxps-' + wall.id + '-power');
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('nxpsname').maxLength, document.getElementById('nxgpname').maxLength]), [room.limits.name, room.limits.name], 'a name as long as the node takes');
+    assert.strictEqual(room.limits.name, 32);
+    // a read of the room replaces no menu of the form
+    {
+      await page.focus('#nxps-' + wall.id + '-power');
+      await page.evaluate((id) => { for (const k of ['power', 'input']) document.getElementById('nxps-' + id + '-' + k).__kept = k; }, wall.id);
+      const reads = [];
+      const count = (q) => { if (q.method() === 'GET' && new URL(q.url()).pathname === '/api/room') reads.push(1); };
+      page.on('request', count);
+      await until(async () => reads.length >= 2 || reads.length, 'two reads of the room', 15000);
+      await pause(500);
+      page.off('request', count);
+      assert.deepStrictEqual(await page.evaluate((id) => [['power', 'input'].map((k) => document.getElementById('nxps-' + id + '-' + k).__kept || null), document.activeElement.id], wall.id),
+        [['power', 'input'], 'nxps-' + wall.id + '-power'], 'the menus of the groups are kept');
+      await page.evaluate(() => document.activeElement.blur());
+    }
     {
       const capsAt = () => at(page, '#nxpsgroups > h3, #nxpsform h3');
       const caps = await capsAt();
@@ -336,6 +412,48 @@ async function check(o) {
     await page.click('#nxacguestseg [data-v="open"]');
     await until(async () => (await get('/api/status')).guest_controls.locked === false || 'locked', 'open again');
     taken();
+    // the PIN, a device link and the codes leave the page's rows as soon as the page is left, by the back key or by
+    // another tab; a code still valid is shown again when the page is opened again
+    {
+      const secrets = () => page.evaluate(() => ['nxacpin', 'nxaclink', 'nxaccodes'].map((id) => {
+        const b = document.getElementById(id);
+        return [b.textContent.trim(), b.getAttribute('data-sig'), b.querySelectorAll('img[src]').length];
+      }));
+      const none = [['', null, 0], ['', null, 0], ['', null, 0]];
+      const showAll = async () => {
+        await page.click('#nxacpinshow');
+        await until(async () => /^\d{4,8}$/.test(await page.textContent('#nxacpin [data-key="ac-pin"] i')) || 'hidden', 'the PIN is shown');
+        await page.click('#nxaclinkmake');
+        await page.waitForSelector('#nxask-ac-link');
+        await pause(600);
+        await page.click('#nxask-ac-link');
+        await until(async () => (await page.textContent('#nxaclinkurl')).includes('#token=') || 'no link', 'the link is shown');
+        if (!(await page.textContent('#nxaccodes')).match(/\d{6}/)) {
+          await page.click('#nxacnewview');
+          await until(async () => /^\d{6}$/.test((await page.textContent('#nxaccodes [data-role="view"] .nx-codev').catch(() => '')) || '') || 'no code', 'the guest code is shown');
+        }
+      };
+      await showAll();
+      const pin = await page.textContent('#nxacpin [data-key="ac-pin"] i');
+      await page.goBack();
+      await until(async () => await page.isVisible('#nxsetlist') || 'still open', 'the back key leaves the page');
+      assert.deepStrictEqual(await secrets(), none, 'the back key: no PIN, link or code stays in the page left');
+      assert.strictEqual((await page.content()).includes(pin), false, 'the PIN is nowhere in the panel');
+      await open(page, 'access');
+      await until(async () => /^\d{6}$/.test((await page.textContent('#nxaccodes [data-role="view"] .nx-codev').catch(() => '')) || '') || 'no code', 'the code still valid is shown again');
+      assert.strictEqual(await page.textContent('#nxacpin [data-key="ac-pin"] i'), 'Hidden', 'the PIN is not shown again');
+      assert.strictEqual((await page.textContent('#nxaclinkurl')).trim(), '', 'nor the link');
+      await showAll();
+      await page.click('#nxtab-control');
+      assert.deepStrictEqual(await secrets(), none, 'another tab: no PIN, link or code stays in the page left');
+      // (ended here behind the page's back: the picture of the code it still shows is gone, 404, until its next read)
+      await expecting(['404'], async () => {
+        await post('/api/access/cancel', { role: 'view' });
+        await page.click('#nxtab-setup');
+        await until(async () => !/\d{6}/.test(await page.textContent('#nxaccodes')) || 'still shown', 'the ended code goes');
+      });
+      taken();
+    }
 
     // -- Network: the action row above the change; a mode shows only its own fields; a change asks first, waits for
     // its confirmation, read every second meanwhile, and Go back now takes it back --
@@ -382,12 +500,39 @@ async function check(o) {
     assert.deepStrictEqual(await fields(), [], 'Wi-Fi off: nothing else');
     wifi.push(await placesNow());
     assert(wifi.every((x) => JSON.stringify(x) === JSON.stringify(wifi[0])), 'a choice moves nothing on a Wi-Fi, scrolled to the end: ' + JSON.stringify(wifi));
+    // the words are the real terms
+    assert.deepStrictEqual(await page.evaluate(() => ['nxnetprefixrow', 'nxnetgwrow', 'nxnetdnsrow'].map((id) => document.querySelector('#' + id + ' > span').textContent)), ['Prefix length', 'Gateway', 'DNS servers']);
+    // only what the form shows is sent: a name typed under Another name and then left is not; the question names the
+    // connection and the network, and the form is held while it stands
+    await page.selectOption('#nxnetmode', 'dhcp');
+    await page.selectOption('#nxnetsec', 'wpa-psk');
+    await page.selectOption('#nxnetpick', '*');
+    await page.fill('#nxnetssid', 'Stale name');
+    await page.selectOption('#nxnetpick', '');
+    await page.click('#nxnettry');
+    await shown(page, '#nxnetmsg', 'Choose a network, or type its name under Another name.', 'a name no longer shown is not sent');
+    assert.strictEqual(await page.locator('#nxask-net-try').count(), 0, 'no question for it');
+    const scanned = await page.evaluate(() => Array.from(document.getElementById('nxnetpick').options).map((x) => x.value).filter((v) => v.startsWith('n:'))[0]);
+    await page.selectOption('#nxnetpick', scanned);
+    const formIds = ['nxnetiface', 'nxnetmode', 'nxnetsecs', 'nxnetpick', 'nxnetscan', 'nxnetsec', 'nxnetpass'];
+    const held = () => page.evaluate((ids) => ids.map((id) => document.getElementById(id).disabled), formIds);
+    const before2 = await placesNow();
+    await page.click('#nxnettry');
+    await page.waitForSelector('#nxask-net-try');
+    assert.strictEqual(await page.textContent('#nxnettop .nx-ask b'), 'Join "' + scanned.slice(2) + '" on Wi-Fi (wlan0)?', 'the question names the network and the connection');
+    assert.deepStrictEqual(await held(), formIds.map(() => true), 'the form is held while the question stands');
+    assert.deepStrictEqual(await placesNow(), before2, 'holding it moves nothing');
+    await page.keyboard.press('Escape');
+    await shown(page, '#nxnetmsg', 'The network is unchanged.', 'Escape keeps');
+    assert.deepStrictEqual(await held(), formIds.map(() => false), 'and the form is free again');
+    assert.deepStrictEqual(taken().filter((x) => x[0] === '/api/network/apply'), [], 'nothing was tried');
     // Try asks in place; Escape keeps
     await page.selectOption('#nxnetiface', 'eth0');
     await page.selectOption('#nxnetmode', 'static');
     await page.fill('#nxnetaddr', '192.168.1.50');
     await guarded(page, 'nxnettry', 'net-try');
-    assert.strictEqual(await page.textContent('#nxnettop .nx-ask b'), 'Try eth0 as fixed address?');
+    assert.strictEqual(await page.textContent('#nxnettop .nx-ask b'), 'Try Fixed address on Cable (eth0)?');
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.getElementById('nxnetmode').options).map((x) => x.text)), ['Automatic (DHCP)', 'Fixed address', 'Link-local (direct cable)', 'DHCP server']);
     await page.keyboard.press('Escape');
     await shown(page, '#nxnetmsg', 'The network is unchanged.', 'Escape keeps');
     assert.deepStrictEqual(taken().filter((x) => x[0] === '/api/network/apply'), [], 'nothing was tried');
@@ -412,6 +557,23 @@ async function check(o) {
       page.off('request', count);
       assert(n0.length >= 3, 'a change that waits is read every second: ' + n0.length + ' reads in 3.5 s');
       assert.deepStrictEqual(await at(page, '#nxnettop, #nxnetports'), topWas, 'the waiting change stands in the action row: nothing moves');
+    }
+    // the count goes on from the last deadline the node said while the reads fail, and Confirm stays the same button
+    {
+      await page.evaluate(() => { document.getElementById('nxnetconfirm').__kept = 1; });
+      await page.route('**/api/network', (route) => (route.request().method() === 'GET'
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'busy' }) }) : route.continue()));
+      try {
+        await expecting(['503'], async () => {
+          const left = async () => +((/Goes back in (\d+) s/.exec(await page.textContent('#nxnettop')) || [])[1]);
+          await pause(1300);
+          const a = await left();
+          await pause(3500);
+          const b = await left();
+          assert(a - b >= 2, 'the count goes on while the reads fail: ' + a + ' s, then ' + b + ' s');
+        });
+      } finally { await page.unroute('**/api/network'); }
+      assert.strictEqual(await page.evaluate(() => document.getElementById('nxnetconfirm').__kept), 1, 'the count changes the words, not the button');
     }
     await page.click('#nxnetrevert');
     await until(async () => !(await get('/api/network')).pending || 'still waiting', 'Go back now takes it back', 20000);
@@ -520,6 +682,10 @@ async function check(o) {
       await Promise.all([page.waitForURL((u) => new URL(u).pathname === '/next.html'), page.click('#visitback')]);
       await ready(page);
       assert.strictEqual(new URL(page.url()).hash, '#setup', 'back on Setup');
+      // (a step back, not a new one: the back key from here does not return to the classic page)
+      await page.waitForSelector('#nxpg-projectors:not([hidden])');
+      await page.goBack();
+      await until(async () => (new URL(page.url()).pathname === '/next.html' && await page.isVisible('#nxsetlist')) || page.url(), 'the visit left no step behind', 10000);
       await page.goto(base + '/#classic');
       await page.waitForSelector('#wsp');
       await pause(800);
@@ -547,7 +713,9 @@ async function check(o) {
       for (const g of room.groups || []) if (g.name === 'Wall') await quiet(post('/api/room', { remove_group: g.id }));
     }
     const pj = await get('/api/projectors').catch(() => null);
-    if (pj) for (const p of pj.projectors || []) if (['Main', 'Side'].includes(p.name)) await quiet(post('/api/projectors', { remove: p.id }));
+    if (pj) for (const p of pj.projectors || []) if (['Main', 'Side', 'Spare'].includes(p.name)) await quiet(post('/api/projectors', { remove: p.id }));
+    const devs = await get('/api/devices').catch(() => null);
+    if (devs) for (const d of devs.devices || []) if (d.name === 'Guest link') await quiet(post('/api/devices/revoke', { id: d.id }));
     await quiet(post('/api/guests', { locked: before.locked }));
     for (const m of ['room', 'network', 'projector', 'scheduler']) if (!before[m]) await quiet(post('/api/modules/' + m, { enabled: false }));
     await ctx.close().catch(() => {});

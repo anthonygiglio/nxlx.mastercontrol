@@ -2872,7 +2872,9 @@
   }
   $('nx-setup').addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('a[data-visit]') : null, why = a ? visitWhyNot(visitId(a)) : '';
-    if (why) { e.preventDefault(); say(why, true); }
+    if (why) { e.preventDefault(); say(why, true); return; }
+    // (the classic page knows it came from here, in this tab only, so its Back to the new panel is a step back)
+    if (a) { try { sessionStorage.setItem('mctl.visit', '1'); } catch (x) { /* storage blocked: it opens this page anew */ } }
   });
   // what a press said at a control: kept as Control keeps it
   function setSaid(k, words) { keepSaid(T.said, k, words, drawSetup); drawSetup(); }
@@ -2955,7 +2957,7 @@
     } else if (p === 'network') {
       // (every second while a change waits for its confirmation, from its own timer below; seldom otherwise)
       var waits = T.net && !T.net.why && (T.net.pending || T.net.reverting);
-      if (due('net', waits ? 1000 : SET_SLOW_MS)) setRead('net', '/api/network', function (r) { T.net = r.ok ? r.data : (T.net && !T.net.why ? T.net : { why: sentence(r.data.error || 'Not read') + '.' }); });
+      if (due('net', waits ? 1000 : SET_SLOW_MS)) setRead('net', '/api/network', function (r) { T.net = r.ok ? r.data : (T.net && !T.net.why ? T.net : { why: sentence(r.data.error || 'Not read') + '.' }); if (r.ok) netDeadline(r.data.pending); });
     } else if (p === 'system') {
       if (due('sys', SET_SLOW_MS)) setRead('sys', '/api/system', function (r) { T.sys = r.ok ? r.data : (T.sys && !T.sys.why ? T.sys : { why: sentence(r.data.error || 'Not read') + '.' }); if (r.ok) gotClock(r); });
       // (the node's zone, for its clock: the schedule says it to everyone while it is on, the zone's own read to the Owner)
@@ -2970,8 +2972,18 @@
   }
 
   // ---- the lists and the open page ----
-  // what a page holds only while it is open: its popups, a link just made, the PIN on show
-  function pgLeave() { pgHideAll(); T.link = null; acPinHide(); }
+  // what a page holds only while it is open: its popups, a link just made, the PIN on show; and what is secret leaves
+  // the page's rows at once, so a page that is not shown holds no PIN, link or code (the codes still valid are read
+  // again and shown when the page is opened again)
+  function pgLeave() { pgHideAll(); acForget(); }
+  function acForget() {
+    T.link = null;
+    acPinHide();
+    ['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });
+  }
+  // (leaving the panel, for a classic page among others: the page may be kept by the browser to come back to)
+  window.addEventListener('pagehide', acForget);
+  window.addEventListener('pageshow', function (e) { if (e.persisted) drawSetup(); });
   function setOpen(p, from, pop) {
     var why = pageWhyNot(p);
     // (refused for a feature that is off: which features are on is read again, as the owner may have just switched it on)
@@ -3089,12 +3101,12 @@
   function askRow(q) {
     var row = el('div', 'nx-hd nx-allrow nx-ask', null, { role: 'group', 'aria-label': q.what });
     var yes = el('button', 'nx-btn nx-danger', q.yes, { type: 'button', id: 'nxask-' + q.key });
-    yes.addEventListener('click', setAskYes);
+    hand(yes, 'click', setAskYes);
     var words = el('span', 'nx-q');
     words.appendChild(el('b', null, q.what, { title: q.what }));
     words.appendChild(el('i', null, q.why, { title: q.why }));
     var keep = el('button', 'nx-btn nx-keep', q.keep, { type: 'button', 'data-keep': q.key });
-    keep.addEventListener('click', function () { if (T.ask) setAskBack(T.ask.q.no); });
+    hand(keep, 'click', function () { if (T.ask) setAskBack(T.ask.q.no); });
     row.appendChild(yes);
     row.appendChild(words);
     row.appendChild(keep);
@@ -3110,7 +3122,7 @@
       if (o.na) { b.classList.add('nx-na'); b.setAttribute('aria-disabled', 'true'); }
       if (o.busy) b.classList.add('nx-busy');
       b.disabled = !!o.off;
-      b.addEventListener('click', o.press);
+      hand(b, 'click', o.press);
       row.appendChild(b);
     }
     return row;
@@ -3127,6 +3139,77 @@
     var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + keep + '"]') : null;
     if (back) back.focus({ preventScroll: true });
   }
+  // The rows of Projectors, Presets, Users and access and Network are drawn in place (D163): a part whose words,
+  // state and value are as they were is kept, with the new draw's handlers; only what changed is put in; a menu that
+  // is open or has the cursor and a slider being dragged are left as they are until they are let go. So a read that
+  // changes nothing visible replaces nothing, an open menu stays open and a tap is not lost.
+  function hand(n, type, fn) {                // a handler a kept part takes over from the part drawn in its place
+    var h = n.__h || (n.__h = {});
+    if (!(type in h)) n.addEventListener(type, function (e) { var f = n.__h[type]; if (f) f.call(n, e); });
+    h[type] = fn;
+  }
+  function sigOf(n) {                       // what a part shows: its tag, attributes, value and state, and its parts'
+    if (n.nodeType === 3) return '#' + n.nodeValue;
+    if (n.nodeType !== 1) return '';
+    var s = '<' + n.tagName;
+    for (var i = 0; i < n.attributes.length; i++) s += ' ' + n.attributes[i].name + '=' + n.attributes[i].value;
+    if (n.tagName === 'SELECT' || n.tagName === 'INPUT') s += ' :v=' + n.value;
+    if (n.disabled) s += ' :d';
+    s += '>';
+    for (var c = n.firstChild; c; c = c.nextSibling) s += sigOf(c);
+    return s + '</>';
+  }
+  var DRAG = { on: null };
+  function inUse(n) {                       // an open menu, or one with the cursor, or a slider held down, in n
+    var a = document.activeElement;
+    return !!((a && a.tagName === 'SELECT' && n.contains(a)) || (DRAG.on && n.contains(DRAG.on)));
+  }
+  function adopt(old, nu) {
+    var h = old.__h;
+    if (h) Object.keys(h).forEach(function (t) { if (!nu.__h || !nu.__h[t]) h[t] = null; });
+    if (nu.__h) Object.keys(nu.__h).forEach(function (t) { hand(old, t, nu.__h[t]); });
+    for (var a = old.firstElementChild, b = nu.firstElementChild; a && b; a = a.nextElementSibling, b = b.nextElementSibling) adopt(a, b);
+  }
+  function patch(old, nu) {                 // false: a control in use was left as it was
+    if (sigOf(old) === sigOf(nu)) { adopt(old, nu); return true; }
+    var same = old.nodeType === 1 && nu.nodeType === 1 && old.tagName === nu.tagName && old.childNodes.length === nu.childNodes.length
+      && !/^(SELECT|INPUT|IMG|OUTPUT)$/.test(old.tagName);
+    if (!same) {
+      if (old.nodeType === 1 && inUse(old)) return false;
+      old.parentNode.replaceChild(nu, old);
+      return true;
+    }
+    var i;
+    for (i = old.attributes.length - 1; i >= 0; i--) if (!nu.hasAttribute(old.attributes[i].name)) old.removeAttribute(old.attributes[i].name);
+    for (i = 0; i < nu.attributes.length; i++) if (old.getAttribute(nu.attributes[i].name) !== nu.attributes[i].value) old.setAttribute(nu.attributes[i].name, nu.attributes[i].value);
+    if ('disabled' in old && old.disabled !== nu.disabled) old.disabled = nu.disabled;
+    var h = old.__h;
+    if (h) Object.keys(h).forEach(function (t) { if (!nu.__h || !nu.__h[t]) h[t] = null; });
+    if (nu.__h) Object.keys(nu.__h).forEach(function (t) { hand(old, t, nu.__h[t]); });
+    var ok = true, a = Array.prototype.slice.call(old.childNodes), b = Array.prototype.slice.call(nu.childNodes);
+    for (i = 0; i < a.length; i++) {
+      if (a[i].nodeType === 3 && b[i].nodeType === 3) { if (a[i].nodeValue !== b[i].nodeValue) a[i].nodeValue = b[i].nodeValue; }
+      else ok = patch(a[i], b[i]) && ok;
+    }
+    return ok;
+  }
+  function fillIn(box, rows) {
+    var a = document.activeElement && box.contains(document.activeElement) ? document.activeElement : null;
+    var had = a ? a.id : '', keep = a ? a.getAttribute('data-keep') : '';
+    var olds = Array.prototype.slice.call(box.childNodes);
+    rows.forEach(function (r, i) { if (i < olds.length) patch(olds[i], r); else box.appendChild(r); });
+    for (var i = rows.length; i < olds.length; i++) box.removeChild(olds[i]);
+    if (a && !document.documentElement.contains(a)) {
+      var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + keep + '"]') : null;
+      if (back) back.focus({ preventScroll: true });
+    }
+  }
+  // (a part left as it was is drawn as soon as it is let go)
+  document.addEventListener('pointerdown', function (e) { if (e.target && e.target.type === 'range') DRAG.on = e.target; }, true);
+  ['pointerup', 'pointercancel'].forEach(function (t) {
+    document.addEventListener(t, function () { if (DRAG.on) setTimeout(function () { DRAG.on = null; drawSetup(); }, 0); }, true);
+  });
+  document.addEventListener('focusout', function (e) { if (e.target && e.target.tagName === 'SELECT') setTimeout(drawSetup, 0); }, true);
   function options(select, list, want) {        // list: [[value, words]]; drawn again only when it changed
     var sig = JSON.stringify(list);
     if (select.getAttribute('data-sig') !== sig) {
@@ -3757,7 +3840,7 @@
       if (x.na) naMark(b, x.na);
       if (x.busy) b.classList.add('nx-busy');
       b.disabled = !!x.off && !x.na;           // (a greyed control takes the tap, to say why)
-      b.addEventListener('click', x.press);
+      hand(b, 'click', x.press);
       row.appendChild(b);
     });
     return row;
@@ -3768,7 +3851,7 @@
     list.forEach(function (o) {
       var b = el('button', null, o[1], { type: 'button', 'data-v': String(o[0]), 'aria-pressed': String(o[0]) === String(on) ? 'true' : 'false' });
       if (na) naMark(b, na);
-      b.addEventListener('click', function () { pick(o[0]); });
+      hand(b, 'click', function () { pick(o[0]); });
       seg.appendChild(b);
     });
     return seg;
@@ -3777,7 +3860,7 @@
     var s = el('select', null, null, { id: id, 'aria-label': label });
     options(s, list, want);
     s.disabled = !!off;
-    s.addEventListener('change', function () { pick(s.value); });
+    hand(s, 'change', function () { pick(this.value); });
     return s;
   }
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
@@ -3864,14 +3947,14 @@
         setAsk({ key: 'pj-all', what: 'Switch all ' + plural(n, 'projector') + ' off?', why: 'They need about a minute to cool before they come on again.',
           yes: 'All off', keep: 'Keep on', no: 'The projectors stay as they are.', from: 'nxpjalloff', line: 'pj' }, function () { pjRun(null, 'off', 'All off', null, 'pj'); });
       } }] });
-    fill($('nxpjall'), [allRow], JSON.stringify([n, aw, ow, busy, T.ask && T.ask.q.key]));
+    fillIn($('nxpjall'), [allRow]);
     var rows = all.map(function (p, i) {
       var s = pjState(p);
       return actRow({ key: 'pj-row-' + p.id, name: p.name, line: s[0], lineCls: s[1], btn: 'Open', id: 'nxpjopen-' + i, label: 'Open ' + p.name,
         press: function () { pjCtlOpen(p.id, 'nxpjopen-' + i); } });
     });
     if (!rows.length) rows.push(actRow({ key: 'pj-none', name: d ? 'None yet' : 'Reading...', line: d && !d.why ? 'Switch PJLink on in the projector\'s network menu, then add it.' : '' }));
-    fill($('nxpjlist'), rows, JSON.stringify([!!d, d && d.why, all.map(function (p) { return [p.id, p.name, pjState(p)]; })]));
+    fillIn($('nxpjlist'), rows);
     drawPjCtl();
     drawPjForm();
     drawPjNames();
@@ -3930,21 +4013,26 @@
     rows.push(btnRow({ key: k + 'ask', name: 'Ask it again', line: 'State, inputs, details', btns: [
       { t: 'Check now', id: 'nxpjcheck', na: lw, off: busy, press: run('state', 'Check now') },
       { t: 'Details', id: 'nxpjdetails', label: 'Read its details again', na: lw, off: busy, press: run('identify', 'Read details again') }] }));
-    fill($('nxpjctlrows'), rows, JSON.stringify([p, busy, lw, T.ask && T.ask.q.key]));
+    fillIn($('nxpjctlrows'), rows);
     // the picture over Epson control
     $('nxpjpiccap').hidden = $('nxpjpic').hidden = !ep;
     var prow = [];
     if (ep) {
       var pwhy = lw || pjWhy('pic'), have = !!pic && on;
       var bv = have && typeof pic.brightness === 'number' ? pic.brightness : null;
+      if (bv !== null && busy && T.pjWant && T.pjWant.id === p.id) bv = T.pjWant.v;       // (what was just sent, until the node says)
       var bl = el('label', 'nx-sl nx-grow', null, { for: 'nxpjbright' });
       var range = el('input', null, null, { type: 'range', id: 'nxpjbright', min: '0', max: '255', step: '1', 'aria-label': 'Brightness' });
       range.value = String(bv === null ? 128 : bv);
       range.disabled = bv === null || busy;
       var out = el('output', null, bv === null ? '-' : String(bv));
-      range.addEventListener('input', function () { setText(out, range.value); });
-      range.addEventListener('change', function () { if (pjNa('on', 'pjc') || pjNa('pic', 'pjc')) { drawSetup(); return; } pjRun(p, 'brightness', 'Brightness ' + range.value, { value: +range.value }, 'pjc'); });
-      if (pwhy) { range.addEventListener('pointerdown', function (e) { e.preventDefault(); pjNa('on', 'pjc') || pjNa('pic', 'pjc'); }); range.classList.add('nx-na'); }
+      hand(range, 'input', function () { setText(this.parentNode.querySelector('output'), this.value); });
+      hand(range, 'change', function () {
+        if (pjNa('on', 'pjc') || pjNa('pic', 'pjc')) { drawSetup(); return; }
+        T.pjWant = { id: p.id, v: +this.value };
+        pjRun(p, 'brightness', 'Brightness ' + this.value, { value: +this.value }, 'pjc');
+      });
+      if (pwhy) { hand(range, 'pointerdown', function (e) { e.preventDefault(); pjNa('on', 'pjc') || pjNa('pic', 'pjc'); }); range.classList.add('nx-na'); }
       bl.appendChild(range);
       bl.appendChild(out);
       prow.push(btnRow({ key: k + 'bright', name: 'Brightness', line: have ? '' : st.picture_error ? 'Not read: ' + st.picture_error : 'When it is on', ctl: bl }));
@@ -3962,7 +4050,7 @@
       if (pwhy) naMark(csel, pwhy);
       prow.push(btnRow({ key: k + 'colour', name: 'Colour mode', line: have ? '' : 'When it is on', ctl: csel }));
     }
-    fill($('nxpjpic'), prow, JSON.stringify([ep, pic, on, busy, lw, pjWhy('pic'), st.picture_error]));
+    fillIn($('nxpjpic'), prow);
     // set up: the Owner's
     var set = [], tk = 'pjt-' + p.id;
     set.push(btnRow({ key: k + 'test', name: 'Test', line: 'Which control it answers', btns: [{ t: 'Test', id: 'nxpjtestone', na: sw, busy: !!T.busy[tk], off: !!T.busy[tk], press: function () {
@@ -3994,21 +4082,25 @@
         setSend('pjremove', '/api/projectors', { remove: p.id }, 'pj', function (d) { T.pj = d; pjCtlClose(); return [p.name + ' is removed.']; });
       });
     } }] }));
-    fill($('nxpjset'), set, JSON.stringify([p.id, p.inputs, p.host, p.port, p.protocol, sw, T.said[tk], !!T.busy[tk], T.ask && T.ask.q.key]));
+    fillIn($('nxpjset'), set);
   }
   function pjMakerModel(maker, model) {
     maker = String(maker || '').trim(); model = String(model || '').trim();
     if (maker && model && model.toLowerCase().indexOf(maker.toLowerCase()) === 0) maker = '';
     return [maker, model].filter(Boolean).join(' ');
   }
-  function pjFound(t) {                     // what a Test found (the node never sends a password back)
+  // what a Test found (the node never sends a password back); in the form, the Control chosen there is kept, and the
+  // one the node suggests is offered beside it
+  function pjFound(t, chosen) {
     var pj = t.pjlink || {}, ep = t.epson || {}, out = [];
     if (pj.ok) out.push('PJLink answers' + (pj.maker || pj.model ? ': ' + pjMakerModel(pj.maker, pj.model) : '') + '.' + (pj.password === 'right' ? ' The password is right.' : ''));
     else if (pj.password === 'needed') out.push('PJLink asks for a password.');
     else if (pj.password === 'wrong') out.push('PJLink answers: the password is wrong.');
     else out.push('No PJLink answer.');
     out.push(ep.ok ? 'Epson control answers' + (ep.serial ? ' (serial ' + ep.serial + ').' : '.') : 'No Epson control answer.');
-    out.push(t.suggest ? 'Best: ' + (PJ_PROTOS.filter(function (x) { return x[0] === t.suggest; })[0] || [0, t.suggest])[1] + '.' : 'Check the address, its power, and network control in its menu.');
+    var best = t.suggest ? (PJ_PROTOS.filter(function (x) { return x[0] === t.suggest; })[0] || [0, t.suggest])[1] : '';
+    out.push(!best ? 'Check the address, its power, and network control in its menu.' : !chosen || chosen === t.suggest ? 'Best: ' + best + '.'
+      : 'Best: ' + best + '. To use it, choose it under Control.');
     return out.join(' ');
   }
 
@@ -4062,8 +4154,7 @@
     api('POST', '/api/projectors', { test: same ? { id: f.id } : { host: host, port: port, password: f.keep === 'clear' ? '' : pw } }, SET_POST_MS).then(function (r) {
       delete T.busy.pjtest;
       if (T.pjF !== f) return;
-      f.found = r.ok ? pjFound(r.data.test || {}) : sentence(r.data.error || 'could not test that address') + '.';
-      if (r.ok && r.data.test && r.data.test.suggest) f.proto = r.data.test.suggest;
+      f.found = r.ok ? pjFound(r.data.test || {}, f.proto) : sentence(r.data.error || 'could not test that address') + '.';
       drawSetup();
     });
   });
@@ -4161,6 +4252,7 @@
     return (parts.join(', ') || 'Does nothing yet') + (s.no_guests === true ? ' · not for guests' : '');
   }
   function psWhy() { return T.room && T.room.enabled === false ? 'Presets are off on this node.' : ''; }
+  function psNameMax() { var l = T.room && T.room.limits; return l && l.name > 0 ? l.name : 32; }      // (room.NAME_MAX, as the node says it)
   function drawPsPage() {
     var r = T.room, ok = !!r, why = psWhy();
     [['nxpsadd', 'New preset'], ['nxgpadd', 'New group']].forEach(function (x) { var b = $(x[0]); naMark(b, why); b.disabled = !ok && !why; });
@@ -4179,7 +4271,7 @@
         } }] });
     });
     if (!rows.length) rows.push(actRow({ key: 'ps-none', name: ok ? 'No presets yet' : 'Reading...', line: ok && !gs.length ? 'Make a group of projectors first, or a preset for the node.' : '' }));
-    fill($('nxpslist'), rows, JSON.stringify([ok, sc, gs, why, busy, T.ask && T.ask.q.key]));
+    fillIn($('nxpslist'), rows);
     var projs = ok ? r.projectors || [] : [];
     var grows = gs.map(function (g, i) {
       var names = projs.filter(function (p) { return g.projectors.indexOf(p.id) >= 0; }).map(function (p) { return p.name; });
@@ -4194,7 +4286,7 @@
         } }] });
     });
     if (!grows.length) grows.push(actRow({ key: 'gp-none', name: ok ? 'No groups yet' : 'Reading...', line: ok && !projs.length ? 'Add a projector first.' : '"All projectors" is always there.' }));
-    fill($('nxgplist'), grows, JSON.stringify([ok, gs, projs, why, busy, T.ask && T.ask.q.key]));
+    fillIn($('nxgplist'), grows);
     drawPsForm();
     drawGpForm();
   }
@@ -4212,7 +4304,6 @@
       box: { action: b.action || 'leave', file: b.file || '', loop: b.loop !== false, pad: Array.isArray(b.pad) ? b.pad.join(',') : '', stream: b.stream || '' } };
     $('nxpsname').value = s ? s.name : '';
     T.said.psf = null;
-    $('nxpsgroups').removeAttribute('data-sig');
     if (!T.media) setRead('media', '/api/media', function (r) { T.media = r.ok ? r.data : T.media; });
     if (!P.banks.length) loadPads();
     if (b.action === 'stream') psStreams();
@@ -4224,38 +4315,35 @@
     var f = T.psF;
     if (!f) return;
     setText($('nxpsformhead'), f.id ? 'Edit the preset' : 'New preset');
+    $('nxpsname').maxLength = psNameMax();
     $('nxpssave').disabled = !!T.busy.pssave;
     setLine('nxpsformmsg', T.said.psf || null);
     Array.prototype.forEach.call($('nxpsguests').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', (b.getAttribute('data-v') === 'true') === f.noGuests ? 'true' : 'false'); });
-    // one block a target: its power, then (unless it switches off) its source, picture and sound in a room kept for them
-    var box = $('nxpsgroups'), tg = psTargets(), sig = JSON.stringify([tg, f.rows]);
-    if (box.getAttribute('data-sig') !== sig) {
-      var had = document.activeElement && box.contains(document.activeElement) ? document.activeElement.id : '';
-      box.textContent = '';
-      tg.forEach(function (g) {
-        var r = f.rows[g.id] || (f.rows[g.id] = { power: 'leave', input: '', picture: 'leave', sound: 'leave' }), title = psTitle(g), n = g.id;
-        box.appendChild(el('h3', 'nx-cap', title));
-        var pl = el('label', 'nx-sl nx-field', null, { for: 'nxps-' + n + '-power' });
-        pl.appendChild(el('span', null, 'Power'));
-        pl.appendChild(selOf('nxps-' + n + '-power', 'Power of ' + title, PS_POWER, r.power, function (v) {
-          r.power = v;
-          if (v === 'off') { r.input = ''; r.picture = 'leave'; r.sound = 'leave'; }      // (switched off: the rest has no meaning, and goes)
-          drawSetup();
-        }));
-        box.appendChild(pl);
-        var opts = el('div', 'nx-opts nx-opts3');
-        var srcs = [['', 'Leave']].concat((g.inputs || []).map(function (i) { return [i.input, i.label || i.name]; }));
-        [['input', 'Source', withValue(srcs, r.input, 'Input ' + r.input)], ['picture', 'Picture', PS_PICTURE], ['sound', 'Sound', PS_SOUND]].forEach(function (x) {
-          var l = el('label', 'nx-sl nx-field' + (r.power === 'off' ? ' nx-off' : ''), null, { for: 'nxps-' + n + '-' + x[0] });
-          l.appendChild(el('span', null, x[1]));
-          l.appendChild(selOf('nxps-' + n + '-' + x[0], x[1] + ' of ' + title, x[2], r[x[0]], function (v) { r[x[0]] = v; drawSetup(); }, r.power === 'off'));
-          opts.appendChild(l);
-        });
-        box.appendChild(opts);
+    // one block a target: its power, then (unless it switches off) its source, picture and sound in a room kept for
+    // them; drawn in place, so a read of the groups changes only what they show here (their names and inputs)
+    var parts = [];
+    psTargets().forEach(function (g) {
+      var r = f.rows[g.id] || (f.rows[g.id] = { power: 'leave', input: '', picture: 'leave', sound: 'leave' }), title = psTitle(g), n = g.id;
+      parts.push(el('h3', 'nx-cap', title));
+      var pl = el('label', 'nx-sl nx-field', null, { for: 'nxps-' + n + '-power' });
+      pl.appendChild(el('span', null, 'Power'));
+      pl.appendChild(selOf('nxps-' + n + '-power', 'Power of ' + title, PS_POWER, r.power, function (v) {
+        r.power = v;
+        if (v === 'off') { r.input = ''; r.picture = 'leave'; r.sound = 'leave'; }      // (switched off: the rest has no meaning, and goes)
+        drawSetup();
+      }));
+      parts.push(pl);
+      var opts = el('div', 'nx-opts nx-opts3');
+      var srcs = [['', 'Leave']].concat((g.inputs || []).map(function (i) { return [i.input, i.label || i.name]; }));
+      [['input', 'Source', withValue(srcs, r.input, 'Input ' + r.input)], ['picture', 'Picture', PS_PICTURE], ['sound', 'Sound', PS_SOUND]].forEach(function (x) {
+        var l = el('label', 'nx-sl nx-field' + (r.power === 'off' ? ' nx-off' : ''), null, { for: 'nxps-' + n + '-' + x[0] });
+        l.appendChild(el('span', null, x[1]));
+        l.appendChild(selOf('nxps-' + n + '-' + x[0], x[1] + ' of ' + title, x[2], r[x[0]], function (v) { r[x[0]] = v; drawSetup(); }, r.power === 'off'));
+        opts.appendChild(l);
       });
-      box.setAttribute('data-sig', sig);
-      if (had && $(had)) $(had).focus({ preventScroll: true });
-    }
+      parts.push(opts);
+    });
+    fillIn($('nxpsgroups'), parts);
     // the node: what it does, then what that needs, in a room kept for the most a choice needs
     var b = f.box;
     options($('nxpsbox'), withValue(psBoxes(), b.action, b.action), b.action);
@@ -4317,6 +4405,7 @@
     var f = T.gpF;
     if (!f) return;
     setText($('nxgpformhead'), f.id ? 'Edit the group' : 'New group');
+    $('nxgpname').maxLength = psNameMax();
     $('nxgpsave').disabled = !!T.busy.gpsave;
     setLine('nxgpformmsg', T.said.gpf || null);
     var projs = (T.room && T.room.projectors) || [];
@@ -4330,7 +4419,7 @@
       }) });
     });
     if (!rows.length) rows.push(actRow({ key: 'gpm-none', name: 'No projectors yet', line: 'Add one on Projectors first.' }));
-    fill($('nxgpmembers'), rows, JSON.stringify([projs, f.members]));
+    fillIn($('nxgpmembers'), rows);
   }
   $('nxgpcancel').addEventListener('click', gpFormClose);
   pgSheet('nxgpform', gpFormClose);
@@ -4375,7 +4464,7 @@
         if (why) naMark(b, why);
         b.disabled = !ok || !!T.busy.acnew;
         if (why) b.disabled = false;
-        b.addEventListener('click', function () {
+        hand(b, 'click', function () {
           if (pgNa('ac', why, function () { return why; })) return;
           var had = codes.filter(function (c) { return c.role === x[0]; })[0];
           var make = function (replace) { acSend('acnew', '/api/access/code', { role: x[0], minutes: mins, replace: replace }, acName(x[0]) + ' code made.'); };
@@ -4386,7 +4475,7 @@
         top.appendChild(b);
       });
     }
-    fill($('nxactop'), [top], JSON.stringify([ok, owner, !!T.busy.acnew, codes.map(function (c) { return c.role; }), T.ask && T.ask.q.key === 'ac-new' ? T.ask.q.what : '']));
+    fillIn($('nxactop'), [top]);
     // a slot for each code this device may handle
     var slots = acRoles().map(function (role) {
       var c = codes.filter(function (x) { return x.role === role; })[0], key = 'ac-code-' + role;
@@ -4406,14 +4495,14 @@
       row.appendChild(img);
       var end = el('button', 'nx-btn nx-danger', 'End', { type: 'button', id: 'nxacend-' + role, 'aria-label': 'End the ' + acName(role).toLowerCase() + ' code' });
       end.disabled = !c || !!T.busy.acend;
-      end.addEventListener('click', function () {
+      hand(end, 'click', function () {
         setAsk({ key: key, what: 'End the ' + acName(role).toLowerCase() + ' code?', why: 'Nobody else can join with it. People who joined stay.', yes: 'End', keep: 'Keep',
           no: 'The code still works.', from: 'nxacend-' + role, line: 'ac' }, function () { acSend('acend', '/api/access/cancel', { role: role }, 'The code is ended.'); });
       });
       row.appendChild(end);
       return row;
     });
-    fill($('nxaccodes'), slots, JSON.stringify([codes.map(function (c) { return [c.role, c.code, Math.round(c.seconds_left / 5), c.uses_left, c.by]; }), owner, !!T.busy.acend, T.ask && T.ask.q.key]));
+    fillIn($('nxaccodes'), slots);
     drawAcScreen(d, ok, owner, codes, mins);
     drawAcDevices();
     drawAcLink(owner);
@@ -4435,7 +4524,7 @@
       items.forEach(function (it) {
         var b = el('button', null, it[1], { type: 'button', 'data-v': it[0], 'aria-pressed': f[it[0]] ? 'true' : 'false' });
         b.disabled = !owner;
-        b.addEventListener('click', function () { f[it[0]] = !f[it[0]]; drawSetup(); });
+        hand(b, 'click', function () { f[it[0]] = !f[it[0]]; drawSetup(); });
         seg.appendChild(b);
       });
       rows.push(btnRow({ key: 'ac-scr-what', name: 'Show', line: owner ? '' : 'The guest code', ctl: seg }));
@@ -4461,7 +4550,7 @@
           });
         } }] }));
     }
-    fill($('nxacscreen'), rows, JSON.stringify([avail, scr, owner, f, !!T.busy.acscreen, T.ask && T.ask.q.key]));
+    fillIn($('nxacscreen'), rows);
   }
   function acVia(v) { return v === 'recovery' ? ' · came in with a recovery code' : v === 'stick' ? ' · came in with a recovery stick' : ''; }
   function drawAcDevices() {
@@ -4477,7 +4566,7 @@
         } }] });
     });
     if (!rows.length) rows.push(actRow({ key: 'ac-dev-none', name: list ? 'None' : T.devs && T.devs.why ? T.devs.why : 'Reading...' }));
-    fill($('nxacdevices'), rows, JSON.stringify([list, me.id, !!T.busy.acrevoke, T.ask && T.ask.q.key]));
+    fillIn($('nxacdevices'), rows);
   }
   function drawAcLink(owner) {
     var rows = [], L2 = T.link, roles = owner ? [['view', 'Guest'], ['live', 'Operator']] : [['view', 'Guest']];
@@ -4505,10 +4594,10 @@
     out.appendChild(img);
     var copy = el('button', 'nx-btn', 'Copy', { type: 'button', id: 'nxaclinkcopy' });
     copy.disabled = !L2;
-    copy.addEventListener('click', function () { if (T.link) acCopy(T.link.url, 'The link is copied.'); });
+    hand(copy, 'click', function () { if (T.link) acCopy(T.link.url, 'The link is copied.'); });
     out.appendChild(copy);
     rows.push(out);
-    fill($('nxaclink'), rows, JSON.stringify([owner, T.linkRole, L2, !!T.busy.aclink, T.ask && T.ask.q.key]));
+    fillIn($('nxaclink'), rows);
   }
   function acCopy(text, said) {
     var done = function () { setSaid('ac', [said]); say(said); };
@@ -4558,7 +4647,7 @@
         if (pgNa('ac', acOwnerWhy(), acOwnerWhy)) return;
         setSend('acunlock', '/api/pin/unlock', {}, 'ac', function () { return ['Joining is open again. The PIN is unchanged.']; });
       } }] }));
-    fill($('nxacpin'), rows, JSON.stringify([owner, T.pin, busy, !!T.busy.acunlock, T.ask && T.ask.q.key]));
+    fillIn($('nxacpin'), rows);
   }
   function drawAcGuests() {
     var locked = guestsLocked(), busy = !!T.busy.acguests;
@@ -4570,7 +4659,7 @@
       });
     });
     var row = btnRow({ key: 'ac-guests', name: 'Guests', line: locked ? 'Watch only' : 'Presets, pads, projectors', ctl: seg });
-    fill($('nxacguests'), [row], JSON.stringify([locked, busy]));
+    fillIn($('nxacguests'), [row]);
   }
   var CTL_HOW = { used: 'used', expired: 'ran out unused', 'pressed again': 'hidden at the controller', cancelled: 'ended here',
     replaced: 'replaced by a newer one', 'switched off': 'ended when switched off', 'not shown': 'the display could not show it' };
@@ -4598,14 +4687,14 @@
       if (pgNa('ac', acOwnerWhy(), acOwnerWhy)) return;
       send({ cancel: true }, 'The code on the display is ended.');
     } }] }));
-    fill($('nxacctl'), rows, JSON.stringify([c, owner, busy, T.ask && T.ask.q.key]));
+    fillIn($('nxacctl'), rows);
   }
 
   // ---- Network ----
   //   GET /api/network, POST /api/network/plan (the commands, nothing changed), /apply (a change the node tries and
   //   takes back by itself unless it is confirmed in time, netcfg.py), /confirm (not through remote support), /revert,
   //   /scan (the Wi-Fi networks in reach). The Owner's. Read every second while a change waits, and only then.
-  var NET_MODES = [['dhcp', 'Automatic (DHCP)'], ['static', 'Fixed address'], ['linklocal', 'Direct cable'], ['share', 'Serve addresses']];
+  var NET_MODES = [['dhcp', 'Automatic (DHCP)'], ['static', 'Fixed address'], ['linklocal', 'Link-local (direct cable)'], ['share', 'DHCP server']];
   var NET_WIFI = [['dhcp', 'Join a network'], ['static', 'Join, fixed address'], ['hotspot', 'Own hotspot'], ['off', 'Wi-Fi off']];
   var NET_PREFIX = [8, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30];
   T.net = null; T.netF = { iface: '', mode: 'dhcp', secs: '', pick: '', sec: 'wpa-psk', hidden: false, band: 'bg', prefix: '24' }; T.netScan = null; T.netNote = ''; T.netPlan = null;
@@ -4633,8 +4722,19 @@
     }
     return c;
   }
-  function netSsid() { var f = T.netF; return f.mode !== 'hotspot' && !f.hidden && f.pick.indexOf('n:') === 0 ? f.pick.slice(2) : $('nxnetssid').value; }
-  function netName(c) { var l = netKind() === 'wifi' ? NET_WIFI : NET_MODES; return ((l.filter(function (x) { return x[0] === c.mode; })[0] || [0, c.mode])[1]).toLowerCase(); }
+  // the network's name as the form shows it: typed where the name field is shown, else the network chosen from the
+  // scan (a name typed under Another name and then left is not sent)
+  function netTyped() { var f = T.netF; return f.mode === 'hotspot' || f.hidden || f.pick === '*'; }
+  function netSsid() { var f = T.netF; return netTyped() ? $('nxnetssid').value : f.pick.indexOf('n:') === 0 ? f.pick.slice(2) : ''; }
+  function netConn(name) { var i = netIfaces().filter(function (x) { return x.name === name; })[0]; return (i && i.kind === 'wifi' ? 'Wi-Fi (' : 'Cable (') + name + ')'; }
+  // the question before Try: the connection and, for a Wi-Fi, the network by its name
+  function netAskWhat(c) {
+    var conn = netConn(c.iface);
+    if (c.mode === 'off') return 'Switch ' + conn + ' off?';
+    if (c.mode === 'hotspot') return 'Start the hotspot "' + c.ssid + '" on ' + conn + '?';
+    if (c.ssid !== undefined) return 'Join "' + c.ssid + '"' + (c.mode === 'static' ? ' with a fixed address' : '') + ' on ' + conn + '?';
+    return 'Try ' + ((NET_MODES.filter(function (x) { return x[0] === c.mode; })[0] || [0, c.mode])[1]) + ' on ' + conn + '?';
+  }
   function drawNetwork() {
     var d = T.net, ok = !!(d && !d.why), f = T.netF, pend = ok ? d.pending : null, cw = netConfirmWhy();
     var ifs = netIfaces();
@@ -4648,7 +4748,9 @@
     var top;
     if (pend) {
       var what = pend.mode === 'hotspot' ? 'own hotspot "' + pend.ssid + '"' : pend.ssid ? 'joining "' + pend.ssid + '"' : pend.mode === 'off' ? 'Wi-Fi off' : pend.mode;
-      top = btnRow({ key: 'net-pend', cls: 'nx-allrow', name: pend.iface + ': ' + what, line: 'Goes back in ' + pend.seconds_left + ' s unless confirmed', lineCls: 'nx-warn', btns: [
+      // (counted down here from the last deadline the node said, so a read that fails does not stop it)
+      var left = T.netEnd ? Math.max(0, Math.ceil((T.netEnd - Date.now()) / 1000)) : pend.seconds_left;
+      top = btnRow({ key: 'net-pend', cls: 'nx-allrow', name: pend.iface + ': ' + what, line: 'Goes back in ' + left + ' s unless confirmed', lineCls: 'nx-warn', btns: [
         { t: 'Go back now', id: 'nxnetrevert', off: !!T.busy.netrevert, press: function () { setSend('netrevert', '/api/network/revert', {}, 'net', function () { T.netNote = ''; return ['Going back to the previous network.']; }); } },
         { t: 'Confirm', id: 'nxnetconfirm', cls: 'nx-pri', na: cw, off: !!T.busy.netconfirm, press: function () {
           if (pgNa('net', netConfirmWhy(), netConfirmWhy)) return;
@@ -4669,7 +4771,8 @@
         } },
         { t: 'Try', id: 'nxnettry', cls: 'nx-pri', off: !ok || !d.helper || !ifs.length || !!T.busy.netapply, busy: !!T.busy.netapply, press: function () {
           var c = netConfig();
-          setAsk({ key: 'net-try', what: c.mode === 'off' ? 'Switch Wi-Fi off?' : 'Try ' + c.iface + ' as ' + netName(c) + '?',
+          if (c.ssid !== undefined && !c.ssid) { setSaid('net', [c.mode === 'hotspot' ? 'Type a name for the hotspot.' : 'Choose a network, or type its name under Another name.', true]); return; }
+          setAsk({ key: 'net-try', what: netAskWhat(c),
             why: 'This connection may drop. It goes back in ' + c.revert_seconds + ' s unless confirmed.', yes: c.mode === 'off' ? 'Switch off' : 'Try it', keep: 'Keep as is',
             no: 'The network is unchanged.', from: 'nxnettry', line: 'net' }, function () {
             setSend('netapply', '/api/network/apply', c, 'net', function (x) {
@@ -4677,6 +4780,7 @@
                 : c.mode === 'static' || c.mode === 'share' ? 'If this page stops, open https://' + (c.address || '10.42.0.1') + ' and confirm.'
                 : c.ssid ? 'If this page stops, join "' + c.ssid + '", find the node there and confirm.' : 'If this page stops, find the node at its new address and confirm.';
               if (T.net && !T.net.why) T.net.pending = x.pending;
+              netDeadline(x.pending);
               $('nxnetpass').value = '';
               T.netPlan = null;
               return ['Trying it. Confirm before it goes back.'];
@@ -4686,16 +4790,17 @@
     }
     var tbox = el('div', 'nx-rows nx-list');
     tbox.appendChild(top);
-    fill($('nxnettop'), [tbox], JSON.stringify([pend, ok, d && d.helper, cw, T.busy.netapply, T.busy.netconfirm, T.busy.netrevert, T.busy.netplan, T.ask && T.ask.q.key]));
+    fillIn($('nxnettop'), [tbox]);
     // the connections
     var rows = ifs.map(function (i) {
       return actRow({ key: 'net-if-' + i.name, name: (i.kind === 'wifi' ? 'Wi-Fi (' : 'Cable (') + i.name + ')',
         line: (i.kind === 'wired' ? (i.carrier ? 'connected' : 'nothing plugged in') + (i.speed_mbps ? ' · ' + i.speed_mbps + ' Mbit/s' : '') : netWifiLine(i, d.wifi)) + ' · ' + ((i.addresses || []).join(', ') || 'no address') });
     });
     if (!rows.length) rows.push(actRow({ key: 'net-if-none', name: ok ? 'No network port found' : 'Reading...' }));
-    fill($('nxnetports'), rows, JSON.stringify([ok, ifs, ok && d.wifi]));
-    // the change: the connection, the mode, how long it waits, then what the mode needs
-    var off = !!pend || !ok;
+    fillIn($('nxnetports'), rows);
+    // the change: the connection, the mode, how long it waits, then what the mode needs; held while a change waits
+    // and while Try's question stands, as what is sent is the setting as it was when Try was pressed
+    var off = !!pend || !ok || !!(T.ask && T.ask.q.key === 'net-try');
     $('nxnetifacerow').hidden = ifs.length < 2;
     options($('nxnetiface'), ifs.map(function (i) { return [i.name, (i.kind === 'wifi' ? 'Wi-Fi (' : 'Cable (') + i.name + ')']; }), f.iface);
     options($('nxnetmode'), modes, f.mode);
@@ -4710,7 +4815,7 @@
       .concat([['*', 'Another name']]);
     options($('nxnetpick'), picks, f.pick);
     $('nxnetscan').disabled = off || !!(scan && scan.busy);
-    var typed = m === 'hotspot' || f.hidden || f.pick === '*';
+    var typed = netTyped();
     $('nxnetpickrow').hidden = $('nxnetscanrow').hidden = !join;
     $('nxnethiddenrow').hidden = !join;
     $('nxnetssidrow').hidden = !wifi || !typed;
@@ -4730,6 +4835,7 @@
     setText(plan, T.netPlan || '');
   }
   function netChanged() { T.netPlan = null; drawSetup(); }
+  function netDeadline(pend) { T.netEnd = pend && typeof pend.seconds_left === 'number' ? Date.now() + pend.seconds_left * 1000 : null; }
   $('nxnetiface').addEventListener('change', function () { T.netF.iface = $('nxnetiface').value; T.netF.secs = ''; T.netScan = null; T.netF.pick = ''; netChanged(); });
   $('nxnetmode').addEventListener('change', function () { T.netF.mode = $('nxnetmode').value; netChanged(); });
   $('nxnetsecs').addEventListener('change', function () { T.netF.secs = $('nxnetsecs').value; });
@@ -4763,20 +4869,47 @@
   // A Setup page and each popup is one step of this tab's history: the phone's back key closes the popup on top,
   // then the page, back to the Setup list, and only then leaves the panel. The steps are the panel's own (history
   // state, the address as it is), so a reload and the /#classic links are as before. A popup that does not close at
-  // the key (a save on its way) keeps its step.
+  // the key (a save on its way) keeps its step. Whenever popups open or close, by any route and any number at once,
+  // and on loading the page, the steps are made to match what is open (hsync), so the key never has a step that
+  // does nothing.
   var SHEET_CLOSE = { nxnodes: 'nxnodesclose', nxpadsheet: 'nxpadcancel', nxitem: 'nxitemclose', nxfxsheet: 'nxfxclose', nxstrobesheet: 'nxstrobeclose',
     nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel' };
-  var H = { skip: 0, then: [], restore: null };
+  var H = { skip: 0, then: [], restore: null, order: [], gen: 0 };
   function hst() { var s = history.state; return s && s.nx ? s : { nx: 1, page: null, open: [] }; }
   function hput(st, push, url) { try { history[push ? 'pushState' : 'replaceState'](st, '', url || location.href); } catch (e) { /* the steps are as they were */ } }
   function hlater(fn) { if (H.skip) H.then.push(fn); else fn(); }
-  function hback() { H.skip++; history.back(); }
+  function hrun() { var t = H.then; H.then = []; t.forEach(function (f) { f(); }); }
+  // n steps back, the panel's own: what waits for them runs when they are done (or after a second, if the browser had
+  // no such steps to go back)
+  function hback(n) {
+    n = n || 1;
+    H.skip++;
+    var me = ++H.gen;
+    history.go(-n);
+    setTimeout(function () { if (H.skip && H.gen === me) { H.skip = 0; hrun(); } }, 1000);
+  }
   function hSheets() { return Array.prototype.filter.call(document.querySelectorAll('.nx-sheet'), function (s) { return !s.hidden; }); }
+  // the popups open now, in the order they opened
+  function hOpen() {
+    var now = hSheets().map(function (s) { return s.id; });
+    H.order = H.order.filter(function (id) { return now.indexOf(id) >= 0; }).concat(now.filter(function (id) { return H.order.indexOf(id) < 0; }));
+    return H.order.slice();
+  }
+  // the steps above the page's as the popups open now: back past those that are no longer open, then one step for
+  // each popup opened since
+  function hsync() {
+    hlater(function () {
+      var st = hst(), have = st.open || [], want = hOpen(), k = 0;
+      while (k < have.length && k < want.length && have[k] === want[k]) k++;
+      if (k < have.length) { hback(have.length - k); hlater(hsync); return; }
+      for (var i = k; i < want.length; i++) hput({ nx: 1, page: st.page, open: want.slice(0, i + 1) }, true);
+    });
+  }
   // the tab's address, with the page's step kept on Setup
   function hTab(tab) {
     hlater(function () {
       var st = history.state && history.state.nx ? history.state : null;
-      if (tab !== 'setup' && st && st.page) { hback(); hlater(function () { hput(null, false, '#' + tab); }); return; }
+      if (tab !== 'setup' && st && st.page) { hback(1 + (st.open || []).length); hlater(function () { hput(null, false, '#' + tab); }); return; }
       if (tab === 'setup' && T.page && !(st && st.page)) { hput(null, false, '#' + tab); hput({ nx: 1, page: T.page, open: [] }, true); return; }
       hput(st && tab === 'setup' ? st : null, false, '#' + tab);
     });
@@ -4784,23 +4917,12 @@
   function hPage(p) {                       // a page opened: its step, or the place of the page that was open
     hlater(function () { var st = hst(); hput({ nx: 1, page: p, open: st.open || [] }, !st.page); });
   }
-  function hPageGone() { hlater(function () { if (hst().page) hback(); }); }
-  var hObs = typeof MutationObserver === 'function' ? new MutationObserver(function (list) {
-    list.forEach(function (m) {
-      var sh = m.target;
-      hlater(function () {
-        var st = hst(), open = (st.open || []).slice(), at = open.indexOf(sh.id);
-        if (!sh.hidden && at < 0) { open.push(sh.id); hput({ nx: 1, page: st.page, open: open }, true); }
-        else if (sh.hidden && at >= 0) {
-          if (at === open.length - 1) hback();
-          else { open.splice(at, 1); hput({ nx: 1, page: st.page, open: open }, false); }
-        }
-      });
-    });
-  }) : null;
+  // the page closed: its step and those of its popups (closed with it) are taken back
+  function hPageGone() { hlater(function () { var st = hst(); if (st.page) { H.order = []; hback(1 + (st.open || []).length); } }); }
+  var hObs = typeof MutationObserver === 'function' ? new MutationObserver(function () { hsync(); }) : null;
   if (hObs) Array.prototype.forEach.call(document.querySelectorAll('.nx-sheet'), function (s) { hObs.observe(s, { attributes: true, attributeFilter: ['hidden'] }); });
   window.addEventListener('popstate', function () {
-    if (H.skip) { H.skip--; if (!H.skip) { var t = H.then; H.then = []; t.forEach(function (f) { f(); }); } return; }
+    if (H.skip) { H.skip--; if (!H.skip) hrun(); return; }
     var st = hst(), open = st.open || [];
     hSheets().reverse().forEach(function (sh) {
       if (open.indexOf(sh.id) >= 0) return;
@@ -4811,10 +4933,10 @@
       if (T.page && !st.page) setClose(true);
       else if (st.page && st.page !== T.page) setOpen(st.page, null, true);
     }
-    var left = hSheets().map(function (s) { return s.id; }).filter(function (id) { return open.indexOf(id) < 0; });
-    if (left.length) hput({ nx: 1, page: T.page, open: open.concat(left) }, true);
+    hsync();                                // (a popup that stayed keeps its step; one the step names that is not open loses it)
   });
-  (function () { var st = history.state; if (st && st.nx && st.page) H.restore = st.page; })();
+  // (loaded again, with a step for a popup that is not open now: back to the step of the page)
+  (function () { var st = history.state; if (st && st.nx && st.page) H.restore = st.page; if (st && st.nx && (st.open || []).length) hsync(); })();
 
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).
@@ -4832,7 +4954,7 @@
   // (Setup, as the node and other devices leave it: each read of the open page as it falls due, while in view)
   setInterval(function () { if (setVisible()) setLoad(false); }, SET_POLL_MS);
   // (a network change that waits for its confirmation: read every second while it is in view)
-  setInterval(function () { if (setVisible() && T.page === 'network' && T.net && !T.net.why && (T.net.pending || T.net.reverting)) setLoad(false); }, 1000);
+  setInterval(function () { if (setVisible() && T.page === 'network' && T.net && !T.net.why && (T.net.pending || T.net.reverting)) { setLoad(false); drawSetup(); } }, 1000);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') { strobeLetGo(); return; }
     poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (ctlVisible()) ctlLoad(); if (setVisible()) setLoad(true);

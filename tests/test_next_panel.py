@@ -410,6 +410,24 @@ class SetupBasicsTwoTest(unittest.TestCase):
         self.assertIn(("POST", "/api/network/confirm"), support.REMOTE_DENY)
         self.assertIn("'Not through remote support: someone at the studio confirms it.'", js)
 
+    def test_names_take_what_the_node_takes_and_the_network_uses_its_terms(self):
+        from mctl import room
+        text = read("next.html")
+        for field in ("nxpsname", "nxgpname"):
+            self.assertIn('id="%s" maxlength="%d"' % (field, room.NAME_MAX), text, field)
+        for row, words in (("nxnetprefixrow", "Prefix length"), ("nxnetgwrow", "Gateway"), ("nxnetdnsrow", "DNS servers")):
+            self.assertRegex(text, r'id="%s" for="\w+" hidden><span>%s</span>' % (row, words))
+        js = read("next.js")
+        self.assertIn("['linklocal', 'Link-local (direct cable)'], ['share', 'DHCP server']", js)
+        for word in ("Router", "Name servers", "Serve addresses", "Direct cable'"):
+            self.assertNotIn(word, text + js, word)
+
+    def test_nothing_secret_stays_in_a_page_that_is_left(self):
+        js = read("next.js")
+        self.assertIn("function pgLeave() { pgHideAll(); acForget(); }", js)
+        self.assertIn("['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });", js)
+        self.assertIn("window.addEventListener('pagehide', acForget);", js)
+
     def test_no_dialog_of_the_browser_and_no_markup_written(self):
         js = code(read("next.js"))
         for word in ("confirm(", "prompt(", "alert("):
@@ -420,6 +438,10 @@ class SetupBasicsTwoTest(unittest.TestCase):
         self.assertIn("window.addEventListener('popstate'", js)
         self.assertIn("history[push ? 'pushState' : 'replaceState']", js)
         app = read("app.js")
-        self.assertIn("h('a', { class: 'btn small', id: 'visitback', href: '/next.html#setup', text: 'Back to the new panel' })", app)
+        self.assertIn("h('a', { class: 'btn small', id: 'visitback', href: '/next.html#setup', text: 'Back to the new panel', onclick: visitLeave })", app)
+        # (a visit from the new panel goes back in this tab's history; the mark is for this tab only)
+        self.assertIn("sessionStorage.setItem('mctl.visit', '1')", js)
+        self.assertIn("S.visitBack = sessionStorage.getItem('mctl.visit') === '1'; sessionStorage.removeItem('mctl.visit');", app)
+        self.assertNotIn("localStorage.setItem('mctl.visit", js)
         self.assertIn("S.visit = visit[1];", app)
         self.assertRegex(app, r"supportBanner\(\), visitBanner\(\), tzBanner\(\),")
