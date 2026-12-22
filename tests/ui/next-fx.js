@@ -462,6 +462,18 @@ async function check(o) {
         assert(of('renew').every((x) => x[1] === holds[1][1]), 'the second press renews its own');
         await tp.mouse.up();
         await until(() => (of('release').slice(-1)[0] || [])[1] === holds[1][1] || sb.log, 'letting go releases the second press');
+        // where the browser gives no capture, a pointer lifted off the button still lets go
+        await pause(300);
+        await tp.evaluate(() => { document.getElementById('nxstrobe').setPointerCapture = () => { throw new Error('no capture'); }; });
+        await tp.mouse.move(cx, cy);
+        sb.log.length = 0;
+        await tp.mouse.down();
+        await says('Strobe: flashing. Let go to stop.', 3000, tp);
+        await tp.mouse.move(cx, cy - 200, { steps: 4 });
+        await tp.mouse.up();
+        await until(() => of('release').length === 1 || sb.log, 'a lift off the button, with no capture, releases');
+        assert.strictEqual(await pressed(), 'false', 'and the button is let go');
+        await tp.evaluate(() => { delete document.getElementById('nxstrobe').setPointerCapture; });
         // renewals never overlap: a slow one is not overtaken
         await tp.mouse.move(cx, cy);
         sb.log.length = 0;

@@ -1726,6 +1726,14 @@
       if (SB.down && SB.down.id === e.pointerId) strobeCancel();
       else if (SB.held && SB.held.pointer === e.pointerId) strobeLetGo();
     });
+    // Where the capture is not given or is taken away, the lift may land off the button: the window hears it too, and
+    // a capture that is lost ends the hold, so a pointer that is gone never leaves the Strobe flashing.
+    function strobeGone(e) {
+      if (SB.down && SB.down.id === e.pointerId) strobeCancel();
+      else if (SB.held && SB.held.pointer === e.pointerId) strobeLetGo();
+    }
+    b.addEventListener('lostpointercapture', strobeGone);
+    ['pointerup', 'pointercancel'].forEach(function (ev) { window.addEventListener(ev, strobeGone, true); });
     b.addEventListener('keydown', function (e) { if (e.key !== ' ' && e.key !== 'Enter') return; e.preventDefault(); if (!e.repeat && !SB.down) strobePress(null); });
     b.addEventListener('keyup', function (e) {
       if (e.key !== ' ' && e.key !== 'Enter') return;
