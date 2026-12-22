@@ -1,0 +1,381 @@
+// SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+// SPDX-License-Identifier: Apache-2.0
+// The new panel's Library (D159, mctl/web/next.html): what the node holds by kind, Add at the top, and an item opened
+// over the whole panel from the top, against the real node of tests/ui/harness.py.
+//
+//   check(o)    o.browser: a Playwright browser; o.base: the harness's address; o.cookies: the cookies of a device
+//               paired as Owner (the checks open pages of their own with them, so the caller's page is not moved)
+//
+// tests/ui/panel.test.js runs check() with its own node, so CI holds it. To run only this file:
+//   node tests/ui/next-library.js   (needs playwright and a Chromium, as tests/ui/panel.test.js)
+//
+// What is held: the clips are the node's (GET /api/media), with where the files are on top; the kinds switch the list
+// and move nothing above it; Add sits above the list and Inputs keeps its room; a row opens the item over the whole
+// panel from the top, with what the node says of the file under its controls; Play now plays it (POST /api/play
+// {file}) and the row says Live; Add to a pad writes the pad picked from two menus (POST /api/pads); Add sends a file
+// (POST /api/media/upload) and the list has it; Rename stands in the place of Rename and Delete, and a name the node
+// refuses is said at the control with the item open; Delete asks in place and Keep deletes nothing; a refusal (403)
+// of a delete is said at the control; a Guest (a real one) plays a clip and is offered no Add, no pad, no Rename and
+// no Delete, and the node refuses the Guest's delete; at 820 and 1440 nothing is wider than the window; and none of it
+// breaks the page's policy.
+//
+// Deletes: the only file this test deletes is the one it added itself (nxlib-*.mkv in the harness's own temporary
+// media folder); the refused delete is answered by the test, not by the node. No other node or device is contacted.
+'use strict';
+
+const assert = require('assert');
+
+const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
+const MINE = 'nxlib-test.mkv', RENAMED = 'nxlib-renamed.mkv';
+const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/* eslint-disable no-undef */
+function tooWide() {
+  const out = [], w = window.innerWidth;
+  if (document.documentElement.scrollWidth > w) out.push('the page is ' + document.documentElement.scrollWidth + ' wide in a window of ' + w);
+  document.querySelectorAll('#nx *').forEach((el) => {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if (r.right > w + 0.5 || r.left < -0.5) out.push((el.id ? '#' + el.id : el.className || el.tagName) + ' ' + Math.round(r.left) + ' to ' + Math.round(r.right));
+  });
+  return out;
+}
+// Where the parts of the Library are, to see that nothing moved.
+function libPlaces() {
+  const b = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; };
+  return { place: b('nxplace'), status: b('nxstatus'), foot: b('nxfoot'), store: b('nxstore'), kinds: b('nxlibkinds'), add: b('nxlibadd'), refresh: b('nxlibrefresh'), msg: b('nxlibmsg'), list: b('nxliblist').slice(0, 3) };
+}
+// The rows of the list: [name, meta, the word at the right]
+function rowsShown() {
+  return Array.from(document.querySelectorAll('#nxliblist .nx-row')).map((r) => [(r.querySelector('b') || {}).textContent || '', Array.from(r.querySelectorAll('i')).map((i) => i.textContent).join(' '),
+    (r.querySelector('.nx-chev, .nx-chip') || {}).textContent || '']);
+}
+function itemShown() {
+  const vis = (id) => { const e = document.getElementById(id); return !!e && !e.hidden && e.getClientRects().length > 0; };
+  const top = (id) => Math.round(document.getElementById(id).getBoundingClientRect().top);
+  const s = document.getElementById('nxitem').getBoundingClientRect(), p = document.getElementById('nx').getBoundingClientRect();
+  return { open: vis('nxitem'), fills: [Math.round(s.top - p.top), Math.round(s.left - p.left), Math.round(s.width - p.width), Math.round(s.height - p.height)],
+    head: document.getElementById('nxitemhead').textContent, play: vis('nxitemplay'), add: vis('nxitemaddrow'), rename: vis('nxitemrename'), del: vis('nxitemdelete'),
+    edit: vis('nxitemedit'), naming: vis('nxitemnamerow'), asking: vis('nxitemask'), msg: document.getElementById('nxitemmsg').textContent,
+    facts: Array.from(document.querySelectorAll('#nxitemfacts .nx-fact')).map((r) => [r.children[0].textContent, r.children[1].textContent]),
+    tops: { edit: vis('nxitemedit') ? top('nxitemedit') : null, naming: vis('nxitemnamerow') ? top('nxitemnamerow') : null, asking: vis('nxitemask') ? top('nxitemask') : null, add: vis('nxitemaddrow') ? top('nxitemaddrow') : null } };
+}
+/* eslint-enable no-undef */
+
+async function check(o) {
+  const { browser, base, cookies } = o;
+  const problems = [];
+  // 403: the refused delete this test answers itself; 409: NDI input is off on the harness (Inputs says so in the
+  // node's words) and the name that is taken; 422: the node cannot read the made-up file it was given; 503: a player
+  // that has not started yet, when this file runs alone.
+  const expected = /status of (403|409|422|503)/;
+  const watch = (pg, who) => {
+    pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
+    pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
+  };
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  await ctx.addCookies(cookies);
+  const page = await ctx.newPage();
+  require('./routes').patchUnroute(page);
+  watch(page, 'Library');
+  const post = (path, body) => ctx.request.post(base + path, { data: body, headers: HEADERS }).then((r) => r.status());
+  const get = (path) => ctx.request.get(base + path).then((r) => r.json());
+  const files = async () => (await get('/api/media')).files;
+  const says = (text, ms, pg) => (pg || page).waitForFunction((t) => document.getElementById('nxstatus').textContent === t, text, { timeout: ms || 8000 })
+    .catch(async () => { throw new Error('the status line should say ' + JSON.stringify(text) + ', it says ' + JSON.stringify(await (pg || page).textContent('#nxstatus'))); });
+  const itemSays = (text, ms) => page.waitForFunction((t) => document.getElementById('nxitemmsg').textContent === t, text, { timeout: ms || 8000 })
+    .catch(async () => { throw new Error('the item should say ' + JSON.stringify(text) + ', it says ' + JSON.stringify(await page.textContent('#nxitemmsg'))); });
+  const sent = [];
+  const track = (pg, into) => pg.on('request', (q) => {
+    if (q.method() !== 'POST' || !/\/api\/(play|pads|media\/(upload|rename|delete|info)|shaders(\/play)?)$/.test(new URL(q.url()).pathname)) return;
+    const u = new URL(q.url());
+    into.push([u.pathname + u.search, /upload$/.test(u.pathname) ? null : q.postDataJSON()]);
+  });
+  track(page, sent);
+  const kind = (k, pg) => (pg || page).click('#nxlibkinds button[data-k="' + k + '"]');
+  const rowOf = (name) => '#nxliblist button.nx-row:has(b:text-is("' + name + '"))';
+  const open = async (name, pg) => {
+    await (pg || page).click(rowOf(name));
+    await (pg || page).waitForSelector('#nxitem:not([hidden])', { timeout: 5000 });
+  };
+  const shut = (pg) => (pg || page).waitForSelector('#nxitem', { state: 'hidden', timeout: 5000 });
+  const listHas = (name, yes) => page.waitForFunction(([n, y]) => Array.from(document.querySelectorAll('#nxliblist .nx-row b')).some((b) => b.textContent === n) === y, [name, yes], { timeout: 8000 })
+    .catch(() => { throw new Error('the list should ' + (yes ? '' : 'not ') + 'have ' + name); });
+
+  const before = { pads: (await get('/api/pads')).banks, mix: (await get('/api/status')).mix };
+  const BANK = 2, PAD = 13;          // C14, put back at the end
+  let guestId = null, wasLocked = null;
+  try {
+    for (const f of [MINE, RENAMED]) assert(!(await files()).includes(f), f + ' is not on the node before the test');
+    assert.strictEqual(await post('/api/pads', { bank: BANK, index: PAD, label: '', file: '', ending: 'loop' }), 200);
+    assert.strictEqual(await post('/api/mix', { transition: 'cut', duration: 1 }), 200);
+
+    await page.goto(base + '/next.html#library');
+    await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxliblist button.nx-row').length > 0, null, { timeout: 10000 });
+    assert.strictEqual(await page.textContent('#nxname'), 'Library');
+
+    // -- the clips are the node's; where the files are is on top; Add is above the list --
+    const shown = await page.evaluate(rowsShown);
+    const names = shown.map((r) => r[0]);
+    assert(names.includes('intro') && names.includes('tunnel'), 'the clips of the node are listed: ' + JSON.stringify(shown));
+    const intro = shown.find((r) => r[0] === 'intro');
+    assert(/^MKV · [0-9.]+ (KB|MB)$/.test(intro[1]) && intro[2] === 'Open', 'a clip says its type and size, and Open: ' + JSON.stringify(intro));
+    assert.strictEqual(await page.textContent('#nxstorename'), 'This node');
+    assert(/ free · largest file /.test(await page.textContent('#nxstoreline')), 'where the files are says the free space: ' + await page.textContent('#nxstoreline'));
+    assert.strictEqual(await page.textContent('#nxlibadd'), 'Add clips');
+    const first = await page.evaluate(libPlaces);
+    assert(first.add[1] < first.list[1] && first.refresh[1] === first.add[1], 'Add and Refresh are on one line above the list');
+    assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the Library at 390 is not wider than the window');
+
+    // -- the kinds switch the list and nothing above it moves; Inputs keeps the room of Add --
+    for (const [k, word] of [['stills', 'Add stills'], ['inputs', null], ['shaders', 'Add shaders'], ['clips', 'Add clips']]) {
+      await kind(k);
+      assert.strictEqual(await page.getAttribute('#nxlibkinds button[data-k="' + k + '"]', 'aria-pressed'), 'true');
+      const now = await page.evaluate(libPlaces);
+      assert.deepStrictEqual([now.place, now.status, now.store, now.kinds, now.add, now.refresh, now.msg, now.list], [first.place, first.status, first.store, first.kinds, first.add, first.refresh, first.msg, first.list], k + ' moves nothing above the list');
+      if (word) assert.strictEqual(await page.textContent('#nxlibadd'), word);
+      else assert.strictEqual(await page.evaluate(() => getComputedStyle(document.getElementById('nxlibadd')).visibility), 'hidden', 'Inputs adds nothing, and keeps its room');
+      if (k === 'stills') assert.deepStrictEqual(await page.evaluate(rowsShown), [['', 'No stills on the node yet.', '']]);
+      if (k === 'inputs') {
+        const rows = await page.evaluate(rowsShown);
+        assert(rows.length >= 1 && rows.every((r) => r[0] === '' || r[1].startsWith('NDI') || r[1].startsWith('Capture')), 'Inputs lists NDI sources and capture devices, or says why not: ' + JSON.stringify(rows));
+      }
+      if (k === 'shaders') {
+        const rows = await page.evaluate(rowsShown);
+        assert(rows.length >= 1, 'Shaders lists the node\'s shaders or says they are off');
+        const one = rows.find((r) => r[2] === 'Open' && !/Cannot be shown/.test(r[1]));
+        if (one) {
+          await open(one[0]);
+          const it = await page.evaluate(itemShown);
+          assert.strictEqual(it.play, true, 'a shader has Play now');
+          assert.strictEqual(it.add, true, 'and Add to a pad');
+          assert(it.facts.some((f) => f[0] === 'File' && /\.fs$/.test(f[1])), 'and says its file');
+          if (!it.edit) assert.strictEqual(it.rename, false, 'a shader of the node has no Rename');
+          await page.click('#nxitemclose');
+          await shut();
+        }
+      }
+    }
+
+    // -- an item opens over the whole panel from the top; Play now plays it --
+    await open('intro');
+    let it = await page.evaluate(itemShown);
+    assert.deepStrictEqual(it.fills, [0, 0, 0, 0], 'the item fills the panel from the top');
+    assert.strictEqual(it.head, 'intro');
+    assert.deepStrictEqual([it.play, it.add, it.edit, it.rename, it.del, it.naming, it.asking], [true, true, true, true, true, false, false], 'an Owner has every control of a clip');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#nxitemfacts .nx-fact')).some((r) => r.children[0].textContent === 'Picture'), null, { timeout: 8000 })
+      .catch(async () => { throw new Error('the node says what is in the clip: ' + JSON.stringify((await page.evaluate(itemShown)).facts)); });
+    it = await page.evaluate(itemShown);
+    assert(it.facts.some((f) => f[0] === 'File' && f[1] === 'intro.mkv'), 'the item says its file');
+    assert(it.facts.some((f) => f[0] === 'Sound'), 'and its sound');
+    assert.deepStrictEqual(await page.evaluate(() => document.activeElement.id), 'nxitemclose', 'the cursor is in the item');
+    sent.length = 0;
+    await page.click('#nxitemplay');
+    await says('Playing intro (Cut).');
+    await shut();
+    assert.deepStrictEqual(sent.filter((s) => s[0] === '/api/play'), [['/api/play', { file: 'intro.mkv' }]], 'Play now plays the file');
+    assert(/intro\.mkv$/.test((await get('/api/status')).player.path), 'the node plays it');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#nxliblist .nx-row')).some((r) => r.querySelector('b').textContent === 'intro' && (r.querySelector('.nx-chip') || {}).textContent === 'Live'), null, { timeout: 5000 })
+      .catch(() => { throw new Error('the row of what plays says Live'); });
+    assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'Live in a row moves nothing');
+
+    // -- Escape closes the item and the cursor goes back to its row --
+    await open('tunnel');
+    await page.keyboard.press('Escape');
+    await shut();
+    assert.strictEqual(await page.evaluate(() => (document.activeElement.querySelector('b') || {}).textContent), 'tunnel', 'the cursor is back on the row');
+
+    // -- Add to a pad: the bank and the pad from menus --
+    await open('tunnel');
+    await page.selectOption('#nxitembank', String(BANK));
+    await page.selectOption('#nxitempad', String(PAD));
+    assert.strictEqual(await page.textContent('#nxitemadd'), 'Add to C14');
+    assert(/^C14 · Empty$/.test(await page.evaluate(() => { const s = document.getElementById('nxitempad'); return s.options[s.selectedIndex].textContent; })), 'the pad menu says what each pad holds');
+    sent.length = 0;
+    await page.click('#nxitemadd');
+    await says('Pad C14 now plays tunnel.');
+    await shut();
+    assert.deepStrictEqual(sent, [['/api/pads', { bank: BANK, index: PAD, label: 'tunnel', file: 'tunnel.mkv', ending: 'loop' }]], 'one write of the pad');
+    assert.deepStrictEqual((await get('/api/pads')).banks[BANK].pads[PAD], { label: 'tunnel', file: 'tunnel.mkv', ending: 'loop' }, 'the node holds it');
+    await open('tunnel');
+    await page.selectOption('#nxitembank', String(BANK));
+    await page.selectOption('#nxitempad', String(PAD));
+    assert.strictEqual(await page.textContent('#nxitemadd'), 'Replace C14', 'a pad that holds something is replaced, and the button says so');
+    assert(it.facts && (await page.evaluate(itemShown)).facts.some((f) => f[0] === 'Pads' && /C14/.test(f[1])), 'the item says which pads hold it');
+    await page.click('#nxitemclose');
+    await shut();
+
+    // -- Add: a file goes to the node, and the list has it --
+    sent.length = 0;
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#nxlibadd')]);
+    assert.strictEqual(chooser.isMultiple(), true);
+    await chooser.setFiles({ name: MINE, mimeType: 'video/x-matroska', buffer: Buffer.from('not a real clip, only for the Library test') });
+    await says(MINE + ' added.');
+    assert.strictEqual(await page.textContent('#nxlibmsg'), MINE + ' added.', 'the line under Add says it too');
+    assert.deepStrictEqual(sent.map((s) => s[0]), ['/api/media/upload?name=' + MINE], 'one upload, by the server\'s own route');
+    await listHas('nxlib-test', true);
+    assert((await files()).includes(MINE), 'the node has the file');
+    assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'Add moves nothing above the list');
+
+    // -- Rename: in the place of Rename and Delete; a name that is taken is said at the control --
+    await open('nxlib-test');
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#nxitemfacts .nx-fact')).some((r) => r.children[0].textContent === 'Details' && r.children[1].textContent !== 'Reading...'), null, { timeout: 8000 })
+      .catch(() => { throw new Error('a file the node cannot read says so in its details'); });
+    it = await page.evaluate(itemShown);
+    const editTop = it.tops.edit, addTop = it.tops.add;
+    await page.click('#nxitemrename');
+    it = await page.evaluate(itemShown);
+    assert.deepStrictEqual([it.naming, it.edit, it.tops.naming, it.tops.add], [true, false, editTop, addTop], 'the name stands where Rename and Delete were, and nothing moves');
+    assert.strictEqual(await page.inputValue('#nxitemname'), 'nxlib-test');
+    assert.strictEqual(await page.textContent('#nxitemext'), '.mkv');
+    await page.fill('#nxitemname', 'tunnel');
+    await page.click('#nxitemnamesave');
+    await itemSays('A file with that name already exists');
+    it = await page.evaluate(itemShown);
+    assert.deepStrictEqual([it.open, it.naming], [true, true], 'a refused name keeps the item open with the name');
+    assert((await files()).includes('tunnel.mkv') && (await files()).includes(MINE), 'nothing was overwritten');
+    await page.fill('#nxitemname', 'nxlib-renamed');
+    await page.keyboard.press('Enter');
+    await says('nxlib-test is now nxlib-renamed.');
+    await shut();
+    await listHas('nxlib-renamed', true);
+    assert(!(await files()).includes(MINE) && (await files()).includes(RENAMED), 'the node renamed it');
+
+    // -- Delete: asks in place; Keep deletes nothing; a refusal is said at the control; Delete deletes this file only --
+    await open('nxlib-renamed');
+    await page.click('#nxitemdelete');
+    it = await page.evaluate(itemShown);
+    assert.deepStrictEqual([it.asking, it.edit, it.tops.asking], [true, false, editTop], 'the question stands where Rename and Delete were');
+    assert.strictEqual(await page.textContent('#nxitemaskq'), 'Delete nxlib-renamed? This cannot be undone.');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxitemkeep', 'the cursor is on Keep');
+    await page.click('#nxitemkeep');
+    await itemSays('Nothing was deleted.');
+    assert((await files()).includes(RENAMED), 'Keep deletes nothing');
+    const refuse = (route) => route.fulfill({ status: 403, json: { error: 'operator access needed' } });
+    await page.route('**/api/media/delete', refuse);
+    await page.click('#nxitemdelete');
+    await page.click('#nxitemdelyes');
+    await itemSays('Operator access needed');
+    assert.strictEqual((await page.evaluate(itemShown)).open, true, 'a refused delete keeps the item open with the words');
+    await page.unroute('**/api/media/delete', refuse);
+    assert((await files()).includes(RENAMED), 'the refused delete deleted nothing');
+    sent.length = 0;
+    await page.click('#nxitemdelyes');
+    await says('nxlib-renamed deleted.');
+    await shut();
+    await listHas('nxlib-renamed', false);
+    assert.deepStrictEqual(sent.filter((s) => /delete/.test(s[0])), [['/api/media/delete', { name: RENAMED }]], 'the one delete is of the file this test added');
+    assert(!(await files()).includes(RENAMED));
+    assert((await files()).includes('intro.mkv') && (await files()).includes('tunnel.mkv'), 'the node\'s own clips are there');
+
+    // -- wider panels: nothing wider than the window; from 760 the kinds and the buttons are on one line --
+    for (const [w, h] of [[820, 1180], [1440, 900], [320, 700]]) {
+      await page.setViewportSize({ width: w, height: h });
+      await pause(200);
+      assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the Library at ' + w + ' is not wider than the window');
+      const p = await page.evaluate(libPlaces);
+      if (w >= 760) assert(Math.abs(p.kinds[1] - p.add[1]) < 12 && p.add[0] > p.kinds[0] + p.kinds[2], 'at ' + w + ' Add stands beside the kinds');
+      await open('intro');
+      assert.deepStrictEqual((await page.evaluate(itemShown)).fills, [0, 0, 0, 0], 'the item fills the panel at ' + w);
+      assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the item at ' + w + ' is not wider than the window');
+      await page.click('#nxitemclose');
+      await shut();
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+
+    // -- a Guest, a real one: plays a clip; no Add, no pad, no Rename, no Delete; the node refuses the Guest's delete --
+    wasLocked = (await get('/api/status')).guest_controls.locked === true;
+    if (wasLocked) assert.strictEqual(await post('/api/guests', { locked: false }), 200);
+    const invite = await ctx.request.post(base + '/api/devices/invite', { data: { name: 'library guest', role: 'view' }, headers: HEADERS });
+    assert.strictEqual(invite.status(), 200, 'a guest link is made');
+    const made = await invite.json();
+    guestId = made.device.id;
+    const gctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      await gctx.addCookies([{ name: 'mctl_token', value: made.token, url: base }]);
+      const gp = await gctx.newPage();
+      watch(gp, 'the Guest');
+      const gsent = [], gasked = [];
+      track(gp, gsent);
+      gp.on('request', (q) => { if (q.method() === 'GET') gasked.push(new URL(q.url()).pathname); });
+      await gp.goto(base + '/next.html#library');
+      await gp.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxliblist button.nx-row').length > 0, null, { timeout: 10000 });
+      assert.strictEqual((await (await gctx.request.get(base + '/api/status')).json()).reach, 'guest', 'the node says this device is a Guest');
+      assert.strictEqual(await gp.isVisible('#nxlibadd'), false, 'a Guest has no Add');
+      assert.strictEqual(await gp.isVisible('#nxlibrefresh'), true, 'and has Refresh');
+      assert(!gasked.includes('/api/ndi'), 'the NDI sources, which the node gives an Operator, are not asked for');
+      await open('intro', gp);
+      const g = await gp.evaluate(itemShown);
+      assert.deepStrictEqual([g.play, g.add, g.edit, g.naming, g.asking], [true, false, false, false, false], 'a Guest plays and nothing else');
+      await gp.click('#nxitemplay');
+      await says('Playing intro (Cut).', 8000, gp);
+      assert.deepStrictEqual(gsent.filter((s) => s[0] === '/api/play'), [['/api/play', { file: 'intro.mkv' }]], 'a Guest plays a clip in a form the node takes from a Guest');
+      const direct = await gctx.request.post(base + '/api/media/delete', { data: { name: 'nxlib-none.mkv' }, headers: HEADERS });
+      assert.strictEqual(direct.status(), 403, 'the node refuses a Guest who deletes');
+      const up = await gctx.request.post(base + '/api/media/upload?name=nxlib-guest.mkv', { data: Buffer.from('x'), headers: { 'Content-Type': 'application/octet-stream', 'X-MCTL-Request': '1' } });
+      assert.strictEqual(up.status(), 403, 'and one who adds a file');
+      assert(!(await files()).includes('nxlib-guest.mkv'));
+    } finally {
+      await gctx.close().catch(() => {});
+    }
+
+    const csp = problems.filter((t) => /Content Security Policy|Refused to/i.test(t));
+    assert.deepStrictEqual(csp, [], 'the Library breaks the policy of its page: ' + csp.join('; '));
+    assert.deepStrictEqual(problems, [], 'the Library printed problems: ' + problems.join('; '));
+  } catch (e) {
+    let seen = null;
+    try { seen = await Promise.race([page.evaluate(() => ({ url: location.href, status: (document.getElementById('nxstatus') || {}).textContent, item: (document.getElementById('nxitemmsg') || {}).textContent, body: document.body.innerText.slice(0, 500) })), pause(3000)]); } catch (x) { seen = null; }
+    e.message = 'the new panel, Library: ' + e.message + ' | the page: ' + JSON.stringify(seen);
+    throw e;
+  } finally {
+    // put back what was changed, whatever happened (each by itself: one that fails does not stop the others). The only
+    // files taken away are the ones this test added.
+    const quiet = (p) => p.catch(() => {});
+    if (guestId) await quiet(post('/api/devices/revoke', { id: guestId }));
+    if (wasLocked) await quiet(post('/api/guests', { locked: true }));
+    await quiet(post('/api/pads', Object.assign({ bank: BANK, index: PAD }, before.pads[BANK].pads[PAD])));
+    await quiet(post('/api/mix', { transition: before.mix.transition, duration: before.mix.duration }));
+    const left = await files().catch(() => []);
+    for (const f of [MINE, RENAMED]) if (left.includes(f)) await quiet(post('/api/media/delete', { name: f }));
+    await ctx.close().catch(() => {});
+  }
+}
+
+module.exports = { check };
+
+// Run alone: a node of the harness, a device paired with its PIN, the checks, and the node stopped again.
+if (require.main === module) {
+  const { chromium } = require('playwright');
+  const { spawn } = require('child_process');
+  const path = require('path');
+  (async () => {
+    const server = spawn(process.env.PYTHON || 'python3', [path.join(__dirname, 'harness.py')], { cwd: path.join(__dirname, '..', '..'), stdio: ['ignore', 'pipe', 'inherit'] });
+    process.on('exit', () => { server.kill(); });
+    let failed = false, browser = null;
+    try {
+      const info = await new Promise((resolve, reject) => {
+        let buf = '';
+        const late = setTimeout(() => reject(new Error('the harness did not start in 60 s')), 60000);
+        server.stdout.on('data', (d) => { buf += d; if (buf.includes('\n')) { clearTimeout(late); resolve(JSON.parse(buf.split('\n')[0])); } });
+        server.on('exit', (c) => { clearTimeout(late); reject(new Error('harness exited ' + c)); });
+      });
+      const base = 'http://127.0.0.1:' + info.port;
+      browser = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined });
+      const jar = await browser.newContext();
+      const r = await jar.request.post(base + '/api/pair', { data: { pin: info.pin, name: 'library test' }, headers: HEADERS });
+      assert.strictEqual(r.status(), 200, 'the test device pairs with the PIN');
+      const cookies = await jar.cookies();
+      await jar.close();
+      await check({ browser, base, cookies });
+      console.log('new panel Library: OK');
+    } catch (e) {
+      failed = true;
+      console.error('FAILED:', e.message);
+    } finally {
+      if (browser) await browser.close().catch(() => {});
+      server.kill();
+      await new Promise((done) => { if (server.exitCode !== null || server.signalCode !== null) done(); else { server.once('exit', done); setTimeout(done, 10000); } });
+    }
+    process.exit(failed ? 1 : 0);
+  })();
+}

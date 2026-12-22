@@ -12,7 +12,7 @@ import os
 import re
 import unittest
 
-from mctl import server, themes
+from mctl import policy, server, themes
 from tests import test_page_files as pages
 from tests.test_webapp import Head, RealPanel
 
@@ -54,8 +54,8 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(re.findall(r'aria-selected="true"', text), ['aria-selected="true"'])       # one tab is open, the first
         self.assertEqual(re.findall(r'<button type="button" class="nx-hold[^"]*" id="(\w+)"', text), ["nxstop", "nxpause", "nxfade", "nxblack"])
         # the way back is a link that needs no script: the classic panel forgets the choice at #classic. Setup has it,
-        # and so has every screen that is not built yet (Play is built: D156 to D158)
-        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 3)
+        # and so has every screen that is not built yet (Play is built: D156 to D158; the Library: D159)
+        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 2)
         self.assertIn("location.hash === '#classic'", read("app.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
@@ -71,13 +71,22 @@ class NextFilesTest(unittest.TestCase):
         with open(api_mod.__file__, encoding="utf-8") as f:
             routes = set(re.findall(r'\("(GET|POST)", "(/api/[a-z/]+)"\)', f.read()))
         asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/]+)'", read("next.js")))
-        asked |= {("POST", path) for path in re.findall(r"act\('(/api/[a-z/]+)'", read("next.js"))}
+        asked |= {("POST", path) for path in re.findall(r"(?:act|itemPost)\('(/api/[a-z/]+)'", read("next.js"))}
         self.assertEqual(asked, {("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
                                  ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout"),
                                  # Play, Live: the pads, their sources, the transition (the volume is /api/control)
                                  ("GET", "/api/pads"), ("POST", "/api/pads"), ("POST", "/api/play"), ("POST", "/api/mix"),
-                                 ("GET", "/api/media"), ("GET", "/api/shaders"), ("GET", "/api/ndi")})
+                                 ("GET", "/api/media"), ("GET", "/api/shaders"), ("GET", "/api/ndi"),
+                                 # the Library (D159): its lists, what the node says of a file, Add, Rename and Delete
+                                 ("GET", "/api/inputs"), ("POST", "/api/media/info"), ("POST", "/api/shaders"), ("POST", "/api/media/rename")})
         self.assertEqual(asked - routes, set())
+        # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
+        # one the server answers itself
+        named = set(re.findall(r"'(/api/[a-z/.]+)'", code(read("next.js"))))
+        outside = {path for _, path in policy.OUTSIDE}
+        self.assertEqual(named - {path for _, path in routes} - outside, set())
+        self.assertIn("/api/media/delete", named)
+        self.assertIn("/api/shaders/play", named)
 
     def test_play_has_the_now_panel_four_pages_and_the_pads_and_no_beat_sync(self):
         text = read("next.html")
@@ -116,6 +125,45 @@ class NextFilesTest(unittest.TestCase):
         self.assertRegex(sheet, r'<label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset">')
         self.assertRegex(read("next.css"), r"\.nx-sl\.nx-off \{ visibility: hidden; \}")
         self.assertRegex(play, r'<p id="nxpadhow" hidden>Hold the pad, or open its context menu, to choose its source\.</p>')
+
+    def test_the_library_has_its_kinds_add_at_the_top_and_an_item_popup(self):
+        text = read("next.html")
+        lib = text[text.index('id="nx-library"'):text.index('id="nx-control"')]
+        self.assertEqual(re.findall(r'data-k="(\w+)"[^>]*>([^<]+)<', lib), [("clips", "Clips"), ("stills", "Stills"), ("inputs", "Inputs"), ("shaders", "Shaders")])
+        # where the files are first, then the kinds, then Add and Refresh, then the line kept for what Add says, then the list
+        order = [lib.index('id="%s"' % part) for part in ("nxstore", "nxlibkinds", "nxlibadd", "nxlibrefresh", "nxlibmsg", "nxliblist")]
+        self.assertEqual(order, sorted(order))
+        self.assertRegex(lib, r'<input type="file" id="nxlibfile" multiple hidden ')
+        self.assertNotIn("data-classic", lib)
+        item = text[text.index('id="nxitem"'):]
+        self.assertRegex(item, r'^id="nxitem" role="dialog" aria-modal="true" aria-labelledby="nxitemhead" hidden>')
+        order = [item.index('id="%s"' % part) for part in ("nxitemclose", "nxitemplay", "nxitemaddrow", "nxitemedit", "nxitemnamerow", "nxitemask", "nxitemmsg", "nxitemfacts")]
+        self.assertEqual(order, sorted(order), "the controls at the top, what the node says of the item under them")
+        # the pad is picked from menus; the one field to type in is a new name, which the node cannot know
+        add = item[item.index('id="nxitemaddrow"'):item.index('id="nxitemedit"')]
+        self.assertEqual(re.findall(r'<select[^>]* id="(\w+)"', add), ["nxitembank", "nxitempad"])
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxitemname"])
+        for row in ("nxitemnamerow", "nxitemask"):
+            self.assertRegex(item, r'id="%s"[^>]* hidden>' % row)
+        # the first release is what the node does today: no playlists, no energy, no pictures of the files
+        js = read("next.js")
+        part = js[js.index("// ---- Library"):js.index("// ---- start")]
+        for words in (lib + item, part):
+            self.assertNotRegex(words, r"(?i)play next|playlist|energy|thumb")
+        self.assertIn("var ASK_MS = 20000;", js)
+
+    def test_the_library_adds_files_by_the_route_the_server_answers_and_the_types_the_node_takes(self):
+        from mctl import mediadrive
+        js = read("next.js")
+        self.assertIn("var UPLOAD = '/api/media/upload';", js)
+        self.assertEqual(policy.OUTSIDE[("POST", "/api/media/upload")], "live")
+        accept = dict(re.findall(r"(clips|stills|shaders): '([^']+)'", js[js.index("var ACCEPT"):js.index("var ONE")]))
+
+        def ends(k):
+            return {x for x in accept[k].split(",") if x.startswith(".")}
+        self.assertEqual(ends("stills"), set(mediadrive.IMAGE_EXTENSIONS))
+        self.assertEqual(ends("clips"), set(mediadrive.VIDEO_EXTENSIONS + mediadrive.AUDIO_EXTENSIONS))
+        self.assertEqual(ends("shaders"), {".fs"})
 
     def test_the_script_and_the_node_agree_on_what_a_still_is(self):
         from mctl import mediadrive

@@ -658,7 +658,7 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame and Play's Live page:
+`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live page and the Library:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -666,7 +666,7 @@ every role has it. While the choice is kept the node's address opens the new pan
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
-  in the address (`#play`). Library and Control say that the screen comes later, each with a link to this panel.
+  in the address (`#play`). Control says that the screen comes later, with a link to this panel.
   Setup has the row `#nxclassic` "Classic panel".
 - **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
   what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
@@ -692,6 +692,27 @@ every role has it. While the choice is kept the node's address opens the new pan
   being a picture file, `GET /api/ndi`, `GET /api/shaders` with the preset a shader starts with, `#nxpadpreset`); and
   the list (`#nxpadlist`), where a tap chooses a row. Nothing is written before Save: one `POST /api/pads` in the form
   this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open.
+- **Library** (`#nx-library`, D159): where the files are (`#nxstore`: This node or Media drive and its label, the free
+  space and the largest file, or the drive's own sentence), the kinds (`#nxlibkinds`: Clips, Stills, Inputs, Shaders),
+  Add and Refresh (`#nxlibadd`, "Add clips", "Add stills", "Add shaders"; kept in its room and not shown on Inputs;
+  `#nxlibrefresh`), a line kept for what Add says with a 2 px bar of its progress (`#nxlibmsg`, `#nxlibbar`), and the
+  rows (`#nxliblist`: the name, the type and size or a shader's load and presets or an input's sender, and Open, or Live
+  for what plays). The lists are read when the tab is opened and at Refresh: `GET /api/media` (Clips and Stills, a still
+  being a picture file), `GET /api/shaders`, `GET /api/inputs` (capture devices) and, for an Operator and an Owner,
+  `GET /api/ndi`. Add sends each chosen file in turn: clips and stills to `POST /api/media/upload?name=`, shaders as
+  `POST /api/shaders {action: upload}`. Operator and up; a Guest has Refresh only.
+- **An item of the Library** (`#nxitem`, a dialog over the whole panel from the top; Close, Escape): the name and its
+  kind, then Play now (`#nxitemplay`; `POST /api/play {file}`, `{ndi}` or `{capture: {device, mode}}` with the picture
+  size from `#nxitemmode`, or `POST /api/shaders/play {id}`), Add to a pad (`#nxitembank`, `#nxitempad`, a menu each, the
+  pads saying what they hold; `#nxitemadd` "Add to C3" or "Replace C3"; one `POST /api/pads`; not for a capture device),
+  Rename and Delete (`#nxitemedit`; Rename for a clip or a still, Delete also for an added shader). Rename puts the new
+  name in their place (`#nxitemnamerow`, the stem typed, the file's type kept; `POST /api/media/rename`); Delete puts
+  the question there (`#nxitemask`, Keep and Delete, 20 seconds, then "Nothing was deleted."; `POST /api/media/delete`
+  or `POST /api/shaders {action: delete}`). Under them a line for the node's answers (`#nxitemmsg`) and what the node
+  says of the item (`#nxitemfacts`: for a file its name, size, folder and, from `POST /api/media/info`, picture, sound,
+  length, format and notes; for a shader its problem, description, load, kind, presets, credit; for an NDI source where
+  it comes from and whether it is on the network; the pads that hold it). An Owner and an Operator have all of it; a
+  Guest with open controls has Play now for clips, stills and shaders only; a watching device reads.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
@@ -707,4 +728,6 @@ Widths, asked of the panel (`app`): the column is at most 480 px under 600, 720 
 the panel. Under 380 the strip is 13 px with smaller gaps. The page is as tall as the window and only the open screen
 scrolls. From 760 px the Now panel is one band with Transition and Volume always in view and no More, and the pads are
 as large as the height allows so that the sixteen stay in view; the mock-up's second column, its tabs beside the strip
-and its rail are not built. Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js` and `tests/ui/next-live.js`.
+and its rail are not built. From 760 px the Library's kinds and its two buttons share a line; the mock-up's popup with a
+bottom edge of its own and its list beside the opened item from 1200 px are not built. Held by `tests/test_next_panel.py`,
+`tests/ui/next-frame.js`, `tests/ui/next-live.js` and `tests/ui/next-library.js`.

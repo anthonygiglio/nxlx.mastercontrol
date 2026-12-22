@@ -6516,6 +6516,14 @@ function startServer(env) {          // env: more for the harness's environment 
     }
 
     {
+      // The Library of the new panel (D159, tests/ui/next-library.js): the kinds, Add at the top, an item over the whole
+      // panel, Play now, Add to a pad, Rename, Delete with its question, a real Guest. It deletes only the file it added,
+      // and puts back the pad and the transition it changed.
+      await require('./next-library').check({ browser, base, cookies: await page.context().cookies() });
+      console.log('new panel Library: the kinds, Add, an item, Play now, Add to a pad, Rename, Delete, a Guest');
+    }
+
+    {
       // A file of the page that the box does not deliver (D68, tests/ui/delivery.js): asked for again, and said when it
       // still does not come. On a page of its own, whose console (the withheld files, by design) is not this test's.
       const fresh = async () => {
