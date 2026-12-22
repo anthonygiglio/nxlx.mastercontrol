@@ -328,7 +328,7 @@ How these seven were chosen: see "The survey of ISF-Files" below.
 
 ### Adding more ISF files to a box
 
-Mix > Shaders and Vibes > **Upload an ISF shader** (full access), one `.fs` file at a time, at most 32 KB and 24 inputs; an upload is in the library and can be played at once, and joins Vibes only when its switch puts it into the active set. Generators from ISF-Files, from https://editor.isf.video or from VDMX go in this way as long as they draw from nothing in one pass (see the table below for what is refused, and why). A file may have comments before its JSON header, such as credit lines ([what a file may start with](#what-a-file-may-start-with)); they are kept in the stored file. A file that is refused says why and is not stored. Take care of the licence yourself: many ISF files on the web are ports of shaders published under terms that forbid commercial use.
+Mix > Shaders and Vibes > **Upload an ISF shader** (an Operator or an Owner, D80), one `.fs` file at a time, at most 32 KB and 24 inputs; an upload is in the library and can be played at once, and joins Vibes only when its switch puts it into the active set. Generators from ISF-Files, from https://editor.isf.video or from VDMX go in this way as long as they draw from nothing in one pass (see the table below for what is refused, and why). A file may have comments before its JSON header, such as credit lines ([what a file may start with](#what-a-file-may-start-with)); they are kept in the stored file. A file that is refused says why and is not stored. Take care of the licence yourself: many ISF files on the web are ports of shaders published under terms that forbid commercial use.
 
 A **filter** (a file with a picture input called `inputImage`) goes in on Mix, in the Effects card: **+ Add an effect file (.fs)**, under the same limits, and is refused with its reason if it needs more than the playing picture ([Effects](#effects)).
 
@@ -1011,7 +1011,7 @@ A bad shader must never leave a broken show. Before a shader the GPU has not yet
 
 With a player that has no GPU output (the tests' `--vo=null`), nothing can be checked and `playing.checked` is null.
 
-**What this cannot catch:** a shader that compiles but is so heavy that the GPU stalls. Only full-access devices can upload; watch a new shader before putting it in Vibes.
+**What this cannot catch:** a shader that compiles but is so heavy that the GPU stalls. Only an Operator or an Owner can upload (D80); watch a new shader before putting it in Vibes.
 
 ## Safety
 
@@ -1023,7 +1023,7 @@ With a player that has no GPU output (the tests' `--vo=null`), nothing can be ch
 - The JSON header may not name a key twice (the last one would win over the one that was checked), and `NaN` and `Infinity` are refused. A file that trips the checks in a way nobody foresaw is listed as broken and skipped; it cannot take the list or Vibes down.
 - File names: letters, digits, spaces and `. _ -`, ending in `.fs`, checked with a full match and the same rules as media names; a bundled name, of the project's own shaders or of a pack, cannot be taken. A pack is a plain folder inside `mctl/shaders.d` with a lower-case name (at most 16 packs, however many files lie beside them); a link is not followed, and a pack's file can never stand in for one of the project's own (those are looked for first). An upload that already had the name of a pack file when the pack arrived is hidden by it: the pack's file is listed and played, its row carries `"hides_upload": true` in the API, the hidden file takes none of the 64 upload places, and `{"action": "delete", "id": <that name>}` removes the hidden upload (never the bundled file) together with its old entry in `disabled`. The Shaders page does not offer this yet; it is in the API only. Uploads are stored in `<state>/shaders` (beside the settings file), never through a link, written to a temporary name first and never over an existing file unless replacement is asked for. They are translated before they are stored; what is refused is never written.
 - The generated GLSL is written to the panel's runtime folder (`/run/nxlx/web`, which the player can read and not change) as `shader-<pid>-<n>.glsl`, mode 0640, under a fresh name each time, and removed when replaced, like the mapper's files; the player cannot read the state folder.
-- What remains: the shader code itself is GLSL from a full-access device and runs on the GPU. It cannot read files or reach the network, but it can be slow. A remote-support login that the studio gave the full role may upload shaders too, like any full-access device, for as long as the session lasts.
+- What remains: the shader code itself is GLSL from an Operator's or an Owner's device and runs on the GPU. It cannot read files or reach the network, but it can be slow. A remote-support login that the studio gave the full role may upload shaders too, like an Owner's device, for as long as the session lasts.
 
 ## API
 
