@@ -155,7 +155,17 @@ wait_for 20 test -f /var/lib/pvj/settings.json || fail "the old panel wrote no s
 # The panel makes a new PIN at every start and writes its hash into the auth section of settings.json, so a panel
 # that starts again rewrites the file. The converter checks the file byte for byte before it starts anything (its
 # journal says so, below); after the start everything but the auth section must still be the same, key for key.
-settings_but_auth() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); d.pop("auth", None); print(json.dumps(d, sort_keys=True))' "$1"; }
+# This release also fills every bank of pads to 16 at its first start (D156): pads 1 to 12 stay where they are, so
+# the empty pads after the twelfth are left out of the comparison and anything else in a bank still counts.
+settings_but_auth() { python3 -c '
+import json, sys
+d = json.load(open(sys.argv[1]))
+d.pop("auth", None)
+for bank in (d.get("pads") or {}).get("banks") or []:
+    held = bank.get("pads")
+    while isinstance(held, list) and len(held) > 12 and held[-1] == {"label": "", "file": ""}:
+        held.pop()
+print(json.dumps(d, sort_keys=True))' "$1"; }
 SETTINGS_REST="$(settings_but_auth /var/lib/pvj/settings.json)"
 
 step "this release over it, through install.sh: the node is converted"

@@ -34,3 +34,5 @@
   `tests/ui/panel.test.js` passes (21 min).
 - **Not tested:** a real keyboard's repeat rate (the repeats are Playwright's), the menu key and Shift+F10 as keys
   (a context menu event is dispatched instead), a screen reader, a touch screen, Safari and Firefox, a node.
+
+The real-install check on the pull request failed on the first run: it compares the settings before and after the conversion from the old names, and this release adds four empty pads to every bank at its first start. The check now leaves the empty pads after the twelfth out of the comparison; everything else in a bank still counts.
