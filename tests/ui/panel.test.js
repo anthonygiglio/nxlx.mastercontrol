@@ -6537,6 +6537,11 @@ function startServer(env) {          // env: more for the harness's environment 
       // real Guest. It removes its projectors, group and presets, and puts back the modules and the guests' lock.
       await require('./next-control').check({ browser, base, cookies: await page.context().cookies(), ports: info.projector_ports });
       console.log('new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles');
+      // Setup of the new panel, its Basics (D162, tests/ui/next-setup-basics.js): the two lists, Startup, Schedule, Updates
+      // and System, the questions in place, the roles. It puts back the schedule, the start-up setting, the modules, its
+      // devices and the guests' lock; the network is never touched.
+      await require('./next-setup-basics').check({ browser, base, cookies: await page.context().cookies() });
+      console.log('new panel Setup: Basics and Advanced, Startup, Schedule, Updates, System, the questions, the roles');
     }
 
     {

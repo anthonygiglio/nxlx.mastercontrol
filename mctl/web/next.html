@@ -4,8 +4,9 @@
 <!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
      status line, four tabs and the transport strip), Play's Live page (the Now panel, banks of 16 pads and the
      pad's source selector, D156 to D158), Play's FX page with its slot and Strobe popups (D160) and the Library with
-     its item popup (D159), and Control: what needs attention, the presets and the projectors (D161). The classic panel
-     (index.html) stays the default; this page is opened
+     its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
+     and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
+     classic panel for one visit. The classic panel (index.html) stays the default; this page is opened
      from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -127,14 +128,182 @@
       </div>
     </section>
     <section class="nx-screen" id="nx-setup" role="tabpanel" aria-labelledby="nxtab-setup" tabindex="-1" hidden>
-      <h2 class="nx-cap">Panel</h2>
-      <div class="nx-rows">
-        <a class="nx-row" id="nxclassic" href="/#classic" data-classic>
-          <span class="nx-n"><b>Classic panel</b><i>Go back to the panel this node had before. This browser then opens it every time.</i></span>
-          <span class="nx-chev">Open</span>
-        </a>
+      <div class="nx-set" id="nxset">
+        <div class="nx-setlist" id="nxsetlist">
+          <h2 class="nx-cap" id="nxbasicscap">Basics</h2>
+          <div class="nx-rows" id="nxbasics" role="list" aria-labelledby="nxbasicscap">
+            <a class="nx-row" role="listitem" id="nxset-projectors" href="/#classic=projectors" data-visit>
+              <span class="nx-n"><b>Projectors</b><i>Add, test, name the inputs, picture</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxset-presets" href="/#classic=room" data-visit>
+              <span class="nx-n"><b>Presets</b><i>Projector groups and scenes</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-schedule" data-page="schedule">
+              <span class="nx-n"><b>Schedule</b><i id="nxsetline-schedule">What happens at set times</i></span><span class="nx-chev">Open</span>
+            </button>
+            <a class="nx-row" role="listitem" id="nxset-access" href="/#classic=access" data-visit>
+              <span class="nx-n"><b>Users and access</b><i>Devices, codes, guests, the PIN</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-startup" data-page="startup">
+              <span class="nx-n"><b>Startup</b><i id="nxsetline-startup">What plays at power-up</i></span><span class="nx-chev">Open</span>
+            </button>
+            <a class="nx-row" role="listitem" id="nxset-network" href="/#classic=network" data-visit>
+              <span class="nx-n"><b>Network</b><i>Wired and Wi-Fi</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-updates" data-page="updates">
+              <span class="nx-n"><b>Updates</b><i id="nxsetline-updates">Install an update, or go back</i></span><span class="nx-chev">Open</span>
+            </button>
+            <button type="button" class="nx-row" role="listitem" id="nxset-system" data-page="system">
+              <span class="nx-n"><b>System</b><i id="nxsetline-system">This node, this device, restart</i></span><span class="nx-chev">Open</span>
+            </button>
+          </div>
+          <h2 class="nx-cap" id="nxadvcap">Advanced</h2>
+          <div class="nx-rows" id="nxadvanced" role="list" aria-labelledby="nxadvcap">
+            <a class="nx-row" role="listitem" id="nxadv-output" href="/#classic=shape/picture" data-visit>
+              <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-mapping" href="/#classic=mapping" data-visit>
+              <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-inputs" href="/#classic=ndi" data-visit>
+              <span class="nx-n"><b>Inputs</b><i>NDI, capture, streams</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-controllers" href="/#classic=midi" data-visit>
+              <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-audio" href="/#classic=soundin" data-visit>
+              <span class="nx-n"><b>Audio and tempo</b><i>Audio-reactive, Link, clock</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-shaders" href="/#classic=vibes" data-visit>
+              <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, flash limit</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-nodes" href="/#classic=nodes" data-visit>
+              <span class="nx-n"><b>Other nodes</b><i>Add a node, render nodes, sync</i></span><span class="nx-chev">Classic</span>
+            </a>
+            <a class="nx-row" role="listitem" id="nxadv-node" href="/#classic=screen" data-visit>
+              <span class="nx-n"><b>This node</b><i>Display output, renderer, support, backup, theme</i></span><span class="nx-chev">Classic</span>
+            </a>
+          </div>
+          <h2 class="nx-cap">Panel</h2>
+          <div class="nx-rows">
+            <a class="nx-row" id="nxclassic" href="/#classic" data-classic>
+              <span class="nx-n"><b>Classic panel</b><i>Go back to the panel this node had before. This browser then opens it every time.</i></span>
+              <span class="nx-chev">Open</span>
+            </a>
+          </div>
+        </div>
+        <div class="nx-setpage" id="nxsetpage">
+          <p class="nx-note nx-pick" id="nxsetnone">Choose a page.</p>
+          <div class="nx-pgtop" id="nxpgtop" hidden>
+            <button type="button" class="nx-btn" id="nxsetback">Back to Setup</button>
+            <h2 class="nx-et" id="nxpgtitle" tabindex="-1">Setup</h2>
+          </div>
+          <div class="nx-padmsg" id="nxpgrole"></div>
+
+          <!-- Startup: what the node plays at power-up (GET and POST /api/autostart) -->
+          <div class="nx-pg" id="nxpg-startup" hidden>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn" id="nxstcancel" disabled>Cancel</button>
+              <button type="button" class="nx-btn nx-pri" id="nxstsave" disabled>Save</button>
+            </div>
+            <div class="nx-padmsg" id="nxstmsg" role="status" aria-live="polite"></div>
+            <label class="nx-sl nx-field" for="nxstmode"><span>At startup</span><select id="nxstmode">
+              <option value="off">Nothing</option>
+              <option value="file">Play one clip</option>
+              <option value="all">Play every clip</option>
+              <option value="slideshow">Slideshow of the stills</option>
+              <option value="pad">Play a pad</option>
+              <option value="usb">Play a USB drive</option>
+              <option value="vibes">Start Vibes</option>
+              <option value="preset">Old start script</option>
+            </select></label>
+            <div class="nx-opts" id="nxstopts">
+              <label class="nx-sl nx-field" id="nxstfilerow" for="nxstfile" hidden><span>Clip</span><select id="nxstfile"></select></label>
+              <label class="nx-sl nx-field" id="nxstpadrow" for="nxstpad" hidden><span>Pad</span><select id="nxstpad"></select></label>
+              <label class="nx-sl nx-field" id="nxstpresetrow" for="nxstpreset" hidden><span>Script name</span><input type="text" id="nxstpreset" maxlength="40" autocomplete="off" spellcheck="false"></label>
+              <label class="nx-sl nx-field" id="nxstsecondsrow" for="nxstseconds" hidden><span>Each still</span><select id="nxstseconds"></select></label>
+              <label class="nx-sl nx-field" id="nxstshufflerow" for="nxstshuffle" hidden><span>Order</span><select id="nxstshuffle"><option value="false">In name order</option><option value="true">Shuffled</option></select></label>
+              <label class="nx-sl nx-field" id="nxstlooprow" for="nxstloop" hidden><span>At the end</span><select id="nxstloop"><option value="true">Play it again</option><option value="false">Stop</option></select></label>
+              <label class="nx-sl nx-field" id="nxstdelayrow" for="nxstdelay" hidden><span>Wait first</span><select id="nxstdelay"></select></label>
+              <p class="nx-note nx-warn" id="nxstvibesoff" hidden>Vibes is off on this node, so this does nothing.</p>
+            </div>
+            <div class="nx-hd nx-allrow">
+              <span class="nx-n"><b>Try it now</b><i id="nxsttrynote">Runs what is saved.</i></span>
+              <button type="button" class="nx-btn" id="nxsttry">Try it now</button>
+            </div>
+            <div class="nx-padmsg" id="nxstlast"></div>
+          </div>
+
+          <!-- Schedule: entries at set times (GET and POST /api/schedule), the node's clock and time zone -->
+          <div class="nx-pg" id="nxpg-schedule" hidden>
+            <div class="nx-pair nx-allrow" id="nxsctop">
+              <button type="button" class="nx-btn nx-pri" id="nxscadd">Add an entry</button>
+              <div class="nx-seg nx-wide" id="nxscon" role="group" aria-label="Schedule">
+                <button type="button" id="nxsconno" aria-pressed="false">Off</button>
+                <button type="button" id="nxsconyes" aria-pressed="false">On</button>
+              </div>
+            </div>
+            <div class="nx-hd nx-allrow nx-ask" id="nxsconask" role="group" aria-labelledby="nxsconaskq" hidden>
+              <button type="button" class="nx-btn nx-danger" id="nxsconaskyes">Switch on</button>
+              <span class="nx-q" id="nxsconaskq"><b id="nxsconaskwhat">Switch the schedule on?</b><i id="nxsconaskwhy">The entries run at their times.</i></span>
+              <button type="button" class="nx-btn nx-keep" id="nxsconaskkeep">Not yet</button>
+            </div>
+            <div class="nx-padmsg" id="nxscmsg" role="status" aria-live="polite"></div>
+            <div class="nx-padmsg" id="nxscnow"></div>
+            <div class="nx-padmsg" id="nxscnext"></div>
+            <div class="nx-rows nx-list" id="nxsclist"></div>
+            <h3 class="nx-cap" id="nxsctimecap">Node time</h3>
+            <div class="nx-rows">
+              <div class="nx-row nx-act" id="nxscclockrow">
+                <span class="nx-n"><b id="nxscclock">Node time</b><i id="nxscclockline"></i></span>
+                <button type="button" class="nx-btn" id="nxscsetclock">Set from this device</button>
+              </div>
+              <div class="nx-row nx-act" id="nxsczonerow">
+                <label class="nx-n" for="nxsczone"><b>Time zone</b><i id="nxsczoneline"></i></label>
+                <select id="nxsczone" aria-label="Time zone"></select>
+                <button type="button" class="nx-btn" id="nxsczoneset">Set</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Updates: what is installed and waiting, Install, Upload, Go back (GET and POST /api/system/update) -->
+          <div class="nx-pg" id="nxpg-updates" hidden>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn nx-pri" id="nxupupload">Upload an update</button>
+              <input type="file" id="nxupfile" multiple hidden accept=".gz,.sig,.sha256">
+            </div>
+            <div class="nx-padmsg" id="nxupmsg" role="status" aria-live="polite"></div>
+            <div class="nx-padmsg" id="nxupver"></div>
+            <div class="nx-padmsg" id="nxuplast"></div>
+            <div class="nx-rows nx-list" id="nxuplist"></div>
+            <h3 class="nx-cap">Go back</h3>
+            <div class="nx-rows nx-list" id="nxupback"></div>
+            <p class="nx-note" id="nxupkept"></p>
+            <p class="nx-note">An update is two files: nxlx-N.N.N.tar.gz and its .sig. Put both in a folder named nxlx-update on a USB stick, or upload both here. Only updates signed with your key install.</p>
+          </div>
+
+          <!-- System: this node, this device, its health, restart and power -->
+          <div class="nx-pg" id="nxpg-system" hidden>
+            <div class="nx-padmsg" id="nxsymsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Restart and power</h3>
+            <div class="nx-rows nx-list" id="nxsypower"></div>
+            <h3 class="nx-cap">This device</h3>
+            <div class="nx-rows nx-list" id="nxsydevice"></div>
+            <h3 class="nx-cap">This node</h3>
+            <div class="nx-rows" id="nxsyabout"></div>
+            <h3 class="nx-cap">Health</h3>
+            <div class="nx-rows" id="nxsyhealth"></div>
+            <h3 class="nx-cap">Addresses</h3>
+            <div class="nx-rows nx-list" id="nxsyaddr"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxsymore" href="/#classic=health" data-visit>
+                <span class="nx-n"><b>Heartbeat, events and notes</b><i>The daily ping, what happened, notes from the room</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+        </div>
       </div>
-      <p class="nx-note">This is a preview of the new panel. Every Setup page is still in the classic panel.</p>
+      <p class="nx-note">This is a preview of the new panel. A row marked Classic opens that page in the classic panel.</p>
     </section>
   </main>
   <footer class="nx-foot" id="nxfoot">
@@ -257,6 +426,50 @@
         <button type="button" data-w="add" aria-pressed="false">Colour added</button>
       </div>
       <label class="nx-sl" for="nxstrobecolour"><span>Colour</span><input type="color" id="nxstrobecolour" value="#ffffff"></label>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxscsheet" role="dialog" aria-modal="true" aria-labelledby="nxscsheethead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxsccancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxscsheethead">New entry</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxscsave">Save</button>
+    </div>
+    <div class="nx-padmsg" id="nxscsheetmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <label class="nx-sl nx-field" for="nxsctime"><span>Time</span><input type="time" id="nxsctime" required></label>
+      <span class="nx-cap" id="nxscdayscap">Days</span>
+      <div class="nx-seg nx-wide" id="nxscdays" role="group" aria-labelledby="nxscdayscap">
+        <button type="button" data-d="0" aria-pressed="false">Mon</button>
+        <button type="button" data-d="1" aria-pressed="false">Tue</button>
+        <button type="button" data-d="2" aria-pressed="false">Wed</button>
+        <button type="button" data-d="3" aria-pressed="false">Thu</button>
+        <button type="button" data-d="4" aria-pressed="false">Fri</button>
+        <button type="button" data-d="5" aria-pressed="false">Sat</button>
+        <button type="button" data-d="6" aria-pressed="false">Sun</button>
+      </div>
+      <div class="nx-seg nx-wide" id="nxscshort" role="group" aria-label="Days at once">
+        <button type="button" data-s="all">Every day</button>
+        <button type="button" data-s="week">Weekdays</button>
+        <button type="button" data-s="end">Weekend</button>
+      </div>
+      <label class="nx-sl nx-field" for="nxscaction"><span>Action</span><select id="nxscaction">
+        <option value="play">Play a clip</option>
+        <option value="vibes">Start Vibes</option>
+        <option value="scene">Apply a preset</option>
+        <option value="projector_on">Projectors on</option>
+        <option value="projector_off">Projectors off</option>
+        <option value="blackout">Blackout</option>
+        <option value="show">End blackout</option>
+        <option value="stop">Stop</option>
+        <option value="preset">Old start script</option>
+      </select></label>
+      <div class="nx-opts nx-opts1" id="nxscopts">
+        <label class="nx-sl nx-field" id="nxscfilerow" for="nxscfile" hidden><span>Clip</span><select id="nxscfile"></select></label>
+        <label class="nx-sl nx-field" id="nxscsetrow" for="nxscset" hidden><span>Shaders</span><select id="nxscset"></select></label>
+        <label class="nx-sl nx-field" id="nxscscenerow" for="nxscscene" hidden><span>Preset</span><select id="nxscscene"></select></label>
+        <label class="nx-sl nx-field" id="nxscpresetrow" for="nxscpreset" hidden><span>Script name</span><input type="text" id="nxscpreset" maxlength="40" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="nx-sl nx-field" for="nxsclabel"><span>Note</span><input type="text" id="nxsclabel" maxlength="40" autocomplete="off" placeholder="Optional"></label>
     </div>
   </div>
 </div>

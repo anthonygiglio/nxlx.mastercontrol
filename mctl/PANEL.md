@@ -658,7 +658,8 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages, the Library and Control:
+`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages, the Library, Control and
+Setup:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -666,8 +667,7 @@ every role has it. While the choice is kept the node's address opens the new pan
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
-  in the address (`#play`). Setup says that the screen comes later, with a link to this panel.
-  Setup has the row `#nxclassic` "Classic panel".
+  in the address (`#play`). Setup is built (D162).
 - **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
   what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
   (`#nxnowtc`), a line of 2 px for the same (`#nxnowbar`) and a line kept for "Next: name" (`#nxnownext`, empty until
@@ -787,6 +787,51 @@ every role has it. While the choice is kept the node's address opens the new pan
   why. Through remote support nothing is switched off (D99): Off, All off and a preset that switches projectors off are
   not given, and say why. Room off: "Presets are off on this node."; Projector control off: "Projector control is off on
   this node."
+- **Setup** (`#nxset`, D162): Basics (`#nxbasics`: Projectors, Presets, Schedule, Users and access, Startup, Network,
+  Updates, System) and Advanced (`#nxadvanced`: Output and effects, Mapping and graphics, Inputs, Controllers, Audio and
+  tempo, Shaders and Auto, Other nodes, This node), both in plain view, then Panel with `#nxclassic` "Classic panel".
+  Startup, Schedule, Updates and System (`#nxset-<page>`, Open) are pages here; every other row (Classic) is a link to
+  `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an area, `shape/picture`; the
+  index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
+  stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
+  360 from 1200) and the page beside them, at most 640 px. Under the title a line says what this role has there
+  (`#nxpgrole`). A row this device may not open is greyed and says why on a tap: Updates is the Owner's, Startup and
+  Schedule an Operator's and the Owner's, System everyone's; a Classic row the classic panel would not open for this
+  device (its role, remote support, a feature that is off) stays in place the same way and does not leave the panel.
+  Every page keeps a line for what its controls say (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`); a refusal there
+  goes after 5 seconds. A page is read on opening and after each press, one read at a time; while in view Startup and
+  Schedule again every 3 seconds, and System, Updates, the node's clock and zone and which features are on every 30
+  (System's health is the panel's own read, every 10).
+  A question stands in the row of the control that asked it: the confirming button first, the question, then Keep
+  where the pressed button was, so a double tap keeps; the confirming button takes no tap for 500 ms; 20 seconds is a
+  no and says so; Escape is Keep; leaving the page or Setup ends it.
+  - **Startup** (`#nxpg-startup`; `GET` and `POST /api/autostart`, `POST /api/autostart/test`): Cancel and Save at the
+    top, At startup (`#nxstmode`, the node's eight modes), and the options of the chosen mode only, in `#nxstopts`, a box
+    that keeps the room of four rows: Clip (the node's files), Pad (the pads that hold a clip or a shader), Script name
+    (an old start script, typed), Each still, Order, At the end, Wait first (menus). Nothing clears the rest. Try it now
+    (`#nxsttry`) runs what is saved; the last run is said under it (`#nxstlast`).
+  - **Schedule** (`#nxpg-schedule`; `GET` and `POST /api/schedule`, sent whole with the flag): Add an entry and Off and
+    On at the top (`#nxsctop`); switching on with entries asks in their place (`#nxsconask`); the node's time and the
+    next entry; the entries (`#nxsclist`, Edit and Remove, Remove asked in its row); the node's clock (`#nxscsetclock`
+    when it is not set from the network; `POST /api/system/clock`) and time zone (`#nxsczone`, a menu, the Owner's;
+    `GET` and `POST /api/timezone`). An entry opens in `#nxscsheet`, over the panel from the top, Cancel and Save side
+    by side at its top: Time, Days (`#nxscdays`, and Every day, Weekdays, Weekend), Action (the node's nine), the one
+    thing the action needs (a clip, a set of shaders when there are two or more, a preset, a script name) and a Note.
+    A menu keeps the entry's own value while its list is not read yet; a clip's loop is kept as the entry has it.
+    The node's time is its own, in its zone (the schedule's `now`, or its clock and `GET /api/timezone`), never this
+    device's. The clock and the zone are the Owner's: for anyone else they are greyed and say why. A schedule switched
+    off on the node is switched on by the Owner with On (`POST /api/modules/scheduler`); then, as in the classic panel,
+    saved entries are asked about first, held off until the answer, and Not yet leaves the schedule off.
+  - **Updates** (`#nxpg-updates`, the Owner's; `GET` and `POST /api/system/update`, `POST
+    /api/system/update/rollback`, `POST /api/system/update/upload?name=`): Upload an update at the top, the version,
+    the last update, what waits (`#nxuplist`, Install), Go back to the release before (`#nxupback`), what the settings
+    disk did. Through remote support Go back is greyed and says why (`support.REMOTE_DENY`); Install is not.
+  - **System** (`#nxpg-system`): Restart the player (Operator and up, not remote support below Owner; `POST
+    /api/player/restart`), Restart the node and Power off (the Owner's; `POST /api/system/reboot`,
+    `/api/system/poweroff`; Power off and Show the address not through remote support), each asked in place; this device with
+    Log out (not for the Owner; `POST /api/logout`); what the node says of itself (`GET /api/system`), its health
+    (`GET /api/health`), its addresses with Show the address on the display (the Owner's; `POST /api/access/screen`);
+    and a row to the classic Health page for the heartbeat, the events and the notes from the room.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
@@ -806,5 +851,6 @@ and its rail are not built. From 760 px the Library's kinds and its two buttons 
 bottom edge of its own and its list beside the opened item from 1200 px are not built. FX is one column at every
 width. From 760 px Control is two columns, the presets beside the projectors, with Needs attention across the top; the
 mock-up's node name on each projector row (projectors across nodes) is not built: a node controls its own projectors.
+From 760 px Setup's two lists stand on the left and the open page beside them; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-library.js` and `tests/ui/next-control.js`.
+`tests/ui/next-library.js`, `tests/ui/next-control.js` and `tests/ui/next-setup-basics.js`.
