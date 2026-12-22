@@ -6532,6 +6532,14 @@ function startServer(env) {          // env: more for the harness's environment 
     }
 
     {
+      // Control of the new panel (D161, tests/ui/next-control.js): what needs attention, the presets, each projector's On
+      // and Off on the fake projectors, All on, All off with its question, a refusal, remote support, an Operator and a
+      // real Guest. It removes its projectors, group and presets, and puts back the modules and the guests' lock.
+      await require('./next-control').check({ browser, base, cookies: await page.context().cookies(), ports: info.projector_ports });
+      console.log('new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles');
+    }
+
+    {
       // A file of the page that the box does not deliver (D68, tests/ui/delivery.js): asked for again, and said when it
       // still does not come. On a page of its own, whose console (the withheld files, by design) is not this test's.
       const fresh = async () => {

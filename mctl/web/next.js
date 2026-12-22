@@ -3,8 +3,8 @@
 // The new panel (D155). It is a preview beside the classic panel (app.js), which stays the default: the frame (the
 // place bar with the node button, one status line, four tabs, Play, Library, Control and Setup, and the transport
 // strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158),
-// Play's FX page (the slots, their popup and the Strobe; D160) and the Library (D159). The other screens come in
-// later pieces; until then each says so and links back to the classic panel.
+// Play's FX page (the slots, their popup and the Strobe; D160), the Library (D159) and Control (D161). Setup comes in
+// a later piece; until then it links back to the classic panel.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157):
 //   GET  /api/status                     once a second while the page is shown: what plays, the mix, this device
@@ -32,6 +32,10 @@
 //   POST /api/effects {id | off}, /api/effects/values {id, values, controls}    FX slot 1
 //   POST /api/effects/chain {source: 1, slot, id | off | values | controls}    FX slots 2 and up (the New renderer)
 //   POST /api/strobe {arm | rate | flash | way | colour}, /api/strobe/hold, /renew, /release    the Strobe (D134)
+//   GET  /api/room, /api/projectors      Control, every two seconds while it is in view: the presets (the Room's scenes)
+//                                        and each projector's state
+//   POST /api/room/scene {scene}         a preset applied
+//   POST /api/projector {id, action}     On and Off of a projector, All on and All off ({id: all}), Try again ({action: state})
 //
 // The page is built in next.html; this file fills it and never writes markup (textContent only). A state change
 // never adds a line: the status line, the strip and the tabs keep their size whatever they say.
@@ -200,6 +204,7 @@
     drawLib();
     if (L.item) drawItem();                // (a delete question says what plays now)
     drawFx();                              // (what a role may do there follows the node's word)
+    drawCtl();                             // (the same, and the health in Needs attention)
   }
 
   // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
@@ -226,7 +231,7 @@
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); }
+      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); if (S.tab === 'control') ctlLoad(); }
       else if (P.failed) loadPads();       // the pads could not be read: asked again at every poll until they are
     });
   }
@@ -251,6 +256,7 @@
     $('nxmain').scrollTop = 0;
     if (tab === 'library') { libLoad(); loadPads(); }      // (read again each time the tab is opened)
     fxShown();                             // FX is read while it is in view, and a Strobe held there is let go when it is not
+    ctlShown();                            // Control is read while it is in view, and a question there ends when it is left
     try { history.replaceState(null, '', '#' + tab); } catch (e) { /* the address stays as it was */ }
   }
   $('nxtabs').addEventListener('click', function (e) {
@@ -2348,6 +2354,393 @@
     });
   });
 
+  // ---- Control ----------------------------------------------------------------------------
+  // Running the room (D161): what needs attention, the presets and the projectors, from what the node has today.
+  //   Needs attention: the node's own sentences from GET /api/health (power, temperature, the player, its helpers,
+  //   storage, the projectors' warnings; OSC open for an Owner), and every projector that does not answer (GET
+  //   /api/projectors), with Try again (POST /api/projector {id, action: state}) for an Operator and an Owner.
+  //   Presets: the Room's scenes (GET /api/room), applied with POST /api/room/scene {scene}; they are made in Setup.
+  //   Projectors: each with its state and On and Off (POST /api/projector {id, action}), and All on and All off
+  //   ({id: all}); All off asks first, in place, as a delete does in the Library.
+  // The node checks every request again. What a role may not do stays in its place and says why when it is pressed:
+  // a watching device watches; through remote support nothing is switched off (D99); a Guest is not given a preset
+  // that plays a stream, an NDI source or a render cue (policy._scene). A Guest's switch-off needs the node's second
+  // request (policy.GuestControls): the page asks the question first, and sends the second request with the node's token.
+  var CTL_POLL_MS = 2000;                   // the presets and the projectors are read this often while Control is in view
+  var CTL_MS = 15000;                       // a read the node has not answered in this long is given up
+  var CTL_POST_MS = 40000;                  // a projector command: the node waits up to 30 s for one off the network (api.PROJECTOR_WAIT)
+  var REMOTE_OFF = 'Projectors are switched off by someone in the room, not through remote support.';
+  var POWER_WORDS = { on: 'On', off: 'Off', 'warming up': 'Warming up', 'cooling down': 'Cooling down' };
+  var C = { room: null, projs: null, roomWhy: '', projWhy: '', read: false, asked: false, again: false, failed: '',
+    busy: {}, said: {}, needSaid: {}, presetSaid: null, allSaid: null, ask: null };
+  function ctlVisible() { return S.tab === 'control' && document.visibilityState !== 'hidden'; }
+  function ctlRemote() { return !!(S.device && S.device.remote); }
+  function ctlWatch() { return reach() === 'watch' ? (guestsLocked() ? LOCKED : WATCH_ONLY) : ''; }
+
+  // Both lists at once; a read asked for while one is out is made when it ends, and an answer asked for before a
+  // change was sent is left out (the next read has it). A read that fails keeps what the node said last.
+  function ctlLoad() {
+    if (!S.device || S.leaving) return;
+    if (C.asked) { C.again = true; return; }
+    C.asked = true;
+    C.again = false;
+    var mine = asked + 1, got = {};
+    Promise.all([api('GET', '/api/room', null, CTL_MS).then(function (r) { got.room = r; }),
+      api('GET', '/api/projectors', null, CTL_MS).then(function (r) { got.projs = r; })]).then(function () {
+      C.asked = false;
+      if (!C.read || mine >= S.changed) {
+        if (got.room.ok) C.room = got.room.data;
+        else if (!C.room) C.roomWhy = sentence(got.room.data.error || 'The presets could not be read') + '.';
+        if (got.projs.ok) C.projs = got.projs.data;
+        else if (!C.projs) C.projWhy = sentence(got.projs.data.error || 'The projectors could not be read') + '.';
+        var bad = [got.room, got.projs].filter(function (r) { return !r.ok; })[0];
+        var failed = bad ? sentence(bad.data.error || 'Not read') : '';
+        if (failed && failed !== C.failed && (C.room || C.projs)) say('Control not read now: ' + failed + '.', true);
+        C.failed = failed;
+        C.read = true;
+      }
+      drawCtl();
+      if (C.again) ctlLoad();
+    });
+  }
+  function ctlShown() {
+    if (S.tab !== 'control') { if (C.ask) ctlAskBack(''); return; }
+    ctlLoad();
+    askHealth();
+    loadPads();                            // (whether a preset's pad plays an NDI source, for a Guest)
+    drawCtl();
+  }
+
+  // One request a control at a time. The control shows at once that it was pressed and what it waits for; the node's
+  // answer is said at the control and in the status line; a refusal stays there until the control is pressed again.
+  // A Guest's switch-off is answered 409 with a token: ask is the question to put first (true: it was asked already).
+  function ctlSend(key, path, body, tell, done, ask, token) {
+    C.busy[key] = true;
+    drawCtl();
+    var send = token ? Object.assign({ confirm: token }, body) : body;
+    api('POST', path, send, CTL_POST_MS).then(function (r) {
+      delete C.busy[key];
+      var c = r.data && r.data.confirm;
+      if (r.status === 409 && c && typeof c.token === 'string' && !token && ask) {
+        if (ask === true) return ctlSend(key, path, body, tell, done, null, c.token);
+        tell(null);
+        ctlAskOpen(ask, function () { ctlSend(key, path, body, tell, done, null, c.token); });
+        drawCtl();
+        return;
+      }
+      var words = r.ok ? done(r.data) : [sentence(r.data.error || 'Something went wrong') + '.', true];
+      words[0] = words[0].replace(/\.\.$/, '.');
+      tell(words);
+      say(words[0], !!words[1]);
+      drawCtl();
+      ctlLoad();
+    });
+  }
+  // what a press said, kept for a while when it went well and until the next press when it did not
+  function keepSaid(store, k, words) {
+    store[k] = words;
+    if (words && !words[1]) setTimeout(function () { if (store[k] === words) { store[k] = null; drawCtl(); } }, SAID_MS);
+  }
+
+  // ---- what needs attention ----
+  function ctlNeeds() {                    // [{key, name, text, bad, proj}] or null before the node has said
+    var d = S.health;
+    if (!d) return null;
+    var out = [], troubled = function (x) { return !!x && (x.state === 'warn' || x.state === 'bad') && !!x.text; };
+    [['power', 'Power'], ['temperature', 'Temperature'], ['player', 'Player']].forEach(function (k) {
+      if (troubled(d[k[0]])) out.push({ key: k[0], name: k[1], text: String(d[k[0]].text), bad: d[k[0]].state === 'bad' });
+    });
+    (d.helpers || []).forEach(function (x) {       // (the network helper is started on demand, and the node does not count it either)
+      if (x && x.running === false && x.name !== 'nxlx-netd') out.push({ key: 'helper-' + x.name, name: String(x.label || x.name), text: 'Not running.', bad: true });
+    });
+    (d.storage || []).forEach(function (x, i) { if (troubled(x)) out.push({ key: 'storage-' + i, name: 'Storage', text: String(x.text), bad: x.state === 'bad' }); });
+    if (reach() === 'owner' && troubled(d.osc_open)) out.push({ key: 'osc', name: 'OSC', text: String(d.osc_open.text) });
+    var silent = {};
+    ((C.projs && C.projs.projectors) || []).forEach(function (p) {
+      var st = p.status || {};
+      if (st.ok === false) { silent[p.id] = true; out.push({ key: 'proj-' + p.id, name: String(p.name), text: 'No answer: ' + String(st.error || 'no reply') + '.', bad: true, proj: p.id }); }
+    });
+    (d.projectors || []).forEach(function (x) { if (troubled(x) && !silent[x.id]) out.push({ key: 'proj-' + x.id, name: String(x.name), text: String(x.text), bad: x.state === 'bad', proj: x.id }); });
+    return out.sort(function (a, b) { return (b.bad ? 1 : 0) - (a.bad ? 1 : 0); });
+  }
+  function drawNeeds() {
+    var box = $('nxneedslist'), list = ctlNeeds(), live = canLive();
+    var key = JSON.stringify([list, live, C.needSaid, Object.keys(C.busy)]);
+    if (box.getAttribute('data-key') === key) return;
+    var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    box.classList.toggle('nx-some', !!list && list.length > 0);
+    if (!list || !list.length) {
+      var calm = el('div', 'nx-row');
+      calm.appendChild(words([[''], [list ? 'Nothing needs attention.' : 'Checking...']]));
+      box.appendChild(calm);
+      return;
+    }
+    list.forEach(function (x) {
+      var id = 'nxneed-' + x.key.replace(/[^\w-]/g, '-'), said = C.needSaid[x.key], line = said ? said[0] : x.text;
+      var row = el('div', 'nx-row', null, { id: id });
+      var n = el('span', 'nx-n');
+      n.appendChild(el('b', null, x.name));
+      n.appendChild(el('i', said ? (said[1] ? 'nx-err' : null) : x.bad ? 'nx-err' : 'nx-warn', line, { title: line }));
+      row.appendChild(n);
+      if (x.proj && live) {                // (asking a projector again is an Operator's: the node takes no "state" from a Guest)
+        var busy = !!C.busy['n' + x.proj];
+        var b = el('button', 'nx-btn' + (busy ? ' nx-busy' : ''), busy ? 'Asking...' : 'Try again', { type: 'button', id: id + '-again', 'aria-label': 'Try ' + x.name + ' again' });
+        b.addEventListener('click', function () { needAgain(x); });
+        row.appendChild(b);
+      }
+      box.appendChild(row);
+    });
+    if (focused && $(focused)) $(focused).focus({ preventScroll: true });
+  }
+  function needAgain(x) {
+    if (C.busy['n' + x.proj]) return;
+    C.needSaid[x.key] = ['Asking ' + x.name + '...'];
+    ctlSend('n' + x.proj, '/api/projector', { id: x.proj, action: 'state' }, function (w) { keepSaid(C.needSaid, x.key, w); }, function (d) {
+      var res = (d.results || {})[x.proj] || {};
+      askHealth();
+      return res.ok ? [x.name + ' answers' + (res.power ? ': ' + (POWER_WORDS[res.power] || res.power).toLowerCase() : '') + '.'] : [x.name + ': ' + String(res.error || 'no answer') + '.', true];
+    });
+  }
+
+  // ---- presets ----
+  var NODE_WORDS = { stop: 'the node stops', blackout: 'Blackout', vibes: 'Vibes on', vibes_stop: 'Vibes off', stream: 'plays a stream' };
+  function presetLine(s, d) {              // what the preset does, in the node's terms: "Main wall on, HDMI 1 · plays pad A1"
+    var groups = {};
+    (d.groups || []).forEach(function (g) { groups[g.id] = g; });
+    var parts = (s.groups || []).map(function (r) {
+      var g = r.group === 'all' ? d.all : groups[r.group], name = r.group === 'all' ? 'All projectors' : g ? String(g.name) : '';
+      if (!name) return '';
+      var w = [];
+      if (r.power && r.power !== 'leave') w.push(r.power);
+      if (r.input) {
+        var i = ((g && g.inputs) || []).filter(function (x) { return x.input === r.input; })[0];
+        w.push(i ? String(i.label || i.name) : 'input ' + r.input);
+      }
+      if (r.picture && r.picture !== 'leave') w.push(r.picture === 'mute' ? 'picture muted' : 'picture shown');
+      if (r.sound && r.sound !== 'leave') w.push(r.sound === 'mute' ? 'sound muted' : 'sound on');
+      return w.length ? name + ' ' + w.join(', ') : '';
+    }).filter(Boolean);
+    var b = s.box || {}, node = b.action === 'file' ? 'plays ' + stem(b.file) : b.action === 'pad' && Array.isArray(b.pad) ? 'plays pad ' + padId(b.pad[0], b.pad[1]) : NODE_WORDS[b.action] || '';
+    return parts.concat(node ? [node] : []).join(' · ') || 'Changes nothing yet';
+  }
+  function presetPad(s) { var b = s.box || {}; return b.action === 'pad' && Array.isArray(b.pad) ? ((P.banks[b.pad[0]] || {}).pads || [])[b.pad[1]] || null : null; }
+  function presetWhyNot(s) {               // what the node would answer a tap with, said before it is sent ('' : nothing)
+    var w = ctlWatch();
+    if (w) return w;
+    var b = s.box || {}, pad = presetPad(s);
+    if (canGuest()) {
+      if (b.action === 'stream') return 'This preset plays a stream. Ask an operator to start it.';
+      if (pad && padNdi(pad)) return 'This preset plays an NDI source. Ask an operator to start it.';
+      if (pad && padRender(pad)) return 'This preset cues a render node. Ask an operator to start it.';
+    }
+    if (ctlRemote() && (s.groups || []).some(function (r) { return r.power === 'off'; })) return 'This preset switches projectors off. ' + REMOTE_OFF;
+    return '';
+  }
+  function drawPresets() {
+    var box = $('nxpresets'), d = C.room, job = d && d.job;
+    var note = !C.read ? 'Reading the presets...' : !d ? C.roomWhy : d.enabled === false ? 'Presets are off on this node.'
+      : !(d.scenes || []).length ? 'No presets yet. They are made in Setup.' : '';
+    var list = note ? [] : d.scenes;
+    var key = JSON.stringify([note, list.map(function (s) { return [s.id, s.name, presetLine(s, d), presetWhyNot(s), !!job && job.scene === s.id, !!C.busy['p' + s.id]]; })]);
+    if (box.getAttribute('data-key') !== key) {
+      var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
+      box.setAttribute('data-key', key);
+      box.textContent = '';
+      if (note) box.appendChild(el('p', 'nx-note', note));
+      list.forEach(function (s) {
+        var why = presetWhyNot(s), on = !!job && job.scene === s.id, line = presetLine(s, d), busy = !!C.busy['p' + s.id];
+        var b = el('button', 'nx-preset' + (why ? ' nx-na' : '') + (busy ? ' nx-busy' : ''), null, { type: 'button', id: 'nxpreset-' + s.id,
+          'aria-pressed': on ? 'true' : 'false', 'aria-disabled': why ? 'true' : null, 'aria-label': s.name + '. ' + line + (on ? '. Applied last.' : '.') + (why ? ' ' + why : '') });
+        b.appendChild(el('b', null, String(s.name), { 'aria-hidden': 'true' }));
+        b.appendChild(el('small', null, line, { 'aria-hidden': 'true', title: line }));
+        b.addEventListener('click', function () { presetApply(s); });
+        box.appendChild(b);
+      });
+      if (focused && $(focused)) $(focused).focus({ preventScroll: true });
+    }
+    // the line under the presets: what this page's press said, else how the node says the last preset is going
+    var said = C.presetSaid, text = said ? said[0] : job ? String(job.name) + (job.running ? ' (working): ' : ': ') + String(job.text) : '';
+    var line = $('nxpresetmsg');
+    setText(line, text);
+    line.title = text;
+    line.className = 'nx-padmsg' + ((said ? said[1] : job && !job.running && job.ok === false) ? ' nx-err' : '');
+  }
+  function presetApply(s) {
+    var why = presetWhyNot(s);
+    if (why) { C.presetSaid = [why, true]; drawPresets(); return say(why, true); }
+    if (C.busy['p' + s.id]) return;
+    C.presetSaid = ['Applying ' + s.name + '...'];
+    ctlSend('p' + s.id, '/api/room/scene', { scene: s.id }, function (w) { C.presetSaid = w && w[1] ? w : null; }, function (d) {
+      return [String(d.name || s.name) + ': started.'];
+    }, { what: 'Apply ' + s.name + '?', why: 'It switches projectors off.', yes: 'Apply', no: 'Nothing was applied.', from: 'nxpreset-' + s.id });
+  }
+
+  // ---- projectors ----
+  function projState(p) {                  // [chip word, chip class, the row's line]
+    var st = p.status || {};
+    if (st.ok === undefined) return ['Checking', '', st.waiting ? 'Waiting for an earlier check to end' : 'Not checked yet'];
+    if (!st.ok) return ['Check', 'nx-check', 'No answer'];
+    var w = POWER_WORDS[st.power] || sentence(String(st.power || 'unknown')), line = [w];
+    if (st.power === 'on' && st.input) {
+      var i = (p.inputs || []).filter(function (x) { return x.code === st.input; })[0];
+      line.push(i ? String(i.label || i.name) : 'input ' + st.input);
+    }
+    var m = st.mute || {};
+    if (st.power === 'on' && (m.picture || m.sound)) line.push(m.picture && m.sound ? 'picture and sound muted' : m.picture ? 'picture muted' : 'sound muted');
+    var moving = st.power === 'warming up' || st.power === 'cooling down';
+    return [st.power === 'warming up' ? 'Warming' : st.power === 'cooling down' ? 'Cooling' : w, st.power === 'on' ? 'nx-on' : moving ? 'nx-check' : '', line.join(' · ')];
+  }
+  function projList() { return (C.projs && C.projs.enabled !== false && C.projs.projectors) || []; }
+  function projNote() {
+    return !C.read ? 'Reading the projectors...' : !C.projs ? C.projWhy : C.projs.enabled === false ? 'Projector control is off on this node.'
+      : !projList().length ? 'No projectors yet. They are added in Setup.' : '';
+  }
+  function drawProjs() {
+    var box = $('nxprojs'), note = projNote(), list = note ? [] : projList(), watch = ctlWatch(), remote = ctlRemote();
+    list.forEach(function (p) {            // a refusal stays until the control is pressed again, or the projector itself changes
+      var w = C.said[p.id];
+      if (w && w[1] && w.power !== undefined && w.power !== (p.status || {}).power) C.said[p.id] = null;
+    });
+    var key = JSON.stringify([note, watch, remote, list.map(function (p) { return [p.id, p.name, projState(p), (p.status || {}).power, C.said[p.id] || null, !!C.busy['j' + p.id]]; })]);
+    if (box.getAttribute('data-key') === key) return;
+    var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
+    box.setAttribute('data-key', key);
+    box.textContent = '';
+    if (note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [note]])); box.appendChild(line); return; }
+    list.forEach(function (p) {
+      var st = p.status || {}, s = projState(p), said = C.said[p.id], busy = !!C.busy['j' + p.id], text = said ? said[0] : s[2];
+      var lit = st.ok === true && (st.power === 'on' || st.power === 'warming up'), dark = st.ok === true && (st.power === 'off' || st.power === 'cooling down');
+      var still = st.ok !== true || st.power === 'warming up' || st.power === 'cooling down';     // (a projector that does not answer, or is on its way, takes no power command)
+      var row = el('div', 'nx-row nx-proj', null, { id: 'nxproj-' + p.id });
+      var n = el('span', 'nx-n');
+      n.appendChild(el('b', null, String(p.name)));
+      n.appendChild(el('i', 'nx-m' + (said && said[1] ? ' nx-err' : ''), text, { title: text }));
+      row.appendChild(n);
+      row.appendChild(el('span', 'nx-chip' + (s[1] ? ' ' + s[1] : ''), s[0], { 'aria-hidden': 'true' }));
+      var seg = el('div', 'nx-seg', null, { role: 'group', 'aria-label': String(p.name) + ', ' + s[2] });
+      [['on', 'On', lit], ['off', 'Off', dark]].forEach(function (w) {
+        var why = watch || (w[0] === 'off' && remote ? REMOTE_OFF : '');
+        var b = el('button', (why ? 'nx-na' : '') + (busy ? ' nx-busy' : ''), w[1], { type: 'button', id: 'nxproj-' + p.id + '-' + w[0], 'aria-pressed': w[2] ? 'true' : 'false',
+          'aria-disabled': why ? 'true' : null, disabled: !why && still ? '' : null, 'aria-label': w[1] + ', ' + String(p.name) });
+        b.addEventListener('click', function () { projPress(p, w[0] === 'on'); });
+        seg.appendChild(b);
+      });
+      row.appendChild(seg);
+      box.appendChild(row);
+    });
+    if (focused && $(focused)) $(focused).focus({ preventScroll: true });
+  }
+  function projPress(p, on) {
+    var why = ctlWatch() || (!on && ctlRemote() ? REMOTE_OFF : '');
+    if (why) { C.said[p.id] = [why, true]; drawProjs(); return say(why, true); }
+    if (C.busy['j' + p.id]) return;
+    C.said[p.id] = [on ? 'Turning on...' : 'Turning off...'];
+    ctlSend('j' + p.id, '/api/projector', { id: p.id, action: on ? 'on' : 'off' }, function (w) {
+      if (w && w[1]) w.power = (p.status || {}).power;
+      if (w) keepSaid(C.said, p.id, w); else C.said[p.id] = null;
+    }, function () {
+      return [String(p.name) + (on ? ': turning on.' : ': turning off. About a minute to cool.')];
+    }, { what: 'Turn off ' + p.name + '?', why: 'About a minute to cool before it can come on again.', yes: 'Turn off', no: 'Nothing was turned off.', from: 'nxproj-' + p.id + '-off' });
+  }
+  // All on and All off: every projector on the list at once ({id: all}); the line under them says what each did.
+  function allWhyNot(off) {
+    var w = ctlWatch() || projNote();
+    if (w) return w;
+    return off && ctlRemote() ? REMOTE_OFF : '';
+  }
+  function allSaid(d, on) {
+    var res = d.results || {}, ids = Object.keys(res), bad = ids.filter(function (k) { return !res[k].ok; });
+    var name = function (id) { var p = projList().filter(function (x) { return x.id === id; })[0]; return p ? String(p.name) : 'A projector'; };
+    if (!bad.length) return ['All ' + (on ? 'on' : 'off') + ': ' + ids.length + (ids.length === 1 ? ' projector ' : ' projectors ') + (on ? 'turning on.' : 'turning off.')];
+    return [bad.length + ' of ' + ids.length + ' did not take it. ' + name(bad[0]) + ': ' + String(res[bad[0]].error || 'no answer') + '.', true];
+  }
+  function drawAll() {
+    var on = $('nxallon'), off = $('nxalloff'), q = C.ask;
+    [[on, allWhyNot(false)], [off, allWhyNot(true)]].forEach(function (x) {
+      x[0].classList.toggle('nx-na', !!x[1]);
+      if (x[1]) x[0].setAttribute('aria-disabled', 'true'); else x[0].removeAttribute('aria-disabled');
+    });
+    on.classList.toggle('nx-busy', !!C.busy.allon);
+    off.classList.toggle('nx-busy', !!C.busy.alloff);
+    var n = projList().length;
+    setText(off, 'All off');
+    off.setAttribute('aria-label', 'All off' + (n ? ', ' + n + (n === 1 ? ' projector' : ' projectors') : ''));
+    $('nxall').hidden = !!q;
+    $('nxallask').hidden = !q;
+    if (q) {
+      setText($('nxallaskwhat'), q.q.what);
+      $('nxallaskwhat').title = q.q.what;
+      setText($('nxallaskwhy'), q.q.why);
+      $('nxallaskwhy').title = q.q.why;
+      setText($('nxallyes'), q.q.yes);
+    }
+    var said = C.allSaid, line = $('nxprojmsg');
+    setText(line, said ? said[0] : '');
+    line.title = said ? said[0] : '';
+    line.className = 'nx-padmsg' + (said && said[1] ? ' nx-err' : '');
+  }
+  function allSend(on) {
+    var k = on ? 'allon' : 'alloff';
+    if (C.busy[k]) return;
+    C.allSaid = [on ? 'Turning on every projector...' : 'Turning off every projector...'];
+    ctlSend(k, '/api/projector', { id: 'all', action: on ? 'on' : 'off' }, function (w) { if (w) keepSaid(C, 'allSaid', w); }, function (d) { return allSaid(d, on); }, on ? null : true);
+  }
+  $('nxallon').addEventListener('click', function () {
+    var why = allWhyNot(false);
+    if (why) { C.allSaid = [why, true]; drawAll(); return say(why, true); }
+    allSend(true);
+  });
+  $('nxalloff').addEventListener('click', function () {
+    var why = allWhyNot(true);
+    if (why) { C.allSaid = [why, true]; drawAll(); return say(why, true); }
+    if (C.busy.alloff) return;
+    var n = projList().length;
+    ctlAskOpen({ what: n === 1 ? 'Turn off the projector?' : 'Turn off all ' + n + ' projectors?', why: (n === 1 ? 'It needs' : 'They need') + ' about a minute to cool.',
+      yes: 'Turn off', no: 'Nothing was turned off.', from: 'nxalloff' }, function () { allSend(false); });
+  });
+
+  // The question, in place of All on and All off: the confirming button first, Keep where All off was, so a second
+  // tap there keeps; the confirming button takes no tap for ASK_GUARD_MS; no answer in ASK_MS is a no, and says so.
+  function ctlAskOpen(q, run) {
+    if (C.ask) clearTimeout(C.ask.timer);
+    var me = C.ask = { q: q, run: run, at: Date.now(), timer: null };
+    me.timer = setTimeout(function () { if (C.ask === me) ctlAskBack(q.no); }, ASK_MS);
+    drawAll();
+    $('nxallkeep').focus({ preventScroll: true });
+  }
+  function ctlAskBack(said) {
+    var q = C.ask;
+    if (!q) return;
+    clearTimeout(q.timer);
+    var had = $('nxallask').contains(document.activeElement);
+    C.ask = null;
+    if (said) { keepSaid(C, 'allSaid', [said]); say(said); }
+    drawAll();
+    if (had) { var back = $(q.q.from) || $('nxalloff'); (back && back.getClientRects().length ? back : $('nxalloff')).focus({ preventScroll: true }); }
+  }
+  $('nxallkeep').addEventListener('click', function () { if (C.ask) ctlAskBack(C.ask.q.no); });
+  $('nxallyes').addEventListener('click', function () {
+    var q = C.ask;
+    if (!q || Date.now() - q.at < ASK_GUARD_MS) return;
+    clearTimeout(q.timer);
+    C.ask = null;
+    drawAll();
+    var back = $(q.q.from);
+    (back && back.getClientRects().length ? back : $('nxalloff')).focus({ preventScroll: true });
+    q.run();
+  });
+  $('nxallask').addEventListener('keydown', function (e) { if (e.key === 'Escape' && C.ask) { e.preventDefault(); ctlAskBack(C.ask.q.no); } });
+
+  function drawCtl() {
+    if (S.tab !== 'control') return;
+    drawNeeds();
+    drawPresets();
+    drawProjs();
+    drawAll();
+  }
+
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).
   if (/NXLXLauncher\//.test(navigator.userAgent)) document.documentElement.setAttribute('data-launcher', '');
@@ -2359,9 +2752,11 @@
   setInterval(function () { if (S.tab === 'play' && !P.sheet) loadPads(); }, 5000);
   // (FX, as another device may have left them: read while in view, unless a change of this page is on its way)
   setInterval(function () { if (fxVisible() && !F.sending && !F.order.length && !fxHeld()) fxLoad(); }, FX_POLL_MS);
+  // (Control, as the node and other devices leave it: read while in view)
+  setInterval(function () { if (ctlVisible()) ctlLoad(); }, CTL_POLL_MS);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') { strobeLetGo(); return; }
-    poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad();
+    poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (ctlVisible()) ctlLoad();
   });
   window.mctlNext = true;
 })();

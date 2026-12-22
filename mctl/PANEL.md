@@ -658,7 +658,7 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages and the Library:
+`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages, the Library and Control:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -666,7 +666,7 @@ every role has it. While the choice is kept the node's address opens the new pan
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
-  in the address (`#play`). Control says that the screen comes later, with a link to this panel.
+  in the address (`#play`). Setup says that the screen comes later, with a link to this panel.
   Setup has the row `#nxclassic` "Classic panel".
 - **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
   what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
@@ -757,6 +757,30 @@ every role has it. While the choice is kept the node's address opens the new pan
   length, format and notes; for a shader its problem, description, load, kind, presets, credit; for an NDI source where
   it comes from and whether it is on the network; the pads that hold it). An Owner and an Operator have all of it; a
   Guest with open controls has Play now for clips, stills and shaders only; a watching device reads.
+- **Control** (`#nxctl`, D161): running the room with what the node has. Needs attention (`#nxneedslist`, an
+  attention edge while it holds anything; "Checking..." before the node has said, then "Nothing needs attention."): the
+  node's own sentences from `GET /api/health` for power, temperature, the player, a helper not running, storage, a
+  projector's warning and, for an Owner, OSC open to every address; and every projector that does not answer ("No
+  answer: ..." from `GET /api/projectors`), with Try again (`POST /api/projector {id, action: state}`) for an Operator
+  and an Owner. Presets (`#nxpresets`, two columns): the Room's scenes from `GET /api/room`, each with what it does in
+  the node's terms ("Main wall on, HDMI 1 · plays pad A1"), the last applied pressed (the Room's job), applied on a tap
+  with `POST /api/room/scene {scene}`; how the node says it went in the line under them (`#nxpresetmsg`). They are made
+  and changed in Setup, not here. Projectors (`#nxprojs`): a row each, the name, a line with the power, the input and a
+  mute (or what the last press said), a chip (On, Off, Warming, Cooling, Check) and On and Off (`aria-pressed` follows
+  the power; disabled while it warms or cools or does not answer; `POST /api/projector {id, action}`, which answers when
+  the projector has, up to 30 seconds). All on and All off (`#nxall`; `{id: all}`) say under them (`#nxprojmsg`) how
+  many took it, and the first that did not. All off asks in place (`#nxallask`, the height of the two buttons): the
+  confirming Turn off first, the question, then Keep on where All off was, so a double tap keeps; Turn off takes no tap
+  for its first 500 ms; 20 seconds, then "Nothing was turned off."; Escape is Keep. A press shows at once ("Turning
+  on..."); a refusal stays at its control and in the status line until the control is pressed again or the projector
+  itself changes. Both lists are read every 2 seconds while Control is in view, one read at a time. Roles follow the
+  node: an Owner and an Operator have all of it; a Guest with open controls applies presets and switches projectors
+  (the node asks it again before a switch-off, policy.GuestControls: the page asks the question above and sends the
+  second request with the node's token), has no Try again, and is not given a preset that plays a stream, an NDI source
+  or a render cue (policy._scene: it says so, "Ask an operator to start it."); a watching device reads, and a tap says
+  why. Through remote support nothing is switched off (D99): Off, All off and a preset that switches projectors off are
+  not given, and say why. Room off: "Presets are off on this node."; Projector control off: "Projector control is off on
+  this node."
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
@@ -774,5 +798,7 @@ scrolls. From 760 px the Now panel is one band with Transition and Volume always
 as large as the height allows so that the sixteen stay in view; the mock-up's second column, its tabs beside the strip
 and its rail are not built. From 760 px the Library's kinds and its two buttons share a line; the mock-up's popup with a
 bottom edge of its own and its list beside the opened item from 1200 px are not built. FX is one column at every
-width. Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js` and
-`tests/ui/next-library.js`.
+width. From 760 px Control is two columns, the presets beside the projectors, with Needs attention across the top; the
+mock-up's node name on each projector row (projectors across nodes) is not built: a node controls its own projectors.
+Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
+`tests/ui/next-library.js` and `tests/ui/next-control.js`.

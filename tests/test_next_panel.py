@@ -54,8 +54,8 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(re.findall(r'aria-selected="true"', text), ['aria-selected="true"'])       # one tab is open, the first
         self.assertEqual(re.findall(r'<button type="button" class="nx-hold[^"]*" id="(\w+)"', text), ["nxstop", "nxpause", "nxfade", "nxblack"])
         # the way back is a link that needs no script: the classic panel forgets the choice at #classic. Setup has it,
-        # and so has every screen that is not built yet (Play is built: D156 to D158; the Library: D159)
-        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 2)
+        # and so has every screen that is not built yet (Play is built: D156 to D158; the Library: D159; Control: D161)
+        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 1)
         self.assertIn("location.hash === '#classic'", read("app.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
@@ -72,6 +72,7 @@ class NextFilesTest(unittest.TestCase):
             routes = set(re.findall(r'\("(GET|POST)", "(/api/[a-z/]+)"\)', f.read()))
         asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/]+)'", read("next.js")))
         asked |= {("POST", path) for path in re.findall(r"(?:act|itemPost)\('(/api/[a-z/]+)'", read("next.js"))}
+        asked |= {("POST", path) for path in re.findall(r"ctlSend\([^,]+, '(/api/[a-z/]+)'", read("next.js"))}
         self.assertEqual(asked, {("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
                                  ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout"),
                                  # Play, Live: the pads, their sources, the transition (the volume is /api/control)
@@ -82,7 +83,9 @@ class NextFilesTest(unittest.TestCase):
                                  # Play, FX (D160): slot 1, the slots of the chain, the Strobe and its hold
                                  ("GET", "/api/effects"), ("POST", "/api/effects"), ("POST", "/api/effects/values"),
                                  ("GET", "/api/effects/chain"), ("POST", "/api/effects/chain"),
-                                 ("GET", "/api/strobe"), ("POST", "/api/strobe"), ("POST", "/api/strobe/hold"), ("POST", "/api/strobe/renew")})
+                                 ("GET", "/api/strobe"), ("POST", "/api/strobe"), ("POST", "/api/strobe/hold"), ("POST", "/api/strobe/renew"),
+                                 # Control (D161): the presets and the projectors, a preset applied, a projector switched or asked again
+                                 ("GET", "/api/room"), ("GET", "/api/projectors"), ("POST", "/api/room/scene"), ("POST", "/api/projector")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
@@ -176,6 +179,30 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(ends("stills"), set(mediadrive.IMAGE_EXTENSIONS))
         self.assertEqual(ends("clips"), set(mediadrive.VIDEO_EXTENSIONS + mediadrive.AUDIO_EXTENSIONS))
         self.assertEqual(ends("shaders"), {".fs"})
+
+    def test_control_has_what_needs_attention_the_presets_and_the_projectors(self):
+        text = read("next.html")
+        ctl = text[text.index('id="nx-control"'):text.index('id="nx-setup"')]
+        self.assertEqual(re.findall(r'<h2 class="nx-cap" id="\w+">([^<]+)<', ctl), ["Needs attention", "Presets", "Projectors"])
+        self.assertNotIn("data-classic", ctl)
+        # the lines the node's answers go in are there before any answer (no shift), and are read out
+        for line in ("nxpresetmsg", "nxprojmsg"):
+            self.assertRegex(ctl, r'<div class="nx-padmsg" id="%s" role="status" aria-live="polite"></div>' % line)
+        # All off asks in place: the question stands where All on and All off are, the confirm first, Keep last (where
+        # All off was), hidden until asked
+        self.assertEqual(re.findall(r'<button type="button" class="nx-btn" id="(\w+)">', ctl), ["nxallon", "nxalloff"])
+        ask = ctl[ctl.index('id="nxallask"'):]
+        self.assertRegex(ask, r'^id="nxallask" role="group" aria-labelledby="nxallaskq" hidden>')
+        self.assertEqual(re.findall(r'<button type="button" class="nx-btn[^"]*" id="(\w+)"', ask), ["nxallyes", "nxallkeep"])
+        js = read("next.js")
+        # the confirm takes no tap at first, and no answer is a no; a Guest's switch-off goes again with the node's token
+        self.assertIn("Date.now() - q.at < ASK_GUARD_MS", js)
+        self.assertIn("if (C.ask === me) ctlAskBack(q.no); }, ASK_MS)", js)
+        self.assertIn("r.status === 409 && c && typeof c.token === 'string'", js)
+        # through remote support nothing is switched off: the node's own rule (D99), said before it is sent
+        from mctl import api as api_mod
+        self.assertIn("off", api_mod.Api.PROJECTOR_REMOTE_DENY)
+        self.assertIn("'off' && remote ? REMOTE_OFF", js)
 
     def test_the_script_and_the_node_agree_on_what_a_still_is(self):
         from mctl import mediadrive

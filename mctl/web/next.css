@@ -312,3 +312,36 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   .nx-lib { display: grid; grid-template-columns: minmax(0, 1fr) 296px; column-gap: 24px; row-gap: 12px; align-items: center; }
   .nx-lib > .nx-store, .nx-lib > .nx-libline, .nx-lib > #nxliblist { grid-column: 1 / -1; }
 }
+
+/* -- Control (D161): what needs attention, the presets, the projectors. Every line keeps its height whatever it says,
+      and the question of All off stands in the room of All on and All off, so a press moves nothing -- */
+.nx-ctl { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-ctlpart { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-needs.nx-some { border-color: var(--nx-attention); }
+.nx-needs .nx-n i, .nx-projs .nx-n i { height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-projs .nx-n i.nx-m { height: 16px; }
+.nx-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.nx-presets > .nx-note { grid-column: 1 / -1; }
+.nx .nx-preset {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; min-height: 72px; padding: 12px;
+  border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); text-align: left; color: var(--nx-text);
+}
+.nx-preset b { display: block; font: 600 16px/20px var(--nx-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-preset small { display: block; height: 20px; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-preset:active, .nx .nx-preset.nx-busy { background: var(--nx-pressed); }
+.nx .nx-preset[aria-pressed="true"] { background: var(--nx-pressed); outline: 2px solid var(--nx-area); outline-offset: -2px; }
+.nx .nx-preset.nx-na, .nx .nx-btn.nx-na, .nx .nx-seg button.nx-na { opacity: .5; }
+.nx .nx-btn.nx-busy, .nx .nx-seg button.nx-busy { background: var(--nx-pressed); }
+.nx .nx-projs .nx-seg { flex: none; }
+.nx .nx-projs .nx-seg button { min-height: 50px; }
+.nx .nx-projs .nx-chip { width: 76px; text-align: center; }
+.nx .nx-projs .nx-seg button:active { background: var(--nx-pressed); }
+.nx-allrow { min-height: 56px; }
+.nx .nx-allrow .nx-btn { min-height: 56px; }
+.nx .nx-allrow.nx-hd { gap: 8px; }
+@container app (min-width: 760px) {
+  /* presets beside the projectors, what needs attention across the top, as the mock-up has them */
+  .nx-ctl { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 24px; row-gap: 12px; align-items: start; }
+  .nx-ctl > #nxneeds { grid-column: 1 / -1; }
+  .nx .nx-preset { min-height: 96px; }
+}
