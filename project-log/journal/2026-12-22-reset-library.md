@@ -24,7 +24,9 @@
   harness's temporary media folder; the refused delete is answered by the test itself.
 - **Run on the development machine (WSL, Chromium of Playwright):** `tests.test_next_panel` passes;
   `tests/ui/next-library.js`, `next-frame.js` and `next-live.js` pass alone. `next-library.js` was seen to fail with the
-  pad row hidden while a name is typed (the name row then moved), and to pass without that.
-- **Not tested:** a media drive, stills, NDI sources and a capture device on the node (the harness has none: Stills and
-  Inputs were seen only empty or with the node's sentence); a shader upload and delete; a real upload of a large file;
+  pad row hidden while a name is typed (the name row then moved), and to pass without that. The whole of
+  `tests/ui/panel.test.js` passes (exit 0) after two fixes to the test: it now plays tunnel first, as other parts of
+  the suite leave a clip playing, and it takes Stills either empty or holding the stills other parts put there.
+- **Not tested:** a media drive, stills, NDI sources and a capture device on the node (the harness has none: Inputs was seen
+  only with the node's sentence, and stills only as rows of the list in the full suite, never opened or played); a shader upload and delete; a real upload of a large file;
   a phone, a tablet, Safari, Firefox, a screen reader; a node.

@@ -109,9 +109,13 @@ async function check(o) {
     for (const f of [MINE, RENAMED]) assert(!(await files()).includes(f), f + ' is not on the node before the test');
     assert.strictEqual(await post('/api/pads', { bank: BANK, index: PAD, label: '', file: '', ending: 'loop' }), 200);
     assert.strictEqual(await post('/api/mix', { transition: 'cut', duration: 1 }), 200);
+    // a known start: tunnel plays, so intro is not Live (in the full suite something else may still be playing)
+    assert.strictEqual(await post('/api/play', { file: 'tunnel.mkv' }), 200);
 
     await page.goto(base + '/next.html#library');
     await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxliblist button.nx-row').length > 0, null, { timeout: 10000 });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#nxliblist .nx-row')).some((r) => r.querySelector('b').textContent === 'tunnel' && (r.querySelector('.nx-chip') || {}).textContent === 'Live'), null, { timeout: 5000 })
+      .catch(() => { throw new Error('the clip that plays says Live'); });
     assert.strictEqual(await page.textContent('#nxname'), 'Library');
 
     // -- the clips are the node's; where the files are is on top; Add is above the list --
@@ -135,7 +139,12 @@ async function check(o) {
       assert.deepStrictEqual([now.place, now.status, now.store, now.kinds, now.add, now.refresh, now.msg, now.list], [first.place, first.status, first.store, first.kinds, first.add, first.refresh, first.msg, first.list], k + ' moves nothing above the list');
       if (word) assert.strictEqual(await page.textContent('#nxlibadd'), word);
       else assert.strictEqual(await page.evaluate(() => getComputedStyle(document.getElementById('nxlibadd')).visibility), 'hidden', 'Inputs adds nothing, and keeps its room');
-      if (k === 'stills') assert.deepStrictEqual(await page.evaluate(rowsShown), [['', 'No stills on the node yet.', '']]);
+      if (k === 'stills') {
+        // alone the node has none; in the full suite earlier tests have put stills on it
+        const rows = await page.evaluate(rowsShown);
+        const none = rows.length === 1 && rows[0][1] === 'No stills on the node yet.';
+        assert(none || rows.every((r) => /^(JPG|JPEG|PNG|WEBP|GIF|BMP) · [0-9.]+ (KB|MB|GB)$/.test(r[1]) && /^(Open|Live)$/.test(r[2])), 'Stills lists the node\'s stills, or says there are none: ' + JSON.stringify(rows));
+      }
       if (k === 'inputs') {
         const rows = await page.evaluate(rowsShown);
         assert(rows.length >= 1 && rows.every((r) => r[0] === '' || r[1].startsWith('NDI') || r[1].startsWith('Capture')), 'Inputs lists NDI sources and capture devices, or says why not: ' + JSON.stringify(rows));
