@@ -4,7 +4,8 @@
 <!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
      status line, four tabs and the transport strip), Play's Live page (the Now panel, banks of 16 pads and the
      pad's source selector, D156 to D158), Play's FX page with its slot and Strobe popups (D160) and the Library with
-     its item popup (D159). The classic panel (index.html) stays the default; this page is opened
+     its item popup (D159), and Control: what needs attention, the presets and the projectors (D161). The classic panel
+     (index.html) stays the default; this page is opened
      from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -99,8 +100,31 @@
       </div>
     </section>
     <section class="nx-screen" id="nx-control" role="tabpanel" aria-labelledby="nxtab-control" tabindex="-1" hidden>
-      <p class="nx-note">Control comes in a later piece of the new panel: presets and projectors.</p>
-      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+      <div class="nx-ctl" id="nxctl">
+        <div class="nx-ctlpart" id="nxneeds">
+          <h2 class="nx-cap" id="nxneedscap">Needs attention</h2>
+          <div class="nx-rows nx-needs" id="nxneedslist" role="group" aria-labelledby="nxneedscap"><div class="nx-row"><span class="nx-n"><b></b><i>Checking...</i></span></div></div>
+        </div>
+        <div class="nx-ctlpart" id="nxpresetbox">
+          <h2 class="nx-cap" id="nxpresetscap">Presets</h2>
+          <div class="nx-presets" id="nxpresets" role="group" aria-labelledby="nxpresetscap"></div>
+          <div class="nx-padmsg" id="nxpresetmsg" role="status" aria-live="polite"></div>
+        </div>
+        <div class="nx-ctlpart" id="nxprojbox">
+          <h2 class="nx-cap" id="nxprojcap">Projectors</h2>
+          <div class="nx-rows nx-projs" id="nxprojs" role="group" aria-labelledby="nxprojcap"></div>
+          <div class="nx-pair nx-allrow" id="nxall" role="group" aria-label="All projectors">
+            <button type="button" class="nx-btn" id="nxallon">All on</button>
+            <button type="button" class="nx-btn" id="nxalloff">All off</button>
+          </div>
+          <div class="nx-hd nx-allrow nx-ask" id="nxallask" role="group" aria-labelledby="nxallaskq" hidden>
+            <button type="button" class="nx-btn nx-danger" id="nxallyes">Turn off</button>
+            <span class="nx-q" id="nxallaskq"><b id="nxallaskwhat">Turn off the projectors?</b><i id="nxallaskwhy">About a minute to cool.</i></span>
+            <button type="button" class="nx-btn nx-keep" id="nxallkeep">Keep on</button>
+          </div>
+          <div class="nx-padmsg" id="nxprojmsg" role="status" aria-live="polite"></div>
+        </div>
+      </div>
     </section>
     <section class="nx-screen" id="nx-setup" role="tabpanel" aria-labelledby="nxtab-setup" tabindex="-1" hidden>
       <h2 class="nx-cap">Panel</h2>

@@ -128,16 +128,17 @@ async function check(o) {
     }
 
     // -- the tabs switch the screen, and nothing else moves --
-    for (const [tab, name, line] of [['library', 'Library', null], ['control', 'Control', /^Control comes in a later piece/], ['setup', 'Setup', /preview of the new panel/], ['play', 'Play', null]]) {
+    for (const [tab, name, line] of [['library', 'Library', null], ['control', 'Control', null], ['setup', 'Setup', /preview of the new panel/], ['play', 'Play', null]]) {
       await page.click('#nxtab-' + tab);
       assert.strictEqual(await page.textContent('#nxname'), name);
       assert.strictEqual(await page.getAttribute('#nx', 'data-area'), tab);
       assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('.nx-screen')).filter((s) => !s.hidden).map((s) => s.id)), ['nx-' + tab], 'one screen is shown');
       assert.strictEqual(await page.getAttribute('#nxtab-' + tab, 'aria-selected'), 'true');
-      // (Play and the Library are built: tests/ui/next-live.js and next-library.js hold them. A screen that is not built
-      // yet says so and has the way back)
+      // (Play, the Library and Control are built: tests/ui/next-live.js, next-library.js and next-control.js hold them.
+      // A screen that is not built yet says so and has the way back)
       if (line) assert(line.test(await page.textContent('#nx-' + tab + ' > .nx-note')), name + ' says what is coming: ' + await page.textContent('#nx-' + tab + ' > .nx-note'));
       else if (tab === 'library') assert.strictEqual(await page.isVisible('#nxlibkinds') && await page.isVisible('#nxliblist'), true, 'the Library has its kinds and its list');
+      else if (tab === 'control') assert.strictEqual(await page.isVisible('#nxneedslist') && await page.isVisible('#nxpresets') && await page.isVisible('#nxprojs'), true, 'Control has what needs attention, the presets and the projectors');
       else assert.strictEqual(await page.isVisible('#nxnow') && await page.isVisible('#nxpads'), true, 'Play has the Now panel and the pads');
       assert.strictEqual(await page.locator('#nx-' + tab + ' a[data-classic]').count(), line ? 1 : 0, name + ' has the way back to the classic panel while it is not built');
       assert.deepStrictEqual(await page.evaluate(places), first, 'opening ' + name + ' moves no bar');
