@@ -29,7 +29,7 @@ class SettingsTest(unittest.TestCase):
         data = s.load()
         self.assertEqual(data["schema"], settings.SCHEMA)
         self.assertEqual(len(data["pads"]["banks"]), 3)
-        self.assertEqual(len(data["pads"]["banks"][0]["pads"]), 12)
+        self.assertEqual(len(data["pads"]["banks"][0]["pads"]), 16)        # D156; tests/test_pads_sixteen.py holds the rest
         self.assertEqual(stat.S_IMODE(os.stat(self.path).st_mode), 0o600)
 
     def test_save_and_reload_keeps_backup(self):

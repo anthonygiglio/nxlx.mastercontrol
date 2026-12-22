@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The new panel, the frame (D155). It is a preview beside the classic panel (app.js), which stays the default:
-// the place bar with the node button, one status line, four tabs (Play, Library, Control, Setup) and the transport
-// strip. The screens themselves come in later pieces; until then each says so and links back to the classic panel.
+// The new panel (D155). It is a preview beside the classic panel (app.js), which stays the default: the frame (the
+// place bar with the node button, one status line, four tabs, Play, Library, Control and Setup, and the transport
+// strip) and Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158).
+// The other screens come in later pieces; until then each says so and links back to the classic panel.
 //
-// Nothing here is new to the node. Every call is one the classic panel makes:
+// No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157):
 //   GET  /api/status                     once a second while the page is shown: what plays, the mix, this device
 //   GET  /api/health                     every ten seconds: OK or CHECK on the node button, and why in the Nodes list
 //   GET  /api/nodes                      when the Nodes list opens (Operator and Owner): the other nodes on the network
@@ -13,6 +14,12 @@
 //   POST /api/fade {seconds: 2}          Fade out and Fade in, one button; the node decides which (D75)
 //   POST /api/blackout {on}              Blackout, after a hold
 //   POST /api/handover/ticket            opening a node this node trusts signed in (D132), as the classic list does
+//   GET  /api/pads                       the banks and their pads, when the page starts and every five seconds on Play
+//   POST /api/play {pad: [bank, index]}  a tap on a pad
+//   POST /api/pads {bank, index, ...}    Save and Clear in the source selector of a pad (an Operator's and an Owner's)
+//   GET  /api/media, /api/shaders, /api/ndi    the lists of the selector, each when its kind is first opened
+//   POST /api/mix {transition, duration} the transition and its time, under More
+//   POST /api/control {action: volume}   the volume, under More
 //
 // The page is built in next.html; this file fills it and never writes markup (textContent only). A state change
 // never adds a line: the status line, the strip and the tabs keep their size whatever they say.
@@ -161,6 +168,8 @@
     black.setAttribute('aria-pressed', mix.blackout ? 'true' : 'false');
     setText($('nxblacks'), mix.blackout ? 'ON' : 'HOLD');
     if (!$('nxnodes').hidden) drawHere();
+    drawNow();
+    drawPads();
   }
 
   // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
@@ -183,7 +192,7 @@
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); }
+      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); }
     });
   }
   function askHealth() {
@@ -500,15 +509,483 @@
   }
   $('nxnode').addEventListener('click', function () { nodesOpen($('nxnodes').hidden); });
   $('nxnodesclose').addEventListener('click', function () { nodesOpen(false); });
-  $('nxnodes').addEventListener('keydown', function (e) {
-    var sheet = $('nxnodes');
-    if (e.key === 'Escape') { e.stopPropagation(); nodesOpen(false); return; }
-    if (e.key !== 'Tab') return;           // Tab stays in the list while it is open: past the last control it goes round to the first
-    var f = Array.prototype.filter.call(sheet.querySelectorAll('button, a[href]'), function (x) { return !x.disabled && x.getClientRects().length > 0; });
-    if (!f.length) return;
-    var a = document.activeElement, first = f[0], last = f[f.length - 1];
-    if (e.shiftKey ? (a === first || !sheet.contains(a)) : (a === last || !sheet.contains(a))) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  // A popup's keys: Escape closes it, and Tab stays in it while it is open (past the last control it goes round to the first).
+  function sheetKeys(sheet, close) {
+    sheet.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
+      if (e.key !== 'Tab') return;
+      var f = Array.prototype.filter.call(sheet.querySelectorAll('button, a[href], select, input'), function (x) { return !x.disabled && x.getClientRects().length > 0; });
+      if (!f.length) return;
+      var a = document.activeElement, first = f[0], last = f[f.length - 1];
+      if (e.shiftKey ? (a === first || !sheet.contains(a)) : (a === last || !sheet.contains(a))) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    });
+  }
+  sheetKeys($('nxnodes'), function () { nodesOpen(false); });
+
+  // ---- Play: the Now panel ---------------------------------------------------------
+  // What plays, a plain word for its state (Live, Paused, Stopped), the place in it and a line of 2 px for the same.
+  // Every part has its room whatever it says: a change of state never adds a line. More opens Transition and Volume
+  // under them, in place. The node says which transitions it has (mix.transitions) and how far the volume goes
+  // (player.volume_max, D157); nothing is offered that the node does not name.
+  var TRANSITIONS = { cut: 'Cut', dip: 'Dip to black', crossfade: 'Crossfade', 'wipe-from-left': 'Wipe from left', 'wipe-from-right': 'Wipe from right',
+    'wipe-from-top': 'Wipe from top', 'wipe-from-bottom': 'Wipe from bottom', 'slide-left': 'Slide off left', 'slide-right': 'Slide off right',
+    'slide-up': 'Slide off up', 'slide-down': 'Slide off down' };
+  var TIMES = [0.5, 1, 2, 3, 5, 10];       // seconds a transition may take, as choices (the node takes 0.1 to 10)
+  var LOCKED = 'The room is locked for a show: you can watch.';
+  var WATCH_ONLY = 'This device can watch only.';
+  function clock(sec) {
+    if (typeof sec !== 'number' || !(sec >= 0)) return '--:--';
+    var m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function stem(file) { return base(file).replace(/\.[^.]+$/, ''); }
+  function shaderNice(id) {                // a shader's file name as words, as the classic panel says it
+    var t = String(id || '').replace(/\.fs$/, '').replace(/^nxlx-/, '').replace(/[-_]+/g, ' ').trim();
+    return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+  }
+  function secs(n) { return (typeof n === 'number' ? String(Math.round(n * 10) / 10) : '?') + ' s'; }
+  function transitionWord(name) { return TRANSITIONS[name] || String(name || ''); }
+  function transitionSaid(mix) { return mix.transition ? transitionWord(mix.transition) + (mix.transition === 'cut' ? '' : ' ' + secs(mix.duration)) : ''; }
+  function isLoaded(pl) { return pl.running !== false && (pl.loaded === undefined ? !!pl.path : pl.loaded === true); }
+  function nowName(pl) {
+    if (pl.running === false) return 'The player is not running';
+    if (pl.test_pattern) return 'Test pattern';
+    if (pl.test_tone) return 'Test tone';
+    if (pl.capture) return 'Live input';
+    if (pl.ndi) return typeof pl.ndi === 'string' ? pl.ndi : 'NDI input';
+    if (typeof pl.shader === 'string') return shaderNice(pl.shader) || 'Shader';
+    if (pl.stream) return String(pl.stream);
+    if (pl.path) return stem(pl.path);
+    return 'Nothing playing';
+  }
+  function canMix() { return canLive(); }        // POST /api/mix and the volume are the Operator's (and a presenter's); the node checks again
+  var volTouched = 0, volWant = null, volBusy = false;
+  function drawNow() {
+    if (!S.status) return;
+    var st = S.status, pl = st.player || {}, mix = st.mix || {}, loaded = isLoaded(pl);
+    var name = nowName(pl), used = st.screen && typeof st.screen.used === 'string' ? st.screen.used.replace(/@.*$/, '').replace('x', '×') : '';
+    setText($('nxtile'), used || 'Output');
+    setText($('nxnowname'), name);
+    $('nxnowname').title = name;
+    setText($('nxnowstate'), !loaded ? 'Stopped' : pl.paused ? 'Paused' : 'Live');
+    setText($('nxnowtc'), loaded && pl.duration > 0 ? clock(pl.position) + ' / ' + clock(pl.duration) : '--:-- / --:--');
+    var part = loaded && pl.duration > 0 && pl.position >= 0 ? Math.min(1, pl.position / pl.duration) : 0;
+    $('nxnowbar').style.width = (Math.round(part * 1000) / 10) + '%';
+    // (#nxnownext, "Next: name": the node does not say what plays next yet, so the line keeps its room and stays empty)
+
+    var may = canMix(), names = Array.isArray(mix.transitions) ? mix.transitions.map(String) : [];
+    var others = names.filter(function (n) { return n !== 'cut' && n !== 'crossfade'; });
+    [['nxtranscut', 'cut', 'Cut'], ['nxtransx', 'crossfade', 'Crossfade ' + secs(mix.duration)]].forEach(function (x) {
+      var b = $(x[0]);
+      b.hidden = names.indexOf(x[1]) < 0;
+      b.disabled = !may;
+      b.setAttribute('aria-pressed', mix.transition === x[1] ? 'true' : 'false');
+      setText(b, x[2]);
+    });
+    $('nxtransx').title = mix.fallback ? sentence(String(mix.fallback)) : '';
+    var more = $('nxtransmore'), key = others.join('|');
+    if (more.getAttribute('data-key') !== key) {
+      more.setAttribute('data-key', key);
+      more.textContent = '';
+      more.appendChild(el('option', null, 'Other', { value: '' }));
+      others.forEach(function (n) { more.appendChild(el('option', null, transitionWord(n), { value: n })); });
+    }
+    more.hidden = !others.length;
+    more.disabled = !may;
+    var chosen = others.indexOf(mix.transition) >= 0 ? mix.transition : '';
+    if (more.value !== chosen && document.activeElement !== more) more.value = chosen;
+    more.classList.toggle('nx-on', !!chosen);
+    var time = $('nxtranstime'), d = typeof mix.duration === 'number' ? mix.duration : 1;
+    var times = TIMES.indexOf(d) < 0 ? TIMES.concat([d]).sort(function (a, b) { return a - b; }) : TIMES;
+    if (time.getAttribute('data-key') !== times.join('|')) {
+      time.setAttribute('data-key', times.join('|'));
+      time.textContent = '';
+      times.forEach(function (t) { time.appendChild(el('option', null, secs(t), { value: String(t) })); });
+    }
+    if (time.value !== String(d) && document.activeElement !== time) time.value = String(d);
+    time.disabled = !may || mix.transition === 'cut';
+
+    var vol = $('nxvol'), top = typeof pl.volume_max === 'number' && pl.volume_max > 0 ? pl.volume_max : 100;
+    if (vol.max !== String(top)) vol.max = String(top);
+    vol.disabled = !may || pl.running === false;
+    if (Date.now() - volTouched > 1500 && volWant === null && !volBusy) {      // not while a hand is on it
+      var v = String(Math.round(typeof pl.volume === 'number' ? pl.volume : 100));
+      if (vol.value !== v) vol.value = v;
+      setText($('nxvolout'), v);
+    }
+  }
+  function setMix(patch) {
+    var mix = (S.status && S.status.mix) || {}, next = { transition: mix.transition, duration: mix.duration };
+    Object.keys(patch).forEach(function (k) { next[k] = patch[k]; });
+    act('/api/mix', next, function (d) {
+      if (S.status && S.status.mix) { S.status.mix.transition = d.transition; S.status.mix.duration = d.duration; drawNow(); }
+      return 'Transition: ' + transitionSaid(d) + '.';
+    });
+  }
+  $('nxtrans').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-t]') : null;
+    if (b && !b.disabled) setMix({ transition: b.getAttribute('data-t') });
   });
+  $('nxtransmore').addEventListener('change', function () { var v = $('nxtransmore').value; $('nxtransmore').blur(); if (v) setMix({ transition: v }); });
+  $('nxtranstime').addEventListener('change', function () { var v = parseFloat($('nxtranstime').value); $('nxtranstime').blur(); if (v > 0) setMix({ duration: v }); });
+  // The volume: one request at a time, and the last place of the slider is the one that is sent.
+  function volSend() {
+    if (volBusy || volWant === null) return;
+    var v = volWant;
+    volWant = null;
+    volBusy = true;
+    api('POST', '/api/control', { action: 'volume', value: v }).then(function (r) {
+      volBusy = false;
+      volTouched = Date.now();
+      if (!r.ok) say(r.data.error || 'Something went wrong', true); else say('Volume ' + v + '.');
+      if (volWant !== null) volSend();
+    });
+  }
+  $('nxvol').addEventListener('input', function () {
+    var v = parseInt($('nxvol').value, 10);
+    volTouched = Date.now();
+    setText($('nxvolout'), String(v));
+    volWant = v;
+    volSend();
+  });
+  $('nxmore').addEventListener('click', function () {
+    var box = $('nxmorebox'), open = box.hidden;
+    box.hidden = !open;
+    $('nxmore').setAttribute('aria-expanded', open ? 'true' : 'false');
+    setText($('nxmore'), open ? 'Less' : 'More');
+  });
+  // Live, Playlist, Auto, FX: one is shown. Only Live is built yet.
+  $('nxmode').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-m]') : null;
+    if (!b) return;
+    Array.prototype.forEach.call($('nxmode').children, function (x) {
+      x.setAttribute('aria-pressed', x === b ? 'true' : 'false');
+      $('nxm-' + x.getAttribute('data-m')).hidden = x !== b;
+    });
+  });
+
+  // ---- Play, Live: the pads -----------------------------------------------------------
+  // The node's banks (GET /api/pads), 16 pads each in four rows of four (D156). A tap plays the pad with the
+  // transition in use (POST /api/play {pad: [bank, index]}, the call the classic pads make). A hold of 450 ms opens
+  // the source selector for an Operator and an Owner; a Guest plays pads and assigns none, and the node refuses
+  // POST /api/pads from anybody else whatever this page shows. The pad that plays is outlined; nothing else marks it.
+  var IMAGE = /\.(png|jpe?g|bmp|gif)$/i;       // the node's stills (mediadrive.IMAGE_EXTENSIONS)
+  var NDI_PAD_GUEST = 'This pad plays an NDI source. Ask an operator to start it.';
+  var RENDER_PAD_GUEST = 'This pad cues a render node. Ask an operator to start it.';
+  var P = { banks: [], ndi: {}, render: {}, bank: 0, sheet: null };
+  function padsGot(d) { P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {}; if (P.bank >= P.banks.length) P.bank = 0; }
+  function padShader(pad) { return !pad.file && typeof pad.shader === 'string' && pad.shader ? pad.shader : ''; }
+  function padNdi(pad) { return !pad.file && !padShader(pad) && typeof pad.ndi === 'string' && /^[0-9a-f]{12}$/.test(pad.ndi) ? pad.ndi : ''; }
+  function padRender(pad) { return !pad.file && !padShader(pad) && !padNdi(pad) && pad.render && typeof pad.render === 'object' && /^[0-9a-f]{8}$/.test(pad.render.node || '') ? pad.render : null; }
+  function padNdiName(id) { var r = P.ndi[id]; return r && r.name ? String(r.name) : 'NDI source'; }
+  function padRenderName(cue) { var r = P.render[cue.node]; return r && r.name ? String(r.name) : 'Render node'; }
+  function padEmpty(pad) { return !pad.file && !padShader(pad) && !padNdi(pad) && !padRender(pad); }
+  function padKind(pad) { return pad.file ? (IMAGE.test(pad.file) ? 'Still' : 'Clip') : padShader(pad) ? 'Shader' : padNdi(pad) ? 'NDI' : padRender(pad) ? 'Cue' : ''; }
+  function padName(pad) {
+    var cue = padRender(pad);
+    return pad.label || (pad.file ? stem(pad.file) : padShader(pad) ? shaderNice(padShader(pad)) : padNdi(pad) ? padNdiName(padNdi(pad))
+      : cue ? padRenderName(cue) + (cue.address ? ' ' + cue.address : '') : '');
+  }
+  function bankLetter(b) { return String.fromCharCode(65 + b); }
+  function padId(b, i) { return bankLetter(b) + (i + 1); }
+  function padPlaying(pad, pl) {           // as the classic pads decide it
+    if (pl.running === false) return false;
+    if (padNdi(pad)) return !!pl.ndi && pl.ndi_id === padNdi(pad);
+    if (padShader(pad)) {
+      var got = String(pl.shader_preset || '').toLowerCase(), want = String(pad.preset || '').toLowerCase();
+      return typeof pl.shader === 'string' && pl.shader === padShader(pad).replace(/\.fs$/, '') && !pl.vibes && (want ? got === want : got === '' || got === 'default');
+    }
+    return !!(pl.path && pad.file && base(pl.path) === base(pad.file));
+  }
+  function mayAssign() { var r = reach(); return r === 'owner' || r === 'operator'; }
+  function guestsLocked() { return !!(S.status && S.status.guest_controls && S.status.guest_controls.locked); }
+
+  // A tap and a hold on one button. The hold must last HOLD_MS with the finger where it went down: a move of more
+  // than 10 px, a finger that leaves or a press the browser takes away (a scroll, a call) ends it and does nothing.
+  // After a hold the press's own click is swallowed, so a hold never plays the pad as well. Space and Enter are held
+  // the same way; let go sooner and it is a tap.
+  function press(btn, tap, held) {
+    var timer = null, fired = false, x = 0, y = 0;
+    function off() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      btn.classList.remove('nx-arm');
+    }
+    function start() {
+      if (timer) return;
+      fired = false;
+      btn.classList.add('nx-arm');
+      timer = setTimeout(function () { timer = null; fired = true; btn.classList.remove('nx-arm'); if (btn.isConnected) held(); }, HOLD_MS);
+    }
+    btn.addEventListener('pointerdown', function (e) { if (e.button) return; x = e.clientX; y = e.clientY; start(); });
+    btn.addEventListener('pointermove', function (e) { if (timer && (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10)) off(); });
+    ['pointerup', 'pointerleave', 'pointercancel', 'blur'].forEach(function (ev) { btn.addEventListener(ev, off); });
+    btn.addEventListener('keydown', function (e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (!e.repeat) start();
+    });
+    btn.addEventListener('keyup', function (e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      var short = !!timer;
+      off();
+      fired = false;
+      if (short) tap();
+    });
+    btn.addEventListener('click', function (e) {
+      if (fired) { fired = false; e.preventDefault(); return; }
+      tap();
+    });
+    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  }
+
+  function padTap(b, i, btn) {
+    var pad = ((P.banks[b] || {}).pads || [])[i];
+    if (!pad) return;
+    var id = padId(b, i), r = reach(), src = padNdi(pad), cue = padRender(pad), name = padName(pad);
+    if (padEmpty(pad)) return say(mayAssign() ? 'Pad ' + id + ' is empty. Hold it to assign a source.' : 'Pad ' + id + ' is empty.');
+    if (r === 'watch') return say(guestsLocked() ? LOCKED : WATCH_ONLY, true);
+    if (r === 'guest' && (src || cue)) return say(src ? NDI_PAD_GUEST : RENDER_PAD_GUEST, true);     // never sent: the node refuses it to a Guest (D80, D94)
+    if (btn.classList.contains('nx-busy')) return;        // an NDI source takes seconds to connect: one press at a time
+    if (src) { btn.classList.add('nx-busy'); say('Connecting to ' + padNdiName(src) + '...'); }
+    var how = transitionSaid((S.status && S.status.mix) || {});
+    act('/api/play', { pad: [b, i] }, function () {
+      return cue && !cue.show ? 'Pad ' + id + ': cue sent to ' + padRenderName(cue) + '.' : 'Pad ' + id + ': ' + name + (how && !src && !cue ? ' (' + how + ')' : '') + '.';
+    }).then(function () { btn.classList.remove('nx-busy'); });
+  }
+  function padHold(b, i, btn) {
+    var r = reach();
+    if (r === 'watch') return say(guestsLocked() ? LOCKED : WATCH_ONLY, true);
+    if (!mayAssign()) return say(r === 'guest' ? 'Guests play pads. An Operator assigns them.' : 'An Operator at the node assigns pads.');
+    padSheetOpen(b, i, btn);
+  }
+  function drawPads() {
+    var pl = (S.status && S.status.player) || {}, r = reach(), box = $('nxpads'), seg = $('nxbank');
+    var bank = P.banks[P.bank] || { pads: [] }, pads = Array.isArray(bank.pads) ? bank.pads : [];
+    setText($('nxpadscap'), mayAssign() ? 'Pads · hold to assign' : 'Pads');
+    var key = JSON.stringify([P.bank, P.banks, P.ndi, P.render, r]);
+    if (box.getAttribute('data-key') !== key) {
+      box.setAttribute('data-key', key);
+      seg.textContent = '';
+      P.banks.forEach(function (bk, b) {
+        var sb = el('button', null, bankLetter(b), { type: 'button', 'data-bank': b, 'aria-pressed': b === P.bank ? 'true' : 'false', 'aria-label': 'Bank ' + bankLetter(b), title: String(bk.name || '') });
+        seg.appendChild(sb);
+      });
+      box.textContent = '';
+      pads.forEach(function (pad, i) {
+        var empty = padEmpty(pad), id = padId(P.bank, i), name = padName(pad);
+        var na = !empty && (r === 'watch' || (r === 'guest' && !!(padNdi(pad) || padRender(pad))));
+        var btn = el('button', 'nx-pad' + (empty ? ' nx-empty' : '') + (na ? ' nx-na' : ''), null, { type: 'button', id: 'nxpad-' + i, 'data-pad': i, 'aria-pressed': 'false', 'aria-disabled': na ? 'true' : null });
+        if (!empty) btn.appendChild(el('span', 'nx-pv', padKind(pad), { 'aria-hidden': 'true' }));
+        btn.appendChild(el('span', 'nx-k', id, { 'aria-hidden': 'true' }));
+        btn.appendChild(el('b', null, empty ? 'Empty' : name, { 'aria-hidden': 'true' }));
+        btn.setAttribute('data-says', 'Pad ' + id + ', ' + (empty ? 'empty' : padKind(pad).toLowerCase() + ' ' + name));
+        press(btn, function () { padTap(P.bank, i, btn); }, function () { padHold(P.bank, i, btn); });
+        box.appendChild(btn);
+      });
+    }
+    pads.forEach(function (pad, i) {       // the pad that plays: an outline in the live colour, and nothing that moves
+      var btn = box.children[i];
+      if (!btn) return;
+      var on = !padEmpty(pad) && padPlaying(pad, pl), label = btn.getAttribute('data-says') + (on ? ', playing' : '') + (mayAssign() ? '. Hold to assign.' : '.');
+      btn.classList.toggle('nx-on', on);
+      if (btn.getAttribute('aria-pressed') !== (on ? 'true' : 'false')) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
+    });
+  }
+  $('nxbank').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-bank]') : null;
+    if (!b) return;
+    P.bank = parseInt(b.getAttribute('data-bank'), 10) || 0;
+    drawPads();
+  });
+  var padsAsked = false;
+  function loadPads() {
+    if (document.visibilityState === 'hidden' || S.leaving || !S.device || padsAsked) return Promise.resolve();
+    padsAsked = true;
+    return api('GET', '/api/pads').then(function (r) {
+      padsAsked = false;
+      if (r.ok) { padsGot(r.data); drawPads(); }
+    });
+  }
+
+  // ---- the pad's source selector -------------------------------------------------------
+  // Over the whole panel from the top, as the Nodes list. Cancel and Save are at the top; nothing is written until
+  // Save. The kinds are what a pad of this node can hold and this page can list: Clips and Stills (GET /api/media;
+  // a still is a picture file), Inputs (the NDI sources of GET /api/ndi) and Shaders (GET /api/shaders). Loop, Once
+  // and Once, hold are the node's three endings of a clip (loop, stop, hold); a shader and an input have no end.
+  // Clear pad asks in place. Every write is POST /api/pads, in the forms the classic editor sends.
+  function sheetSay(text, isErr) {
+    var line = $('nxpadmsg');
+    line.textContent = isErr ? sentence(text) : String(text || '');
+    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+  }
+  function sheetPad() { var s = P.sheet; return (s && ((P.banks[s.bank] || {}).pads || [])[s.index]) || {}; }
+  function pickOf(pad) {                   // what a pad holds, in the form a row of the lists is chosen in
+    if (pad.file) return { kind: IMAGE.test(pad.file) ? 'stills' : 'clips', id: pad.file, name: stem(pad.file) };
+    if (padShader(pad)) return { kind: 'shaders', id: padShader(pad), name: shaderNice(padShader(pad)) };
+    if (padNdi(pad)) return { kind: 'inputs', id: padNdi(pad), name: padNdiName(padNdi(pad)) };
+    return null;
+  }
+  function sheetChanged() {
+    var s = P.sheet, pad = sheetPad(), was = pickOf(pad);
+    if (!s.pick) return false;
+    if (!was || was.kind !== s.pick.kind || was.id !== s.pick.id) return true;
+    if (s.pick.kind === 'clips' || s.pick.kind === 'stills') return (pad.ending || 'loop') !== s.ending;
+    return s.pick.kind === 'shaders' && String(pad.preset || '') !== s.preset;
+  }
+  function sheetRows() {                   // the rows of the open kind: [{id, name, meta, off}] or a sentence
+    var s = P.sheet, k = s.kind;
+    if (k === 'clips' || k === 'stills') {
+      if (!s.media) return 'Loading the files...';
+      if (!s.media.ok) return sentence(s.media.data.error || 'The files could not be read') + '.';
+      var files = (s.media.data.files || []).filter(function (f) { return IMAGE.test(f) === (k === 'stills'); });
+      return files.length ? files.map(function (f) { return { id: f, name: stem(f), meta: base(f) }; }) : k === 'stills' ? 'No stills on the node yet.' : 'No clips on the node yet.';
+    }
+    if (k === 'shaders') {
+      if (!s.shaders) return 'Loading the shaders...';
+      if (!s.shaders.ok) return sentence(s.shaders.data.error || 'The shaders could not be read') + '.';
+      if (s.shaders.data.enabled === false) return 'Shaders are off on this node.';
+      var all = (s.shaders.data.shaders || []).filter(function (x) { return x && !x.error; });
+      return all.length ? all.map(function (x) { return { id: x.id, name: shaderNice(x.id), meta: x.presets && x.presets.length ? x.presets.length + (x.presets.length === 1 ? ' preset' : ' presets') : '', presets: x.presets || [] }; })
+        : 'No shaders on the node yet.';
+    }
+    if (!s.ndi) return 'Looking for NDI sources...';
+    if (!s.ndi.ok) return sentence(s.ndi.data.error || 'The NDI sources could not be read') + '.';
+    var d = s.ndi.data, seen = {}, rows = [];
+    (d.sources || []).forEach(function (x) { seen[x.id] = true; rows.push({ id: x.id, name: String(x.name), meta: String(x.from || '') + ' · ' + (x.twins ? 'two senders use this name: not for a pad' : 'on the network now'), off: !!x.twins }); });
+    (d.allowed || []).forEach(function (x) { if (!seen[x.id]) rows.push({ id: x.id, name: String(x.name), meta: String(x.from || '') + ' · not on the network now' }); });
+    return rows.length ? rows : 'No NDI sources found. A pad holds an NDI source as its input.';
+  }
+  function drawSheet() {
+    var s = P.sheet;
+    if (!s) return;
+    var pad = sheetPad(), id = padId(s.bank, s.index), was = pickOf(pad), cue = padRender(pad), list = $('nxpadlist');
+    setText($('nxpadhead'), 'Pad ' + id);
+    setText($('nxpadholds'), padEmpty(pad) ? 'Empty' : cue ? 'Cues ' + padRenderName(cue) + '. A render cue is edited in the classic panel.' : 'Plays ' + padName(pad));
+    $('nxpadsave').disabled = !sheetChanged() || s.busy;
+    $('nxpadrow').hidden = s.asking;
+    $('nxpadask').hidden = !s.asking;
+    setText($('nxpadaskq'), 'Clear pad ' + id + '?');
+    $('nxpadclear').disabled = padEmpty(pad) || s.busy;
+    $('nxpadclearyes').disabled = s.busy;
+    var file = !!s.pick && (s.pick.kind === 'clips' || s.pick.kind === 'stills');
+    Array.prototype.forEach.call($('nxpadend').children, function (b) {
+      b.disabled = !file;
+      b.setAttribute('aria-pressed', file && b.getAttribute('data-e') === s.ending ? 'true' : 'false');
+    });
+    Array.prototype.forEach.call($('nxpadkinds').children, function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-k') === s.kind ? 'true' : 'false'); });
+    var rows = sheetRows();
+    // the preset a shader starts with: its own start, or one of its presets (D73)
+    var prow = $('nxpadpresetrow'), psel = $('nxpadpreset'), picked = s.kind === 'shaders' && s.pick && s.pick.kind === 'shaders' && Array.isArray(rows) ? rows.filter(function (x) { return x.id === s.pick.id; })[0] : null;
+    var presets = picked ? picked.presets : [];
+    prow.hidden = s.kind !== 'shaders';
+    psel.textContent = '';
+    psel.appendChild(el('option', null, 'Its own start', { value: '' }));
+    presets.forEach(function (name) { psel.appendChild(el('option', null, String(name), { value: String(name) })); });
+    if (presets.indexOf(s.preset) < 0 && s.preset && picked) psel.appendChild(el('option', null, s.preset + ' (not there any more)', { value: s.preset }));
+    psel.value = picked ? s.preset : '';
+    psel.disabled = !picked || (!presets.length && !s.preset);
+    list.textContent = '';
+    if (!Array.isArray(rows)) {
+      var line = el('div', 'nx-row');
+      line.appendChild(words([[''], [rows]]));
+      list.appendChild(line);
+      return;
+    }
+    rows.forEach(function (x, at) {
+      var on = !!s.pick && s.pick.kind === s.kind && s.pick.id === x.id, here = !!was && was.kind === s.kind && was.id === x.id;
+      var row = el('button', 'nx-row' + (on ? ' nx-sel' : ''), null, { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'data-id': x.id, disabled: x.off ? '' : null });
+      row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
+      row.appendChild(here ? el('span', 'nx-chip nx-on', 'On this pad') : el('span', 'nx-chev', on ? 'Selected' : 'Select'));
+      row.addEventListener('click', function () {
+        s.pick = { kind: s.kind, id: x.id, name: x.name };
+        if (s.kind === 'shaders') s.preset = here ? String(pad.preset || '') : '';
+        sheetSay('');
+        drawSheet();
+        if (list.children[at]) list.children[at].focus({ preventScroll: true });      // the row was drawn again: the cursor stays on it
+      });
+      list.appendChild(row);
+    });
+  }
+  function sheetAsk(kind) {                // the list of a kind, asked for when the kind is first opened
+    var s = P.sheet, key = kind === 'shaders' ? 'shaders' : kind === 'inputs' ? 'ndi' : 'media';
+    if (!s || s[key]) return;
+    var got = function (r) { if (P.sheet === s) { s[key] = r; drawSheet(); } };
+    if (key === 'shaders') api('GET', '/api/shaders').then(got);
+    else if (key === 'ndi') api('GET', '/api/ndi').then(got);
+    else api('GET', '/api/media').then(got);
+  }
+  function padSheetOpen(b, i, from) {
+    var pad = ((P.banks[b] || {}).pads || [])[i];
+    if (!pad || P.sheet) return;
+    var was = pickOf(pad);
+    P.sheet = { bank: b, index: i, from: from, kind: was ? was.kind : 'clips', pick: was, ending: pad.ending === 'stop' || pad.ending === 'hold' ? pad.ending : 'loop',
+      preset: String(pad.preset || ''), asking: false, busy: false, media: null, shaders: null, ndi: null };
+    sheetSay('');
+    drawSheet();
+    $('nxpadsheet').hidden = false;
+    sheetAsk(P.sheet.kind);
+    $('nxpadcancel').focus({ preventScroll: true });
+  }
+  function padSheetClose() {
+    var s = P.sheet;
+    if (!s) return;
+    P.sheet = null;
+    $('nxpadsheet').hidden = true;
+    $('nxpadlist').textContent = '';
+    drawPads();
+    var back = s.from && s.from.isConnected ? s.from : $('nxpad-' + s.index);
+    if (back) back.focus({ preventScroll: true });
+  }
+  function padWrite(body, said) {
+    var s = P.sheet;
+    if (!s || s.busy) return;
+    s.busy = true;
+    drawSheet();
+    var slow = setTimeout(function () { sheetSay(WAITING); }, 1500);
+    api('POST', '/api/pads', body).then(function (r) {
+      clearTimeout(slow);
+      if (P.sheet !== s) return;
+      s.busy = false;
+      if (!r.ok) { sheetSay(r.data.error || 'The pad could not be saved', true); drawSheet(); return; }
+      padsGot(r.data);
+      padSheetClose();
+      say(said);
+    });
+  }
+  $('nxpadsave').addEventListener('click', function () {
+    var s = P.sheet;
+    if (!s || !s.pick || !sheetChanged()) return;
+    var pad = sheetPad(), was = pickOf(pad), same = !!was && was.kind === s.pick.kind && was.id === s.pick.id;
+    var body = { bank: s.bank, index: s.index, label: (same && pad.label ? String(pad.label) : s.pick.name).slice(0, 40) };
+    if (s.pick.kind === 'shaders') { body.shader = s.pick.id; if (s.preset) body.preset = s.preset; }
+    else if (s.pick.kind === 'inputs') body.ndi = s.pick.id;
+    else { body.file = s.pick.id; body.ending = s.ending; }
+    padWrite(body, 'Pad ' + padId(s.bank, s.index) + ' now plays ' + body.label + '.');
+  });
+  $('nxpadcancel').addEventListener('click', padSheetClose);
+  $('nxpadclear').addEventListener('click', function () { if (!P.sheet) return; P.sheet.asking = true; drawSheet(); $('nxpadkeep').focus({ preventScroll: true }); });
+  $('nxpadkeep').addEventListener('click', function () { if (!P.sheet) return; P.sheet.asking = false; drawSheet(); $('nxpadclear').focus({ preventScroll: true }); });
+  $('nxpadclearyes').addEventListener('click', function () {
+    var s = P.sheet;
+    if (s) padWrite({ bank: s.bank, index: s.index, label: '', file: '', ending: 'loop' }, 'Pad ' + padId(s.bank, s.index) + ' is empty.');
+  });
+  $('nxpadend').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-e]') : null;
+    if (!b || b.disabled || !P.sheet) return;
+    P.sheet.ending = b.getAttribute('data-e');
+    drawSheet();
+  });
+  $('nxpadkinds').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-k]') : null;
+    if (!b || !P.sheet) return;
+    P.sheet.kind = b.getAttribute('data-k');
+    drawSheet();
+    sheetAsk(P.sheet.kind);
+  });
+  $('nxpadpreset').addEventListener('change', function () { if (!P.sheet) return; P.sheet.preset = $('nxpadpreset').value; drawSheet(); });
+  sheetKeys($('nxpadsheet'), padSheetClose);
 
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).
@@ -517,6 +994,8 @@
   poll();
   setInterval(poll, 1000);
   setInterval(askHealth, 10000);
-  document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'hidden') { poll(); askHealth(); } });
+  // (the pads, as another device may have left them: asked again now and then while Play is open and no pad is being edited)
+  setInterval(function () { if (S.tab === 'play' && !P.sheet) loadPads(); }, 5000);
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState !== 'hidden') { poll(); askHealth(); if (!P.sheet) loadPads(); } });
   window.mctlNext = true;
 })();

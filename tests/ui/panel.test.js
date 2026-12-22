@@ -6509,6 +6509,13 @@ function startServer(env) {          // env: more for the harness's environment 
     }
 
     {
+      // Play of the new panel, the Live page (D156 to D158, tests/ui/next-live.js): the Now panel with More, banks of 16 pads,
+      // tap and hold, the source selector, a real Guest. It puts back the pads, the transition and the volume it changed.
+      await require('./next-live').check({ browser, base, cookies: await page.context().cookies() });
+      console.log('new panel Play: the Now panel, 16 pads a bank, tap and hold, the source selector, a Guest');
+    }
+
+    {
       // A file of the page that the box does not deliver (D68, tests/ui/delivery.js): asked for again, and said when it
       // still does not come. On a page of its own, whose console (the withheld files, by design) is not this test's.
       const fresh = async () => {

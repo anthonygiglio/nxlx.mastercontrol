@@ -53,7 +53,7 @@ from . import mapper as mapper_mod, scheduler as scheduler_mod, sync as sync_mod
 from . import autostart as autostart_mod, room as room_mod, shaderlive as shaderlive_mod, shaders as shaders_mod
 from . import render as render_mod, transitions as transitions_mod, overlay as overlay_mod
 from .api import ApiError, MEDIA_EXTENSIONS, valid_name, valid_ref
-from .settings import SettingsError, default_control, default_settings, migrate
+from .settings import PADS_PER_BANK, SettingsError, default_control, default_settings, migrate
 
 FORMAT = "nxlx.mastercontrol settings"
 FORMAT_VERSION = 1
@@ -191,8 +191,10 @@ def check_pads(v, care):
     out = []
     for bank in banks:
         pads = _obj(bank, "a bank").get("pads")
-        if not isinstance(pads, list) or len(pads) != 12:
-            raise ValueError("a bank has 12 pads")
+        # 16 since D156; a file from before has 12, which keep their places and get four empty pads after them
+        if not isinstance(pads, list) or len(pads) not in (12, PADS_PER_BANK):
+            raise ValueError("a bank has %d pads (12 in a file from an older version)" % PADS_PER_BANK)
+        pads = pads + [{"label": "", "file": ""} for _ in range(PADS_PER_BANK - len(pads))]
         clean = []
         for pad in pads:
             _obj(pad, "a pad")

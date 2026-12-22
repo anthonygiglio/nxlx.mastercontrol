@@ -658,7 +658,7 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame:
+`/#classic`, which forgets the choice. What it has so far is the frame and Play's Live page:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -666,8 +666,32 @@ every role has it. While the choice is kept the node's address opens the new pan
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
-  in the address (`#play`). Play, Library and Control say that the screen comes later, each with a link to this panel.
+  in the address (`#play`). Library and Control say that the screen comes later, each with a link to this panel.
   Setup has the row `#nxclassic` "Classic panel".
+- **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
+  what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
+  (`#nxnowtc`), a line of 2 px for the same (`#nxnowbar`) and a line kept for "Next: name" (`#nxnownext`, empty until
+  the node says what is next). No chips. Every line has its height whatever it says. **More** (`#nxmore`, "Less" while
+  open) opens `#nxmorebox` in place, and the page under it moves by that box and no more: **Transition** (`#nxtrans`:
+  Cut and Crossfade with its time as buttons, the node's other transitions in the menu `#nxtransmore`, and Time,
+  `#nxtranstime`; `POST /api/mix`; only what the status names in `mix.transitions`, D157) and **Volume** (`#nxvol`, 0 to
+  the status's `player.volume_max`; `POST /api/control` `volume`). Both are greyed for a Guest.
+- **Play, its pages** (`#nxmode`): Live, Playlist, Auto, FX. Live is built; the other three say that they come later.
+- **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
+  five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
+  A pad shows its number (A1 to C16), a flat tile with the kind of what it holds (Clip, Still, Shader, NDI, Cue) and
+  its name; the pad whose source plays has an outline in the live colour and `aria-pressed`. A tap plays it with the
+  transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
+  450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
+  and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
+  told that an Operator assigns them; a watching device is told that it watches.
+- **The source selector of a pad** (`#nxpadsheet`, a dialog over the whole panel from the top): the pad's number and
+  what it holds, Cancel and Save at the top (`#nxpadcancel`, `#nxpadsave`); Loop, Once and Once, hold (`#nxpadend`: the
+  node's `loop`, `stop` and `hold`, for a clip or a still) beside Clear pad (`#nxpadclear`), which asks in place
+  (`#nxpadask`, Keep and Clear); the kinds Clips, Stills, Inputs and Shaders (`#nxpadkinds`; `GET /api/media`, a still
+  being a picture file, `GET /api/ndi`, `GET /api/shaders` with the preset a shader starts with, `#nxpadpreset`); and
+  the list (`#nxpadlist`), where a tap chooses a row. Nothing is written before Save: one `POST /api/pads` in the form
+  this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
@@ -681,4 +705,6 @@ every role has it. While the choice is kept the node's address opens the new pan
 
 Widths, asked of the panel (`app`): the column is at most 480 px under 600, 720 from 600, 960 from 1200; the bars span
 the panel. Under 380 the strip is 13 px with smaller gaps. The page is as tall as the window and only the open screen
-scrolls. Held by `tests/test_next_panel.py` and `tests/ui/next-frame.js`.
+scrolls. From 760 px the Now panel is one band with Transition and Volume always in view and no More, and the pads are
+as large as the height allows so that the sixteen stay in view; the mock-up's second column, its tabs beside the strip
+and its rail are not built. Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js` and `tests/ui/next-live.js`.

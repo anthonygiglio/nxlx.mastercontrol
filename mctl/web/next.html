@@ -1,9 +1,10 @@
 <!doctype html>
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- The new panel, as a preview beside the classic one (D155): the frame only. The place bar with the node button,
-     the status line, four tabs and the transport strip. The classic panel (index.html) stays the default; this page
-     is opened from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
+<!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
+     status line, four tabs and the transport strip) and Play's Live page (the Now panel, banks of 16 pads and the
+     pad's source selector, D156 to D158). The classic panel (index.html) stays the default; this page is opened
+     from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -32,8 +33,41 @@
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
   <main class="nx-main" id="nxmain">
     <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
-      <p class="nx-note">Play comes in the next piece of the new panel: pads, the Now panel and the transition.</p>
-      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+      <div class="nx-now" id="nxnow">
+        <div class="nx-nt">
+          <div class="nx-tile" id="nxtile" aria-label="Output">Output</div>
+          <div class="nx-d">
+            <b id="nxnowname">Nothing playing</b>
+            <span class="nx-tc"><span id="nxnowstate">Stopped</span> · <span id="nxnowtc">--:-- / --:--</span></span>
+            <div class="nx-bar" aria-hidden="true"><i id="nxnowbar"></i></div>
+            <span class="nx-next" id="nxnownext"></span>
+          </div>
+          <button type="button" class="nx-btn" id="nxmore" aria-expanded="false" aria-controls="nxmorebox">More</button>
+        </div>
+        <div class="nx-morebox" id="nxmorebox" hidden>
+          <div class="nx-cap" id="nxtranscap">Transition</div>
+          <div class="nx-seg nx-wide" id="nxtrans" role="group" aria-labelledby="nxtranscap">
+            <button type="button" id="nxtranscut" data-t="cut" aria-pressed="false" disabled>Cut</button>
+            <button type="button" id="nxtransx" data-t="crossfade" aria-pressed="false" disabled>Crossfade</button>
+            <select id="nxtransmore" aria-label="Other transitions" disabled><option value="">Other</option></select>
+          </div>
+          <label class="nx-sl" for="nxtranstime"><span>Time</span><select id="nxtranstime" disabled><option value="1">1 s</option></select></label>
+          <label class="nx-sl" for="nxvol"><span>Volume</span><input type="range" id="nxvol" min="0" max="100" step="1" value="100" disabled><output id="nxvolout" for="nxvol">100</output></label>
+        </div>
+      </div>
+      <div class="nx-seg nx-wide" id="nxmode" role="group" aria-label="Pages of Play">
+        <button type="button" data-m="live" aria-pressed="true">Live</button>
+        <button type="button" data-m="list" aria-pressed="false">Playlist</button>
+        <button type="button" data-m="auto" aria-pressed="false">Auto</button>
+        <button type="button" data-m="fx" aria-pressed="false">FX</button>
+      </div>
+      <div class="nx-mode" id="nxm-live">
+        <div class="nx-hd"><span class="nx-cap" id="nxpadscap">Pads</span><div class="nx-seg" id="nxbank" role="group" aria-label="Bank"></div></div>
+        <div class="nx-pads" id="nxpads"></div>
+      </div>
+      <div class="nx-mode" id="nxm-list" hidden><p class="nx-note">Playlist comes in a later piece of the new panel.</p></div>
+      <div class="nx-mode" id="nxm-auto" hidden><p class="nx-note">Auto comes in a later piece of the new panel.</p></div>
+      <div class="nx-mode" id="nxm-fx" hidden><p class="nx-note">FX comes in a later piece of the new panel.</p></div>
     </section>
     <section class="nx-screen" id="nx-library" role="tabpanel" aria-labelledby="nxtab-library" tabindex="-1" hidden>
       <p class="nx-note">Library comes in a later piece of the new panel: clips, stills, inputs and shaders.</p>
@@ -71,6 +105,35 @@
   <div class="nx-sheet" id="nxnodes" role="dialog" aria-modal="true" aria-labelledby="nxnodeshead" hidden>
     <div class="nx-hd"><h2 class="nx-et" id="nxnodeshead">Nodes</h2><button type="button" class="nx-btn" id="nxnodesclose">Close</button></div>
     <div class="nx-scroll" id="nxnodesbody"></div>
+  </div>
+  <div class="nx-sheet" id="nxpadsheet" role="dialog" aria-modal="true" aria-labelledby="nxpadhead" hidden>
+    <div class="nx-hd">
+      <div class="nx-n"><h2 class="nx-et" id="nxpadhead">Pad</h2><i id="nxpadholds">Empty</i></div>
+      <button type="button" class="nx-btn" id="nxpadcancel">Cancel</button>
+      <button type="button" class="nx-btn nx-pri" id="nxpadsave" disabled>Save</button>
+    </div>
+    <div class="nx-hd nx-padrow" id="nxpadrow">
+      <div class="nx-seg" id="nxpadend" role="group" aria-label="At the end of the clip">
+        <button type="button" data-e="loop" aria-pressed="true">Loop</button>
+        <button type="button" data-e="stop" aria-pressed="false">Once</button>
+        <button type="button" data-e="hold" aria-pressed="false">Once, hold</button>
+      </div>
+      <button type="button" class="nx-btn nx-danger" id="nxpadclear">Clear pad</button>
+    </div>
+    <div class="nx-hd nx-padrow nx-ask" id="nxpadask" role="group" aria-labelledby="nxpadaskq" hidden>
+      <span class="nx-q" id="nxpadaskq">Clear this pad?</span>
+      <button type="button" class="nx-btn" id="nxpadkeep">Keep</button>
+      <button type="button" class="nx-btn nx-danger" id="nxpadclearyes">Clear</button>
+    </div>
+    <div class="nx-seg nx-wide" id="nxpadkinds" role="group" aria-label="What the pad plays">
+      <button type="button" data-k="clips" aria-pressed="true">Clips</button>
+      <button type="button" data-k="stills" aria-pressed="false">Stills</button>
+      <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
+      <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+    </div>
+    <label class="nx-sl" id="nxpadpresetrow" for="nxpadpreset" hidden><span>Preset</span><select id="nxpadpreset"></select></label>
+    <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
   </div>
 </div>
 <noscript>nxlx.mastercontrol needs JavaScript. The classic panel is at the node&#39;s address.</noscript>

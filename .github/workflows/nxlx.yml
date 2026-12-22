@@ -74,6 +74,8 @@ jobs:
         run: git fetch --depth=1 origin 0ff0ddbeb662efb405186a0e774839cb1f61b2de
       - name: The release before the package rename (tests/test_release.py runs its updater on this release's bundle)
         run: git fetch --depth=1 origin 1057087dcc9939af9044f68d03ef3ea72a322116
+      - name: The release before 16 pads a bank (D156), for the rollback test of tests/test_pads_sixteen.py
+        run: git fetch --depth=1 origin c998874282062ea8caeb773e0752ec1b6536eb45
       - uses: ./.github/actions/apt-cache
         with:
           packages: mpv

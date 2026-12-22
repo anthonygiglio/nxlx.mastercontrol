@@ -53,8 +53,9 @@ class NextFilesTest(unittest.TestCase):
                          [("play", "play", "Play"), ("library", "library", "Library"), ("control", "control", "Control"), ("setup", "setup", "Setup")])
         self.assertEqual(re.findall(r'aria-selected="true"', text), ['aria-selected="true"'])       # one tab is open, the first
         self.assertEqual(re.findall(r'<button type="button" class="nx-hold[^"]*" id="(\w+)"', text), ["nxstop", "nxpause", "nxfade", "nxblack"])
-        # every screen has the way back, as a link that needs no script: the classic panel forgets the choice at #classic
-        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 4)
+        # the way back is a link that needs no script: the classic panel forgets the choice at #classic. Setup has it,
+        # and so has every screen that is not built yet (Play is built: D156 to D158)
+        self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 3)
         self.assertIn("location.hash === '#classic'", read("app.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
@@ -72,8 +73,51 @@ class NextFilesTest(unittest.TestCase):
         asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/]+)'", read("next.js")))
         asked |= {("POST", path) for path in re.findall(r"act\('(/api/[a-z/]+)'", read("next.js"))}
         self.assertEqual(asked, {("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
-                                 ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout")})
+                                 ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout"),
+                                 # Play, Live: the pads, their sources, the transition (the volume is /api/control)
+                                 ("GET", "/api/pads"), ("POST", "/api/pads"), ("POST", "/api/play"), ("POST", "/api/mix"),
+                                 ("GET", "/api/media"), ("GET", "/api/shaders"), ("GET", "/api/ndi")})
         self.assertEqual(asked - routes, set())
+
+    def test_play_has_the_now_panel_four_pages_and_the_pads_and_no_beat_sync(self):
+        text = read("next.html")
+        play = text[text.index('id="nx-play"'):text.index('id="nx-library"')]
+        for part in ("nxnow", "nxtile", "nxnowname", "nxnowstate", "nxnowtc", "nxnowbar", "nxnownext", "nxmore", "nxmorebox",
+                     "nxtrans", "nxtranscut", "nxtransx", "nxtransmore", "nxtranstime", "nxvol", "nxmode", "nxbank", "nxpads"):
+            self.assertEqual(play.count('id="%s"' % part), 1, part)
+        self.assertEqual(re.findall(r'data-m="(\w+)"[^>]*>([^<]+)<', play), [("live", "Live"), ("list", "Playlist"), ("auto", "Auto"), ("fx", "FX")])
+        self.assertEqual(re.findall(r'id="nxm-(\w+)"( hidden)?>(?:<p class="nx-note">([^<]+)</p>)?', play),
+                         [("live", "", ""), ("list", " hidden", "Playlist comes in a later piece of the new panel."),
+                          ("auto", " hidden", "Auto comes in a later piece of the new panel."), ("fx", " hidden", "FX comes in a later piece of the new panel.")])
+        # More is closed in the page as served, and nothing in the Now panel is a chip
+        self.assertRegex(play, r'id="nxmore" aria-expanded="false"')
+        self.assertRegex(play, r'id="nxmorebox" hidden')
+        self.assertNotIn("nx-chip", play)
+        # the transitions are the ones the node names in its status: no list of them in the page, and no Beat sync anywhere
+        self.assertEqual(re.findall(r'data-t="([a-z-]+)"', play), ["cut", "crossfade"])
+        for name in ("next.html", "next.js"):
+            self.assertNotRegex(read(name), r"(?i)beat.?sync")
+        js = read("next.js")
+        self.assertIn("mix.transitions", js)
+        self.assertIn("pl.volume_max", js)
+        # the selector of a pad: Cancel and Save at the top, the four kinds, the three endings of the node, Clear asks in place
+        sheet = text[text.index('id="nxpadsheet"'):]
+        self.assertLess(sheet.index('id="nxpadcancel"'), sheet.index('id="nxpadsave"'))
+        self.assertLess(sheet.index('id="nxpadsave"'), sheet.index('id="nxpadkinds"'))
+        self.assertEqual(re.findall(r'data-k="(\w+)"[^>]*>([^<]+)<', sheet), [("clips", "Clips"), ("stills", "Stills"), ("inputs", "Inputs"), ("shaders", "Shaders")])
+        from mctl import api as api_mod
+        with open(api_mod.__file__, encoding="utf-8") as f:       # what POST /api/pads takes as a pad's ending
+            endings = re.search(r'if ending not in \(("loop", "stop", "hold")\):\s+raise bad\("a pad ends with', f.read())
+        self.assertIsNotNone(endings)
+        self.assertEqual(re.findall(r'data-e="(\w+)"', sheet), re.findall(r'"(\w+)"', endings.group(1)))
+        self.assertRegex(sheet, r'id="nxpadask"[^>]* hidden>')
+
+    def test_the_script_and_the_node_agree_on_what_a_still_is(self):
+        from mctl import mediadrive
+        found = re.search(r"var IMAGE = /\\.\(([^)]+)\)\$/i;", read("next.js"))
+        self.assertIsNotNone(found)
+        mine = set(found.group(1).replace("jpe?g", "jpg|jpeg").split("|"))
+        self.assertEqual(mine, {e.lstrip(".") for e in mediadrive.IMAGE_EXTENSIONS})
 
     def test_the_style_sheet_takes_every_colour_from_the_theme(self):
         css = code(read("next.css"))

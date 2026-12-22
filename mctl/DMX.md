@@ -18,7 +18,7 @@ Eight channels starting at the start address you choose (1 to 505), and an optio
 | 4 | Speed | 0 to 255 is 0.25x to 2x |
 | 5 | Volume | 0 to 255 is 0 to 100 |
 | 6 | Blackout | 128 and up is on |
-| 7 | Pad | 0 to 5 idle; each pad owns six values: 6 to 11 is pad 1, 12 to 17 is pad 2, up to pad 36 (216 to 221). Bank A is pads 1 to 12, B 13 to 24, C 25 to 36. A pad plays when the channel moves onto a different pad |
+| 7 | Pad | 0 to 5 idle; each pad owns six values: 6 to 11 is pad 1, 12 to 17 is pad 2, up to pad 36 (216 to 221). Bank A is pads 1 to 12, B 13 to 24, C 25 to 36 (a bank has 16 pads since D156; this channel reaches the first 12 of each, as before). A pad plays when the channel moves onto a different pad |
 | 8 | Function | 50 to 99 stop, 100 to 149 pause, 150 to 199 resume, 200 to 255 fade out (2 s). 0 to 49 does nothing. Each action fires once when the channel moves into its range, not on every value inside it |
 | 9 (optional) | Vibes | 50 to 99 stop Vibes, 100 to 149 start Vibes, 150 to 199 next shader. 0 to 49 and 200 to 255 do nothing. Each fires once when the channel moves into its range. Needs the Shaders and Vibes module (see [SHADERS.md](SHADERS.md)); while that is off the channel does nothing and the log says so once |
 

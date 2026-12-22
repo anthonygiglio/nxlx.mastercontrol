@@ -119,6 +119,7 @@ def number(body, key, lo, hi, integer=False):
 NDI_NO_SNAPSHOT = ("no snapshot of this NDI source could be made (the player could not copy its picture, which happens "
                    "with a still source); the picture on the screen is not affected")
 OVERTAKEN = object()          # what Api._as_newest returns when its `ready` check said the wish was overtaken
+VOLUME_MAX = 130              # percent: the top of the player's volume (100 is the file's own level); the status says it
 PREVIEW_MIN_INTERVAL = 3.0    # seconds: a snapshot stalls playback for about a quarter second on a Pi 4, so viewers share one frame
 PREVIEW_MAX_BYTES = 8 * 1024 * 1024
 MAX_UPLOAD_BYTES = int(os.environ.get("NXLX_MAX_UPLOAD_MB", "8192")) * 1024 * 1024
@@ -936,6 +937,10 @@ class Api:
         # "last": what the last transition did (still_ms, the kind of still and its size, steps, ...; D71, D89), from
         # memory, so that a run on a box can be read off the status.
         mix = dict(self.mix, fade=getattr(self.fader, "label", None), **self._mix_settings())
+        # What a panel may offer without keeping a list of its own (D157): every transition POST /api/mix takes, by
+        # its name, and the top of the volume POST /api/control takes (the bottom is 0).
+        mix["transitions"] = list(transitions_mod.NAMES)
+        player["volume_max"] = VOLUME_MAX
         last = getattr(getattr(self, "transitions", None), "last", None)
         if last:
             mix["last"] = dict(last)
@@ -1756,7 +1761,8 @@ class Api:
         """{"bank", "index", "label"?, "file"?, "ending"?} for a clip, or {"bank", "index", "label"?, "shader",
         "preset"?} for a generator shader (D73). A shader pad stores no ending: a shader has no end."""
         bank = number(body, "bank", 0, len(self.settings.data["pads"]["banks"]) - 1, integer=True)
-        index = number(body, "index", 0, 11, integer=True)
+        # (every pad the bank has: 16 since D156, settings.fit_pads)
+        index = number(body, "index", 0, len(self.settings.data["pads"]["banks"][bank]["pads"]) - 1, integer=True)
         label, file = body.get("label", ""), body.get("file", "")
         if not isinstance(label, str) or len(label) > 40 or re.search(r"[\x00-\x1f]", label):
             raise bad("invalid label")
@@ -2069,7 +2075,7 @@ class Api:
             if not (isinstance(pad, list) and len(pad) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in pad)):
                 raise bad("pad must be [bank, index]")
             banks = self.settings.data["pads"]["banks"]
-            if not (0 <= pad[0] < len(banks) and 0 <= pad[1] < 12):
+            if not (0 <= pad[0] < len(banks) and 0 <= pad[1] < len(banks[pad[0]]["pads"])):
                 raise bad("no such pad")
             held = banks[pad[0]]["pads"][pad[1]]
             if self.pad_shader(held) and native:
@@ -2214,7 +2220,7 @@ class Api:
             if not (isinstance(pad, list) and len(pad) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in pad)):
                 raise bad("pad must be [bank, index]")
             banks = self.settings.data["pads"]["banks"]
-            if not (0 <= pad[0] < len(banks) and 0 <= pad[1] < 12):
+            if not (0 <= pad[0] < len(banks) and 0 <= pad[1] < len(banks[pad[0]]["pads"])):
                 raise bad("no such pad")
             held = self.pad_shader(banks[pad[0]]["pads"][pad[1]])
             if held:                    # before anything is claimed: see _play_shader_pad
@@ -2476,7 +2482,7 @@ class Api:
                 self._player_call(p.speed, value)
                 self.levels["speed"] = float(body["value"])
         elif action == "volume":
-            self._player_call(p.volume, number(body, "value", 0, 130))
+            self._player_call(p.volume, number(body, "value", 0, VOLUME_MAX))
             self.levels["volume"] = float(body["value"])
         elif action == "opacity":
             value = number(body, "value", 0, 100)
@@ -2541,7 +2547,7 @@ class Api:
                 raise ApiError(409, "no %s clip in the playlist" % ("next" if action == "next" else "previous"))
         elif action == "volume_step":
             self._player_call(p.volume_step, number(body, "value", -50, 50))
-            self.levels["volume"] = min(130.0, max(0.0, self.levels["volume"] + float(body["value"])))
+            self.levels["volume"] = min(float(VOLUME_MAX), max(0.0, self.levels["volume"] + float(body["value"])))
         elif action == "reset":
             flipped = [k for k in ("flip_h", "flip_v") if self.mix[k]]
             self.mix.update(size=100, position=0, position_y=0, rotate=0, flip_h=False, flip_v=False)     # the opacity: below, in its lock
@@ -6125,7 +6131,7 @@ class Api:
             if new["mode"] == "pad":           # a pad that exists and has a clip or a shader, or it would fail at every start
                 banks = self.settings.data["pads"]["banks"]
                 b, i = new["pad"]
-                if not (b < len(banks) and i < 12 and (banks[b]["pads"][i].get("file") or self.pad_shader(banks[b]["pads"][i]))):
+                if not (b < len(banks) and i < len(banks[b]["pads"]) and (banks[b]["pads"][i].get("file") or self.pad_shader(banks[b]["pads"][i]))):
                     raise bad("choose a pad that has a clip or a shader")
             self.settings.data["autostart"] = new
             self.settings.save()
