@@ -78,7 +78,11 @@ class NextFilesTest(unittest.TestCase):
                                  ("GET", "/api/pads"), ("POST", "/api/pads"), ("POST", "/api/play"), ("POST", "/api/mix"),
                                  ("GET", "/api/media"), ("GET", "/api/shaders"), ("GET", "/api/ndi"),
                                  # the Library (D159): its lists, what the node says of a file, Add, Rename and Delete
-                                 ("GET", "/api/inputs"), ("POST", "/api/media/info"), ("POST", "/api/shaders"), ("POST", "/api/media/rename")})
+                                 ("GET", "/api/inputs"), ("POST", "/api/media/info"), ("POST", "/api/shaders"), ("POST", "/api/media/rename"),
+                                 # Play, FX (D160): slot 1, the slots of the chain, the Strobe and its hold
+                                 ("GET", "/api/effects"), ("POST", "/api/effects"), ("POST", "/api/effects/values"),
+                                 ("GET", "/api/effects/chain"), ("POST", "/api/effects/chain"),
+                                 ("GET", "/api/strobe"), ("POST", "/api/strobe"), ("POST", "/api/strobe/hold"), ("POST", "/api/strobe/renew")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
@@ -87,17 +91,17 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(named - {path for _, path in routes} - outside, set())
         self.assertIn("/api/media/delete", named)
         self.assertIn("/api/shaders/play", named)
+        self.assertIn("/api/strobe/release", named)       # (sent with keepalive, so it reaches the node as the page goes)
 
-    def test_play_has_the_now_panel_four_pages_and_the_pads_and_no_beat_sync(self):
+    def test_play_has_the_now_panel_two_pages_and_the_pads_and_no_beat_sync(self):
         text = read("next.html")
         play = text[text.index('id="nx-play"'):text.index('id="nx-library"')]
         for part in ("nxnow", "nxtile", "nxnowname", "nxnowstate", "nxnowtc", "nxnowbar", "nxnownext", "nxmore", "nxmorebox",
                      "nxtrans", "nxtranscut", "nxtransx", "nxtransmore", "nxtranstime", "nxvol", "nxmode", "nxbank", "nxpads"):
             self.assertEqual(play.count('id="%s"' % part), 1, part)
-        self.assertEqual(re.findall(r'data-m="(\w+)"[^>]*>([^<]+)<', play), [("live", "Live"), ("list", "Playlist"), ("auto", "Auto"), ("fx", "FX")])
-        self.assertEqual(re.findall(r'id="nxm-(\w+)"( hidden)?>(?:<p class="nx-note">([^<]+)</p>)?', play),
-                         [("live", "", ""), ("list", " hidden", "Playlist comes in a later piece of the new panel."),
-                          ("auto", " hidden", "Auto comes in a later piece of the new panel."), ("fx", " hidden", "FX comes in a later piece of the new panel.")])
+        self.assertEqual(re.findall(r'data-m="(\w+)"[^>]*>([^<]+)<', play), [("live", "Live"), ("fx", "FX")])
+        self.assertEqual(re.findall(r'class="nx-mode" id="nxm-(\w+)"( hidden)?>', play), [("live", ""), ("fx", " hidden")])
+        self.assertNotIn("comes in a later piece", play)
         # More is closed in the page as served, and nothing in the Now panel is a chip
         self.assertRegex(play, r'id="nxmore" aria-expanded="false"')
         self.assertRegex(play, r'id="nxmorebox" hidden')

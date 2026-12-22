@@ -247,6 +247,29 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
 .nx .nx-row:disabled { opacity: .5; }
 
+/* -- Play, FX: the slots in order, each with its FX, its Mix and On and Off in a room of its own whatever it holds; the
+      Strobe under them -- */
+.nx .nx-row.nx-slot { gap: 8px; padding-top: 0; padding-bottom: 0; }
+#nxfxcap { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-strobebox { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-sn { flex: none; width: 20px; text-align: center; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-3); }
+.nx .nx-slotb { flex: 1 1 auto; display: flex; align-items: center; min-width: 0; min-height: 56px; padding: 0; text-align: left; }
+.nx-slotb .nx-n i { height: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-n i.nx-err { color: var(--nx-problem); }
+.nx-slotr { flex: none; width: 112px; display: flex; align-items: center; justify-content: flex-end; }
+.nx .nx-slotr .nx-seg button { min-width: 52px; padding: 0 8px; }
+.nx .nx-btn.nx-strobe { min-height: 56px; -webkit-touch-callout: none; touch-action: none; }      /* (a press here is the hold, never a scroll: see strobe in next.js) */
+.nx .nx-btn.nx-strobe[aria-pressed="true"] { background: var(--nx-pressed); box-shadow: inset 0 0 0 2px var(--nx-live); }
+.nx .nx-pair .nx-btn.nx-set { flex: none; }
+/* (a popup that has just opened takes no tap: the second tap of a double tap lands on nothing) */
+.nx-sheet.nx-guard > * { pointer-events: none; }
+.nx-fxset { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+.nx-fxlive, .nx-ctls { flex: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#nxfxsheet .nx-sl span, #nxstrobesheet .nx-sl span { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx input[type="color"] {
+  flex: 1 1 auto; min-width: 0; height: 44px; padding: 2px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
+}
+
 /* -- Library: where the files are, the kinds, Add and Refresh at the top, a line kept for what Add says, the list -- */
 .nx-lib { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .nx-store .nx-n i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
