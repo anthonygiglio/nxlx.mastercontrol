@@ -86,6 +86,9 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 KEEP = {".woff2": "max-age=86400", ".png": "max-age=86400", ".svg": "max-age=86400"}
 KEEP_MANIFEST = "max-age=600"           # made from the look in use, so it may change: ten minutes, not a day
 HTML_TAG = b'<html lang="en">'          # in index.html; the style of the chosen theme is written into it (styled_html)
+# The panel's pages: the classic panel, and the new panel beside it as a preview (D155; next.html, opened from the
+# classic panel's Setup). Both get the look in use written into them; every other file is served as it is.
+PAGES = ("index.html", "next.html")
 
 
 def static_files(web_dir):
@@ -475,7 +478,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 return self._json(404, {"error": "not found"})
             with open(os.path.join(web_dir, name), "rb") as f:
                 body = f.read()
-            if name == "index.html":
+            if name in PAGES:
                 body = webapp.head(styled_html(body, api.theme_style()), api.theme_in_use())
             ext = os.path.splitext(name)[1]
             # a font's name holds the start of its checksum, so the same name is always the same bytes and may be

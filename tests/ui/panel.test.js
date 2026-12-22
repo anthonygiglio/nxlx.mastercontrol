@@ -6502,6 +6502,13 @@ function startServer(env) {          // env: more for the harness's environment 
     }
 
     {
+      // The new panel beside this one (D155, tests/ui/next-frame.js): the switch in Setup and the way back, the four tabs,
+      // the node button, the strip. On pages of its own, with this device's cookies, so this page is where it was.
+      await require('./next-frame').check({ browser, base, cookies: await page.context().cookies() });
+      console.log('new panel frame: the switch, the tabs, the node button, the strip');
+    }
+
+    {
       // A file of the page that the box does not deliver (D68, tests/ui/delivery.js): asked for again, and said when it
       // still does not come. On a page of its own, whose console (the withheld files, by design) is not this test's.
       const fresh = async () => {

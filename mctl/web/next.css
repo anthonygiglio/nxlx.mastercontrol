@@ -1,0 +1,163 @@
+/* SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+ * SPDX-License-Identifier: Apache-2.0 */
+/* The new panel, the frame (D155): the place bar, the status line, the open screen, the transport strip and the
+   tabs. Phone first: one column, capped, with the bars full width.
+
+   Colours come from the theme in use (/theme.css, mctl/themes.py), never from a literal here. The four areas take a
+   theme colour each where the theme has one per area (Play: clips, Library: mix, Control: room, Setup: system) and
+   the theme accent where it has not. The quieter tones (a rule, a pressed control, the third text tone) are mixed
+   from the theme tokens where the browser can mix; an older browser gets the token itself.
+
+   The panel is one box as tall as the window: the bars keep their place and only the open screen scrolls, so a
+   change of state never moves the page. Nothing is fixed to the window, because the box is a size container
+   (app, as in the classic panel, PANEL.md section 2) and some browsers place a fixed child against its container. */
+@font-face { font-family: "Archivo"; src: url(/fonts/archivo-latin.06fa7831.woff2) format("woff2"); font-weight: 400 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(/fonts/jetbrains-mono-500-latin.6c95bc2f.woff2) format("woff2"); font-weight: 500; font-style: normal; font-display: swap; }
+
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { background: var(--bg); color: var(--fg); overflow: hidden; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+
+.nx {
+  --nx-sans: var(--tk-f-text, "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  --nx-mono: var(--tk-f-number, "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+  --nx-ground: var(--bg); --nx-raised: var(--cd); --nx-control: var(--cd); --nx-pressed: var(--cd); --nx-line: var(--ln);
+  --nx-text: var(--fg); --nx-text-2: var(--mu); --nx-text-3: var(--mu);
+  --nx-live: var(--st-active, var(--ac)); --nx-attention: var(--st-setup, var(--ac));
+  --nx-problem: var(--st-problem, var(--st-error, var(--fg))); --nx-problem-on: var(--st-problem-on, var(--bg));
+  --nx-play: var(--ar-clips, var(--ac)); --nx-play-on: var(--ar-clips-on, var(--on));
+  --nx-library: var(--ar-mix, var(--ac)); --nx-library-on: var(--ar-mix-on, var(--on));
+  --nx-control-area: var(--ar-room, var(--ac)); --nx-control-on: var(--ar-room-on, var(--on));
+  --nx-setup: var(--ar-system, var(--ac)); --nx-setup-on: var(--ar-system-on, var(--on));
+  --nx-area: var(--nx-play); --nx-area-on: var(--nx-play-on);
+  --nx-cap: 480px;
+  --nx-gl: max(16px, env(safe-area-inset-left, 0px)); --nx-gr: max(16px, env(safe-area-inset-right, 0px));
+  container-type: inline-size; container-name: app;
+  position: relative; display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-width: 0; overflow: hidden;
+  background: var(--nx-ground); color: var(--nx-text); font: 500 16px/22px var(--nx-sans);
+}
+@supports (color: color-mix(in srgb, red, blue)) {
+  .nx {
+    --nx-raised: color-mix(in srgb, var(--cd) 55%, var(--bg)); --nx-pressed: color-mix(in srgb, var(--fg) 12%, var(--cd));
+    --nx-line: color-mix(in srgb, var(--fg) 18%, var(--bg)); --nx-text-3: color-mix(in srgb, var(--mu) 78%, var(--bg));
+  }
+}
+.nx[data-area="library"] { --nx-area: var(--nx-library); --nx-area-on: var(--nx-library-on); }
+.nx[data-area="control"] { --nx-area: var(--nx-control-area); --nx-area-on: var(--nx-control-on); }
+.nx[data-area="setup"] { --nx-area: var(--nx-setup); --nx-area-on: var(--nx-setup-on); }
+
+/* The column: every bar spans the panel and keeps its content in one column, at the panel edge on a phone and in the
+   middle of a wider panel (a percentage in a padding is of the panel, the box every bar spans). The widths are the
+   panel, not the window, at the lines of the classic panel (600 and 1200): the column is given more room. */
+.nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet {
+  padding-left: max(var(--nx-gl), calc(50% - var(--nx-cap) / 2)); padding-right: max(var(--nx-gr), calc(50% - var(--nx-cap) / 2));
+}
+@container app (min-width: 600px) { .nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 720px; } }
+@container app (min-width: 1200px) { .nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 960px; } }
+
+.nx button, .nx a { font: inherit; color: inherit; }
+.nx button { background: none; border: 0; cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+.nx button:disabled { cursor: not-allowed; }
+.nx a { text-decoration: none; }
+.nx :focus-visible { outline: 2px solid var(--nx-area); outline-offset: 2px; }
+
+/* -- the place bar: the screen name and the node button -- */
+.nx-place {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 52px;
+  padding-top: env(safe-area-inset-top, 0px); background: var(--nx-area); color: var(--nx-area-on);
+}
+.nx-place h1 { font: 900 20px/24px var(--nx-sans); letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.nx .nx-node {
+  min-height: 40px; min-width: 0; max-width: 70%; padding: 0 10px; border: 1px solid var(--nx-area-on); border-radius: 3px;
+  font: 500 12px/16px var(--nx-mono); color: var(--nx-area-on); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nx .nx-place :focus-visible { outline-color: var(--nx-area-on); outline-offset: -4px; }
+
+/* -- the status line: always one line of the same height, so what it says never moves the page -- */
+.nx-status {
+  flex: none; height: 33px; padding-top: 8px; padding-bottom: 8px; background: var(--nx-raised); border-bottom: 1px solid var(--nx-line);
+  font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.nx-status.nx-err { color: var(--nx-problem); }
+
+/* -- the open screen: the only part that scrolls -- */
+.nx-main { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
+.nx-screen { display: flex; flex-direction: column; align-items: stretch; gap: 12px; padding-top: 16px; min-width: 0; outline: 0; }
+.nx-note { font: 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; }
+.nx-cap { font: 600 12px/16px var(--nx-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--nx-text-3); padding-top: 8px; }
+.nx .nx-btn {
+  display: inline-flex; align-items: center; justify-content: center; align-self: flex-start; min-height: 44px; padding: 0 16px;
+  border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); font: 600 14px/18px var(--nx-sans); color: var(--nx-text);
+}
+.nx .nx-btn:active { background: var(--nx-pressed); }
+.nx-rows { border: 1px solid var(--nx-line); border-radius: 3px; background: var(--nx-raised); min-width: 0; }
+.nx .nx-row {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; min-width: 0; padding: 6px 12px;
+  border-top: 1px solid var(--nx-line); text-align: left; color: var(--nx-text);
+}
+.nx .nx-row:first-child { border-top: 0; }
+.nx a.nx-row:active, .nx button.nx-row:active { background: var(--nx-pressed); }
+.nx .nx-row.nx-here { box-shadow: inset 0 0 0 2px var(--nx-area); }
+.nx-n { flex: 1 1 auto; min-width: 0; }
+.nx-n b { display: block; font: 600 16px/20px var(--nx-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-n i { display: block; font: normal 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; }
+.nx-n i.nx-m { font: 500 12px/16px var(--nx-mono); }
+.nx-n i.nx-warn { color: var(--nx-attention); }
+.nx-chev { flex: none; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-3); }
+.nx-chip {
+  flex: none; font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px;
+  border-radius: 2px; border: 1px solid var(--nx-text-3); color: var(--nx-text-3); white-space: nowrap;
+}
+.nx-chip.nx-on { border-color: var(--nx-text-2); color: var(--nx-text); }
+.nx-chip.nx-check { border-color: var(--nx-attention); color: var(--nx-attention); }
+
+/* -- the foot: the transport strip over the tabs, both always there -- */
+.nx-foot { flex: none; background: var(--nx-ground); border-top: 1px solid var(--nx-line); padding-bottom: env(safe-area-inset-bottom, 0px); }
+html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bottom, 0px)); }      /* (the launcher keeps a swipe strip of its own at the foot) */
+.nx-strip { display: flex; gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+.nx .nx-hold {
+  position: relative; flex: 1 1 0; min-width: 0; height: 56px; padding: 0 4px; overflow: hidden; border-radius: 3px;
+  background: var(--nx-control); border: 1px solid var(--nx-line); font: 600 14px/18px var(--nx-sans); color: var(--nx-text); white-space: nowrap;
+  -webkit-touch-callout: none;
+}
+.nx .nx-hold#nxfade { flex-grow: 1.4; }
+.nx-hold .nx-l, .nx-hold small { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; }
+.nx-hold small { font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; color: var(--nx-text-3); }
+.nx .nx-hold:disabled { opacity: .5; }
+/* a hold fills from the left for as long as it is held; a tap button only shows the press */
+.nx-hold::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: var(--nx-pressed); }
+.nx-hold.nx-holding::before { width: 100%; transition: width .45s linear; }
+.nx .nx-tap:active { background: var(--nx-pressed); }
+.nx .nx-blk { border-color: var(--nx-problem); color: var(--nx-problem); }
+.nx .nx-blk small { color: var(--nx-problem); }
+.nx .nx-blk[aria-pressed="true"] { background: var(--nx-problem); color: var(--nx-problem-on); }
+.nx .nx-blk[aria-pressed="true"] small { color: var(--nx-problem-on); }
+@media (prefers-reduced-motion: reduce) { .nx-hold.nx-holding::before { transition: none; } }
+/* (under 380, as the classic strip: 13 px and smaller gaps, so no word of the four is cut at 320) */
+@container app (max-width: 379px) { .nx-strip { gap: 4px; } .nx .nx-hold { padding: 0 2px; font-size: 13px; } }
+
+.nx-tabs { display: flex; border-top: 1px solid var(--nx-line); }
+.nx .nx-tabs button { flex: 1 1 0; min-width: 0; min-height: 56px; font: 600 14px/18px var(--nx-sans); color: var(--nx-text-3); border-top: 3px solid transparent; }
+.nx .nx-tabs button[aria-selected="true"] { color: var(--nx-text); }
+.nx .nx-tabs button[data-tab="play"][aria-selected="true"] { border-top-color: var(--nx-play); }
+.nx .nx-tabs button[data-tab="library"][aria-selected="true"] { border-top-color: var(--nx-library); }
+.nx .nx-tabs button[data-tab="control"][aria-selected="true"] { border-top-color: var(--nx-control-area); }
+.nx .nx-tabs button[data-tab="setup"][aria-selected="true"] { border-top-color: var(--nx-setup); }
+.nx .nx-tabs :focus-visible { outline-offset: -4px; }
+
+/* -- a popup fills the panel from the top (the Nodes list) -- */
+.nx-sheet {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 0; z-index: 6; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+  background: var(--nx-ground); border-top: 3px solid var(--nx-area);
+  padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+.nx-hd { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.nx-et { font: 700 20px/24px var(--nx-sans); }
+.nx .nx-hd .nx-btn { align-self: center; }
+.nx-scroll { flex: 1 1 auto; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
+.nx-scroll .nx-rows { flex: none; }
+.nx-scroll .nx-cap { padding-top: 4px; }
+/* (what opening a node said: two lines are kept for it, so the list under it stays where it is) */
+.nx-msg { min-height: 40px; }
+.nx-note.nx-err { color: var(--nx-problem); }
