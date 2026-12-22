@@ -1074,13 +1074,16 @@
   // The FX over source 1, in the order the node applies them (D160). Slot 1 is the effect of the Effects engine
   // (GET and POST /api/effects, POST /api/effects/values: every role reads it, a Guest puts one on and takes it off);
   // slots 2 and up are the node's chain on the New renderer (GET and POST /api/effects/chain, D106: an Operator's and
-  // an Owner's). The page draws the slots the node reports: slot 1, and the chain's slots of source 1 when the node says
-  // the chain is there (2 and 3 today), so three on the New renderer and one on the classic renderer. A slot that
+  // an Owner's, read only where the node's reach for this session is Owner or Operator: a support session below
+  // Owner is held to policy.LEGACY_LIVE, which has no chain). The page draws the slots the node reports: slot 1, and
+  // the chain's slots of source 1 when the node says the chain is there (2 and 3 today), so three on the New renderer
+  // and one on the classic renderer. A slot that
   // holds the Strobe's own copy (parked at Mix 0 for a quick hold, mctl/strobe.py) is free and is drawn empty.
   //
   // Off is a Mix of 0: the node keeps the FX in its slot and draws nothing for it (at amount 0 the classic player
   // leaves the effect's hook out and the New renderer skips its pass), so every device sees it Off, and On is one
-  // value, nothing compiled. On puts back the Mix this page last saw above 0 for that FX in that slot, else 100%.
+  // value, nothing compiled. On puts back the last settled Mix above 0 for that FX in that slot
+  // (the Mix before a drag began, or one let go of at MIX_FLOOR or more), else 100%.
   // Audio-reactive and Static are not offered: the node's sound follows one input of the shader on the screen
   // (POST /api/sound/map), not an effect.
   var FX_POLL_MS = 2000;                    // FX is read this often while it is in view
@@ -1090,7 +1093,12 @@
   var FX_UPPER = { rgb: 'RGB', lgg: 'LGG', eq: 'EQ', h: 'H', v: 'V' };       // as the classic Effects card says them
   var FX_WEIGHT = { light: 'Light', medium: 'Medium', heavy: 'Heavy' };
   var F = { fx: null, chain: null, strobe: null, why: '', read: false, asked: false, again: false, sheet: null, sset: null,
-    kept: {}, sent: {}, queue: {}, order: [], sending: false, said: {}, touched: 0, armed: false, downKey: null };
+    kept: {}, sent: {}, queue: {}, order: [], sending: false, said: {}, touched: 0, armed: false, armedSeen: false, downKey: null,
+    failed: '', dragging: null };
+  var FX_POST_MS = 10000;                   // a change of FX the node has not answered in this long is given up, and said at its control
+  var MIX_FLOOR = 0.05;                     // a Mix let go of below this is not the one On puts back (a drag down to Off passes through it)
+  function mayChain() { var r = reach(); return r === 'owner' || r === 'operator'; }      // the chain is not for a presenter or a support session below Owner (policy.LEGACY_LIVE)
+  function fxKeep(n, id, amount) { if (id && typeof amount === 'number' && amount > 0) F.kept[n + ' ' + id] = amount; }
   function fxNice(id) {                    // "fx-mirror-quad.fs" reads "Mirror quad", "isf-rgb-invert" reads "RGB invert"
     var t = String(id || '').replace(/\.fs$/, '').replace(/^(fx|isf)-/, '').split(/[-_ ]+/).filter(Boolean)
       .map(function (w) { return FX_UPPER[w.toLowerCase()] || w; }).join(' ');
@@ -1103,7 +1111,7 @@
   function fxRow(id) { return ((F.fx && F.fx.effects) || []).filter(function (x) { return x && x.id === id; })[0] || null; }
   function fxSlots() {                     // [{n, chain, fx: {id, amount, values, controls, pending} or null}]
     var out = [{ n: 1, chain: false }], c = F.chain;
-    if (canLive() && c && c.available && c.effects) {
+    if (mayChain() && c && c.available && c.effects) {
       var mine = (c.slots && (c.slots['1'] || c.slots[1])) || [];
       mine.filter(function (k) { return typeof k === 'number' && k >= 2; }).sort(function (a, b) { return a - b; })
         .forEach(function (k) { out.push({ n: k, chain: true }); });
@@ -1116,7 +1124,8 @@
         if (r && r.id === strobeFile()) r = null;
       }
       s.fx = r && typeof r.id === 'string' ? { id: r.id, amount: num((r.controls || {}).amount, 1), values: r.values || {}, controls: r.controls || {}, pending: !!r.pending } : null;
-      if (s.fx && s.fx.amount > 0) F.kept[s.n + ' ' + s.fx.id] = s.fx.amount;
+      // the Mix On puts back: only a settled one, never a value of a drag on its way (see the Mix slider)
+      if (s.fx && s.fx.amount >= MIX_FLOOR && F.dragging !== s.n && !fxSentMix(s.n)) fxKeep(s.n, s.fx.id, s.fx.amount);
     });
     return out;
   }
@@ -1142,17 +1151,29 @@
     if (F.asked) { F.again = true; return; }
     F.asked = true;
     F.again = false;
-    var mine = asked + 1, got = {}, live = canLive(), st = staff();
+    var mine = asked + 1, got = {}, chain = mayChain(), st = staff();
     var asks = [api('GET', '/api/effects', null, LIB_MS).then(function (r) { got.fx = r; })];
-    if (live) asks.push(api('GET', '/api/effects/chain', null, LIB_MS).then(function (r) { got.chain = r; }));
+    if (chain) asks.push(api('GET', '/api/effects/chain', null, LIB_MS).then(function (r) { got.chain = r; }));
     if (st) asks.push(api('GET', '/api/strobe', null, LIB_MS).then(function (r) { got.strobe = r; }));
     Promise.all(asks).then(function () {
       F.asked = false;
       if (!F.read || mine >= S.changed) {
-        F.fx = got.fx.ok ? got.fx.data : null;
-        F.why = got.fx.ok ? '' : sentence(got.fx.data.error || 'The FX could not be read') + '.';
-        F.chain = got.chain && got.chain.ok ? got.chain.data : null;
-        F.strobe = got.strobe && got.strobe.ok ? got.strobe.data : null;
+        // A read that fails keeps what the node last said: the slots, an open popup and a held Strobe stay as they
+        // are, and the failure is said in the caption's line (its room is kept) and once in the status line. What
+        // this session may not reach any more is dropped.
+        var bad = [got.fx, got.chain, got.strobe].filter(function (r) { return r && !r.ok; })[0];
+        if (got.fx.ok) F.fx = got.fx.data;
+        if (!F.fx) F.why = got.fx.ok ? '' : sentence(got.fx.data.error || 'The FX could not be read') + '.';
+        if (!chain) F.chain = null; else if (got.chain.ok) F.chain = got.chain.data;
+        if (!st) F.strobe = null; else if (got.strobe.ok) F.strobe = got.strobe.data;
+        var failed = bad ? sentence(bad.data.error || 'The FX could not be read') : '';
+        if (failed && failed !== F.failed && F.fx) say('FX not read now: ' + failed + '.', true);
+        F.failed = failed;
+        // the node parks the Strobe's loaded copy after a while unused (strobe.py, PARK_SECONDS): arm it again
+        if (F.strobe && got.strobe && got.strobe.ok) {
+          if (F.strobe.armed === true) F.armedSeen = true;
+          else if (F.armedSeen) { F.armedSeen = false; F.armed = false; }
+        }
         F.read = true;
         Object.keys(F.sent).forEach(function (k) {
           var s = F.sent[k];
@@ -1164,7 +1185,7 @@
       drawFxSheet();
       drawStrobe();
       // the Strobe is loaded when FX is shown, so the first hold is quick (D134); once each time FX comes into view
-      if (fxVisible() && staff() && F.strobe && F.strobe.available && !F.armed) { F.armed = true; api('POST', '/api/strobe', { arm: true }, null, true); }
+      if (fxVisible() && staff() && F.strobe && F.strobe.available && !F.armed) { F.armed = true; api('POST', '/api/strobe', { arm: true }, FX_POST_MS, true); }
       if (F.again) fxLoad();
     });
   }
@@ -1182,7 +1203,8 @@
     if (!box || $('nxm-fx').hidden) return;
     var live = canLive(), guest = canGuest(), note = !F.read ? 'Reading the FX...' : !F.fx ? F.why : F.fx.enabled === false ? 'FX are off on this node.' : '';
     var list = note ? [] : fxSlots();
-    setText($('nxfxcap'), list.length > 1 ? 'FX · ' + list.length + ' slots, in order' : 'FX');
+    setText($('nxfxcap'), (list.length > 1 ? 'FX · ' + list.length + ' slots, in order' : 'FX') + (F.failed && F.fx ? ' · not read now' : ''));
+    $('nxfxcap').title = F.failed && F.fx ? F.failed : '';
     var key = JSON.stringify([note, reach(), list.map(function (s) { return [s.n, s.fx ? [s.fx.id, s.fx.amount > 0, fxLine(s)] : null, F.said[s.n] || '']; })]);
     if (box.getAttribute('data-key') === key) return;
     var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
@@ -1241,6 +1263,7 @@
   // The node takes a change at once and applies it a moment later, so a read just after it may still have the value
   // before: what this page sent in the last SENT_MS is laid over what it reads (fxLoad), and nothing jumps back.
   var SENT_MS = 3000;
+  function fxSentMix(n) { var s = F.sent[n]; return !!s && Date.now() - s.at <= SENT_MS && s.controls.amount !== undefined; }
   function fxSet(n, part, said) {
     var q = F.queue[n], s = F.sent[n];
     if (!q) { q = F.queue[n] = { values: {}, controls: {}, said: null }; F.order.push(n); }
@@ -1264,7 +1287,7 @@
     if (Object.keys(q.values).length) body.values = q.values;
     if (Object.keys(q.controls).length) body.controls = q.controls;
     F.sending = true;
-    (n === 1 ? api('POST', '/api/effects/values', body) : api('POST', '/api/effects/chain', body)).then(function (r) {
+    (n === 1 ? api('POST', '/api/effects/values', body, FX_POST_MS) : api('POST', '/api/effects/chain', body, FX_POST_MS)).then(function (r) {
       F.sending = false;
       if (!r.ok) fxRefused(n, r);
       else {
@@ -1278,6 +1301,7 @@
   function fxSwitch(n, want) {
     var s = fxSlot(n);
     if (!s || !s.fx || (s.fx.amount > 0) === want) return;
+    if (!want && s.fx.amount >= MIX_FLOOR && F.dragging !== n && !fxSentMix(n)) fxKeep(n, s.fx.id, s.fx.amount);      // (what Off leaves is what On puts back)
     var amount = want ? num(F.kept[n + ' ' + s.fx.id], 1) : 0;
     fxSet(n, { controls: { amount: amount } }, 'FX slot ' + n + ', ' + fxNice(s.fx.id) + (want ? ': on, Mix ' + pct(amount) + '.' : ': off.'));
   }
@@ -1296,12 +1320,14 @@
     drawFxSheet();
     var slow = setTimeout(function () { fxSay(WAITING); }, 1500);
     var body = n === 1 ? { id: id } : { source: 1, slot: n, id: id };
-    (n === 1 ? api('POST', '/api/effects', body) : api('POST', '/api/effects/chain', body)).then(function (r) {
+    (n === 1 ? api('POST', '/api/effects', body, FX_POST_MS) : api('POST', '/api/effects/chain', body, FX_POST_MS)).then(function (r) {
       clearTimeout(slow);
       sh.busy = false;
       if (!r.ok) { fxRefused(n, r); if (F.sheet === sh) drawFxSheet(); return; }
       if (n === 1 && r.data && Array.isArray(r.data.effects)) F.fx = r.data;      // (the answer is the whole state)
-      if (n > 1) fxChainRow(n, { source: 1, slot: n, id: id, kind: 'effect', values: {}, controls: { amount: 1 } });     // (until the next read)
+      // (the chain's answer names the FX only: the slot says Starting... until the read just below has its Mix and values)
+      if (n > 1) fxChainRow(n, { source: 1, slot: n, id: id, kind: 'effect', values: {}, controls: { amount: 1 }, pending: true });
+      drawFx();
       var words = 'FX slot ' + n + ': ' + fxNice(id) + ' on.';
       if (F.sheet === sh) { sh.pick = false; fxSay(r.data.warning ? r.data.warning : words, !!r.data.warning); }
       say(r.data.warning || words, !!r.data.warning);
@@ -1317,7 +1343,7 @@
     clearTimeout(sh.timer);
     drawFxSheet();
     var body = n === 1 ? { off: true } : { source: 1, slot: n, off: true };
-    (n === 1 ? api('POST', '/api/effects', body) : api('POST', '/api/effects/chain', body)).then(function (r) {
+    (n === 1 ? api('POST', '/api/effects', body, FX_POST_MS) : api('POST', '/api/effects/chain', body, FX_POST_MS)).then(function (r) {
       sh.busy = false;
       sh.asking = false;
       if (!r.ok) { fxRefused(n, r); if (F.sheet === sh) { drawFxSheet(); $('nxfxclear').focus({ preventScroll: true }); } return; }
@@ -1346,6 +1372,7 @@
   }
   function fxOpen(n, from, key) {
     if (F.sheet || F.sset || P.sheet || L.item) return;
+    if (SB.held || SB.down) return;          // (a second finger while the Strobe is held: the popup would cover the held button)
     var r = reach(), s = fxSlot(n);
     if (r === 'watch') return say(guestsLocked() ? LOCKED : WATCH_ONLY, true);
     if (!s) return;
@@ -1363,6 +1390,7 @@
     if (!sh || (sh.busy && !force)) return;   // a request on its way is not left: its answer is drawn
     clearTimeout(sh.timer);
     F.sheet = null;
+    F.dragging = null;
     $('nxfxsheet').hidden = true;
     $('nxfxlist').textContent = '';
     $('nxfxctls').textContent = '';
@@ -1546,11 +1574,16 @@
     var sh = F.sheet, v = parseInt($('nxfxmix').value, 10);
     if (!sh) return;
     F.touched = Date.now();
+    // On puts back a settled Mix: the one before a drag began, or one let go of at MIX_FLOOR or more; never a value
+    // the drag passed through, so a drag down to 0 and then On gives the Mix from before the drag
+    if (F.dragging !== sh.n) { var was = fxSlot(sh.n); if (was && was.fx && !fxSentMix(sh.n)) fxKeep(sh.n, was.fx.id, was.fx.amount); F.dragging = sh.n; }
     setText($('nxfxmixout'), v + '%');
     fxSet(sh.n, { controls: { amount: v / 100 } });
   });
   $('nxfxmix').addEventListener('change', function () {
-    var sh = F.sheet, s = sh && fxSlot(sh.n);
+    var sh = F.sheet, s = sh && fxSlot(sh.n), v = parseInt($('nxfxmix').value, 10) / 100;
+    F.dragging = null;
+    if (s && s.fx && v >= MIX_FLOOR) fxKeep(sh.n, s.fx.id, v);
     F.touched = Date.now();
     if (s && s.fx) say('FX slot ' + sh.n + ', ' + fxNice(s.fx.id) + ': Mix ' + $('nxfxmix').value + '%.');
   });
@@ -1595,57 +1628,76 @@
 
   // ---- the Strobe ----
   // The node's Strobe (D134, mctl/strobe.py): it flashes for as long as it is held, and stops the moment it is let go.
-  // A hold is a lease on the node (POST /api/strobe/hold under a holder made for this tab, renewed as the node says,
-  // ended by POST /api/strobe/release), so a closed tab or a lost connection ends it within half a second. It starts on
-  // the press and ends on anything that may mean the finger is gone: lifting it, sliding off, the browser taking the
-  // touch, the button or the window losing focus, the page being hidden or left, FX going out of view. Space and Enter
+  // A hold is a lease on the node (POST /api/strobe/hold under a holder made for each press, renewed as the node says,
+  // ended by POST /api/strobe/release), so a closed tab or a lost connection ends it within half a second. It starts
+  // once the press has stayed (below) and ends on anything that may mean the finger is gone: lifting it, the browser
+  // taking the touch, the button or the window losing focus, the page being hidden or left, FX going out of view. A
+  // read of FX that fails does not end it. Space and Enter
   // hold it too; a key's repeats start nothing. A press with no pointer and no key (a screen reader's own activation)
   // cannot be held, and is told so. An Operator's and an Owner's, not over remote support (the node lets a helper
   // release only). Settings: Flashes a second (up to the node's cap), Flash length, Flash to and Colour, sent as the
   // node takes them (POST /api/strobe), a slider on letting go.
-  var STROBE_HOLDER = (function () {
+  // A press on the button is a hold once it has stayed down STROBE_SETTLE_MS without moving more than STROBE_SLOP
+  // pixels, so a flick or a scroll that starts on it sends nothing (the button takes no scroll: touch-action none).
+  // The pointer is captured, so once it holds, a finger that drifts on or off the button keeps holding: only lifting
+  // it, the browser taking it (pointercancel), the button or the window losing focus, the page hidden or the lease ends it.
+  var STROBE_SETTLE_MS = 120;
+  var STROBE_SLOP = 6;
+  var STROBE_HOLD_MS = 5000;                // the first hold may load the filter (the classic renderer compiles it)
+  var STROBE_RENEW_MS = 1500;               // a renewal not answered in this long has outlived its lease (0.5 s)
+  // Each press holds under a holder of its own (`panel-` and 24 hex digits, never stored), so a late answer to an
+  // earlier press, released when it comes, never lets go of the press that holds now.
+  function strobeHolder() {
     var b = new Uint8Array(12);
     try { crypto.getRandomValues(b); } catch (e) { for (var i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256); }
     return 'panel-' + hex(b);
-  })();
-  var SB = { held: null, said: '' };
+  }
+  var SB = { held: null, down: null, said: '' };
   function strobeSaid(text, isErr) { if (SB.said !== text) { SB.said = text; say(text, isErr); } }
-  function strobeRelease() {
+  function strobeRelease(holder) {
     try {
       fetch('/api/strobe/release', { method: 'POST', credentials: 'same-origin', keepalive: true,
-        headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify({ holder: STROBE_HOLDER }) }).catch(function () {});
+        headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify({ holder: holder }) }).catch(function () {});
     } catch (e) { /* the page is going: the lease runs out by itself within half a second */ }
   }
+  function strobeCancel() { var d = SB.down; if (d) { SB.down = null; clearTimeout(d.timer); } }      // a press that was not yet a hold
   function strobeLetGo(why, isErr) {
+    strobeCancel();
     var x = SB.held;
     if (!x) return;
     SB.held = null;
     clearInterval(x.timer);
     $('nxstrobe').setAttribute('aria-pressed', 'false');
     $('nxstrobe').classList.remove('nx-flash');
-    strobeRelease();
+    strobeRelease(x.holder);
     strobeSaid(why || 'Strobe off.', isErr);
   }
+  // What the node says of the hold. Held and not flashing, and not waiting either (a start that failed), is said and
+  // ends the hold: the button never says it flashes when it does not.
   function strobeShow(d) {
+    if (d.on !== true && !d.waiting) { strobeLetGo('Strobe is not flashing. Let go and press again.', true); return false; }
     $('nxstrobe').classList.toggle('nx-flash', d.on === true);
-    strobeSaid(d.waiting ? 'Strobe: waiting a moment.' : d.on ? 'Strobe: flashing. Let go to stop.' : 'Strobe: held.');
+    strobeSaid(d.waiting ? 'Strobe: waiting a moment.' : 'Strobe: flashing. Let go to stop.');
+    return true;
   }
-  function strobePress() {
+  function strobePress(pointer) {
     var b = $('nxstrobe');
     if (SB.held || b.disabled) return;
     var every = F.strobe && F.strobe.hold && F.strobe.hold.renew_every > 0 ? Math.max(100, Math.min(250, F.strobe.hold.renew_every * 1000)) : 200;
-    var me = SB.held = { timer: null };
+    var me = SB.held = { timer: null, holder: strobeHolder(), pointer: pointer, out: false };
     b.setAttribute('aria-pressed', 'true');
     SB.said = '';
     strobeSaid('Strobe: starting...');
-    api('POST', '/api/strobe/hold', { holder: STROBE_HOLDER }, null, true).then(function (r) {
+    api('POST', '/api/strobe/hold', { holder: me.holder }, STROBE_HOLD_MS, true).then(function (r) {
       // let go before the answer: the release went before the hold arrived, so a hold that was taken is released again
-      if (SB.held !== me) { if (r.ok) strobeRelease(); return; }
+      if (SB.held !== me) { if (r.ok) strobeRelease(me.holder); return; }
       if (!r.ok) { strobeLetGo('Strobe: ' + String(r.data.error || 'it did not start') + '.', true); return; }
-      strobeShow(r.data);
+      if (!strobeShow(r.data)) return;
       me.timer = setInterval(function () {
-        if (SB.held !== me) return;
-        api('POST', '/api/strobe/renew', { holder: STROBE_HOLDER }, null, true).then(function (n) {
+        if (SB.held !== me || me.out) return;      // (one renewal out at a time: a slow one is not overtaken)
+        me.out = true;
+        api('POST', '/api/strobe/renew', { holder: me.holder }, STROBE_RENEW_MS, true).then(function (n) {
+          me.out = false;
           if (SB.held !== me) return;
           if (!n.ok) { strobeLetGo('Strobe stopped (' + String(n.data.error || 'not renewed') + '). Let go and press again.', true); return; }
           strobeShow(n.data);
@@ -1655,10 +1707,31 @@
   }
   (function () {
     var b = $('nxstrobe');
-    b.addEventListener('pointerdown', function (e) { if (e.button) return; e.preventDefault(); strobePress(); });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (ev) { b.addEventListener(ev, function () { strobeLetGo(); }); });
-    b.addEventListener('keydown', function (e) { if (e.key !== ' ' && e.key !== 'Enter') return; e.preventDefault(); if (!e.repeat) strobePress(); });
-    b.addEventListener('keyup', function (e) { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); strobeLetGo(); } });
+    b.addEventListener('pointerdown', function (e) {
+      if (e.button || SB.held || SB.down || b.disabled) return;
+      e.preventDefault();
+      try { b.setPointerCapture(e.pointerId); } catch (x) { /* the press holds all the same; lifting it ends it */ }
+      var d = SB.down = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: null };
+      d.timer = setTimeout(function () { if (SB.down === d) { SB.down = null; strobePress(d.id); } }, STROBE_SETTLE_MS);
+    });
+    b.addEventListener('pointermove', function (e) {
+      var d = SB.down;
+      if (d && e.pointerId === d.id && (Math.abs(e.clientX - d.x) > STROBE_SLOP || Math.abs(e.clientY - d.y) > STROBE_SLOP)) strobeCancel();
+    });
+    b.addEventListener('pointerup', function (e) {
+      if (SB.down && SB.down.id === e.pointerId) { strobeCancel(); say('Hold Strobe to flash: press and keep it down.'); return; }
+      if (SB.held && SB.held.pointer === e.pointerId) strobeLetGo();
+    });
+    b.addEventListener('pointercancel', function (e) {
+      if (SB.down && SB.down.id === e.pointerId) strobeCancel();
+      else if (SB.held && SB.held.pointer === e.pointerId) strobeLetGo();
+    });
+    b.addEventListener('keydown', function (e) { if (e.key !== ' ' && e.key !== 'Enter') return; e.preventDefault(); if (!e.repeat && !SB.down) strobePress(null); });
+    b.addEventListener('keyup', function (e) {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      if (SB.held && SB.held.pointer === null) strobeLetGo();
+    });
     b.addEventListener('blur', function () { strobeLetGo(); });
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); });      // (a long press on a phone is the hold, not a menu)
     b.addEventListener('click', function (e) { if (e.detail === 0 && !SB.held) say('Hold Strobe to flash: press and keep it down.'); });
@@ -1687,7 +1760,8 @@
     rate.min = String(num(rl.min, 0.5));
     rate.max = String(top);
     rate.step = String(num(rl.step, 0.05));
-    if (document.activeElement !== rate && typeof st.rate === 'number') { rate.value = String(st.rate); setText($('nxstroberateout'), shown(st.rate)); }
+    // (the node flashes at most `top` a second whatever was saved: a saved rate above it is shown as the rate it uses)
+    if (document.activeElement !== rate && typeof st.rate === 'number') { var used = Math.min(st.rate, top); rate.value = String(used); setText($('nxstroberateout'), shown(used)); }
     flash.min = String(num(fl.min, 10));
     flash.max = String(num(fl.max, 250));
     if (document.activeElement !== flash && typeof st.flash === 'number') { flash.value = String(st.flash); setText($('nxstrobeflashout'), st.flash + ' ms'); }
@@ -1700,7 +1774,7 @@
     if (document.activeElement !== colour && /^#[0-9a-f]{6}$/i.test(st.colour || '') && colour.value !== st.colour.toLowerCase()) colour.value = st.colour.toLowerCase();
   }
   function strobeSet(body, said) {
-    api('POST', '/api/strobe', body).then(function (r) {
+    api('POST', '/api/strobe', body, FX_POST_MS).then(function (r) {
       if (!r.ok) { strobeSay(r.data.error || 'That was not taken', true); say(r.data.error || 'That was not taken', true); drawStrobeSet(); return; }
       F.strobe = r.data;
       strobeSay(said);
@@ -1712,7 +1786,8 @@
     if (F.sset || F.sheet || P.sheet || L.item || !F.strobe) return;
     strobeLetGo();
     F.sset = { from: document.activeElement };
-    strobeSay('');
+    var saved = (F.strobe.settings || {}).rate, top = strobeTop(F.strobe);
+    strobeSay(typeof saved === 'number' && saved > top ? 'Saved at ' + shown(saved) + ' a second; this node flashes at most ' + shown(top) + '.' : '');
     drawStrobeSet();
     var sheet = $('nxstrobesheet');
     sheet.hidden = false;

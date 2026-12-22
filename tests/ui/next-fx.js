@@ -21,7 +21,14 @@
 // for source 1 and that slot; a refusal is said at the slot. The Strobe (its hold, renewals and release answered by
 // page.route, so nothing flashes): a press holds under one holder, renews and releases on letting go; Space holds and
 // its repeats hold nothing more; a press with no pointer is told to hold; Settings sends what the node takes and the
-// node has it. A Guest (a real one) has slot 1 only, puts an FX on and takes it off, has no Mix and no Strobe, and the
+// node has it. A drag of Mix down to 0, then On, puts back the Mix from before the drag; a chain slot just filled says
+// Starting... until the read made at once. By touch (CDP): a flick that starts on Hold to strobe holds nothing; a held
+// finger that drifts 40 px keeps holding, and a slot pressed meanwhile opens no popup. A tap then a hold, the tap's
+// answer late: each press has its own holder and the late answer releases only its own; one renewal out at a time; a
+// renewal answered as not flashing ends the hold; a hold, and a put, the node never answers are given up and said at
+// the control; reads that fail keep the slot, the open popup, the Strobe and its hold. A session with a presenter's
+// reach asks for no chain. The Strobe is armed again once the node has parked it, and a saved rate above the cap reads
+// as the rate the node uses. A Guest (a real one) has slot 1 only, puts an FX on and takes it off, has no Mix and no Strobe, and the
 // node refuses it a value; with the room locked the Guest watches and a tap says so. None of it breaks the page's
 // policy. The effect, the Strobe's settings and the guests' lock are put back as they were.
 'use strict';
@@ -66,7 +73,7 @@ async function check(o) {
   const { browser, base, cookies } = o;
   const problems = [];
   // 409: the refusal the faked chain gives, on purpose (the Guest's refusals below are asked from outside the page).
-  const expected = /the server responded with a status of 409 \(Conflict\)/;
+  const expected = /the server responded with a status of (409 \(Conflict\)|503 \(Service Unavailable\))/;
   const watch = (pg, who) => {
     pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
@@ -174,6 +181,15 @@ async function check(o) {
     await says('FX slot 1, Vignette: on, Mix 40%.');
     await until(async () => JSON.stringify(await nodeFx()) === JSON.stringify([FX, 40]) || await nodeFx(), 'On puts back Mix 40%');
     assert.deepStrictEqual(taken('/api/effects/values'), [['/api/effects/values', { id: FX, controls: { amount: 0 } }], ['/api/effects/values', { id: FX, controls: { amount: 0.4 } }]]);
+    // a drag down to 0, then On: the Mix from before the drag, never a value the drag passed through
+    for (const v of [30, 20, 10, 3, 1, 0]) { await page.$eval('#nxfxmix', (el, x) => { el.value = String(x); el.dispatchEvent(new Event('input', { bubbles: true })); }, v); await pause(40); }
+    await page.$eval('#nxfxmix', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+    await says('FX slot 1, Vignette: Mix 0%.');
+    await until(async () => JSON.stringify(await nodeFx()) === JSON.stringify([FX, 0]) || await nodeFx(), 'the drag ends at Mix 0');
+    await page.click('#nxfxon');
+    await says('FX slot 1, Vignette: on, Mix 40%.');
+    await until(async () => JSON.stringify(await nodeFx()) === JSON.stringify([FX, 40]) || await nodeFx(), 'On after a drag to 0 puts back Mix 40%');
+    taken();
     // one of its own controls
     const first = types.filter((i) => i.type === 'float')[0];
     const want = Math.round((first.min + (first.max - first.min) * 0.25) * 100) / 100;
@@ -251,7 +267,7 @@ async function check(o) {
       assert.strictEqual(held[0], 'hold');
       assert(held.filter((x) => x === 'renew').length >= 2, 'renewed while held: ' + held);
       const who = taken().filter((x) => x[0] !== '/api/strobe').map((x) => x[1].holder);
-      assert(who.length >= 3 && who.every((h) => /^panel-[0-9a-f]{24}$/.test(h) && h === who[0]), 'one holder of this tab: ' + JSON.stringify(who));
+      assert(who.length >= 3 && who.every((h) => /^panel-[0-9a-f]{24}$/.test(h) && h === who[0]), 'one holder for the press: ' + JSON.stringify(who));
       assert.deepStrictEqual(await page.evaluate(places), empty, 'the Strobe moves nothing');
       // Space holds; its repeats hold nothing more; letting go releases
       held.length = 0;
@@ -300,15 +316,16 @@ async function check(o) {
         chains: [{ source: 1, slot: 2, id: FX, kind: 'effect', values: {}, controls: { amount: 0.5, speed: 1 } }, { source: 1, slot: 3, id: 'fx-strobe.fs', kind: 'effect', values: {}, controls: { amount: 0 } }] };
       const got = [];
       let refuse = false;
-      const fake = (route) => {
+      let slowGets = 0;
+      const fake = async (route) => {
         const q = route.request();
-        if (q.method() === 'GET') return route.fulfill({ json: chain });
+        if (q.method() === 'GET') { if (slowGets > 0) { slowGets--; await pause(1000); } return route.fulfill({ json: chain }); }
         const b = q.postDataJSON();
         got.push(b);
         if (refuse) return route.fulfill({ status: 409, json: { error: 'the renderer is busy' } });
         const i = chain.chains.findIndex((c) => c.source === b.source && c.slot === b.slot);
         if (b.off) { if (i >= 0) chain.chains.splice(i, 1); return route.fulfill({ json: { ok: true, source: b.source, slot: b.slot, was_on: i >= 0 } }); }
-        if (b.id) { if (i >= 0) chain.chains.splice(i, 1); chain.chains.push({ source: 1, slot: b.slot, id: b.id, kind: 'effect', values: {}, controls: { amount: 1, speed: 1 } }); return route.fulfill({ json: { ok: true, source: 1, slot: b.slot, id: b.id } }); }
+        if (b.id) { if (i >= 0) chain.chains.splice(i, 1); chain.chains.push({ source: 1, slot: b.slot, id: b.id, kind: 'effect', values: {}, controls: { amount: 0.6, speed: 1 } }); slowGets = 2; return route.fulfill({ json: { ok: true, source: 1, slot: b.slot, id: b.id } }); }
         const c = chain.chains[i];
         Object.assign(c.controls, b.controls || {});
         Object.assign(c.values, b.values || {});
@@ -337,6 +354,10 @@ async function check(o) {
       await settled();
       await page.click('#nxfxlist [data-id="' + FX + '"]');
       await says('FX slot 3: Vignette on.');
+      // the chain's answer names the FX only: the slot says Starting... (not a Mix it does not know) until the read
+      // made at once has what the node holds
+      assert.strictEqual(await page.textContent('#nxfxslot-3 .nx-m'), 'Starting...', 'a slot just filled waits for the node');
+      await page.waitForFunction(() => document.querySelector('#nxfxslot-3 .nx-m').textContent === 'Mix 60%', null, { timeout: 5000 });
       assert.deepStrictEqual(got.splice(0), [{ source: 1, slot: 3, id: FX }]);
       await page.$eval('#nxfxmix', (el) => { el.value = '70'; el.dispatchEvent(new Event('input', { bubbles: true })); });
       await until(() => got.length > 0 || got, 'Mix of slot 3 sent');
@@ -368,6 +389,209 @@ async function check(o) {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.unroute('**/api/effects/chain', fake);
       taken();
+    }
+
+    // -- the Strobe by touch, and its edges (hold, renewals and release answered here, so nothing flashes) --
+    {
+      const tctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+      const hung = [];
+      try {
+        await tctx.addCookies(cookies);
+        const tp = await tctx.newPage();
+        watch(tp, 'FX by touch');
+        const sb = { log: [], out: 0, most: 0, holdDelay: [], renewDelay: 0, renewAnswer: null };
+        const strobeRoute = async (route) => {
+          const q = route.request(), what = new URL(q.url()).pathname.replace('/api/strobe/', ''), body = q.postDataJSON() || {};
+          sb.log.push([what, body.holder]);
+          let wait = what === 'hold' ? sb.holdDelay.shift() || 0 : what === 'renew' ? sb.renewDelay : 0;
+          if (what === 'renew') { sb.out++; sb.most = Math.max(sb.most, sb.out); }
+          if (wait) await pause(wait);
+          if (what === 'renew') sb.out--;
+          const json = what === 'renew' && sb.renewAnswer ? sb.renewAnswer : { ok: true, on: true, held: 1, waiting: false };
+          await route.fulfill({ json }).catch(() => {});      // (a request the page gave up on takes no answer)
+        };
+        for (const p of ['hold', 'renew', 'release']) await tp.route('**/api/strobe/' + p, strobeRoute);
+        await tp.goto(base + '/next.html#play');
+        await ready(tp);
+        await toFx(tp);
+        await tp.waitForSelector('#nxstrobebox:not([hidden]) #nxstrobe:not([disabled])', { timeout: 10000 });
+        const cdp = await tctx.newCDPSession(tp);
+        const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts });
+        const c = await tp.locator('#nxstrobe').boundingBox(), cx = c.x + c.width / 2, cy = c.y + c.height / 2;
+        const pressed = () => tp.getAttribute('#nxstrobe', 'aria-pressed');
+        const of = (what) => sb.log.filter((x) => x[0] === what);
+        assert.strictEqual(await tp.evaluate(() => getComputedStyle(document.getElementById('nxstrobe')).touchAction), 'none', 'Hold to strobe takes no scroll');
+        // a flick that starts on the button holds nothing
+        sb.log.length = 0;
+        await touch('touchStart', [{ x: cx, y: cy, id: 1 }]);
+        for (let i = 1; i <= 6; i++) { await touch('touchMove', [{ x: cx, y: cy - i * 12, id: 1 }]); await pause(10); }
+        await touch('touchEnd', []);
+        await pause(400);
+        assert.deepStrictEqual(of('hold'), [], 'a flick that starts on Hold to strobe sends no hold');
+        assert.strictEqual(await pressed(), 'false');
+        // a held finger
+        sb.log.length = 0;
+        await touch('touchStart', [{ x: cx, y: cy, id: 1 }]);
+        await says('Strobe: flashing. Let go to stop.', 3000, tp);
+        // while it holds, another press on a slot opens no popup
+        await tp.click('#nxfx-1');
+        await pause(300);
+        assert.strictEqual(await tp.isHidden('#nxfxsheet'), true, 'a slot pressed while the Strobe is held opens nothing');
+        assert.strictEqual(await pressed(), 'true', 'and the Strobe still holds');
+        // and when it drifts 40 px, off the button, it keeps holding
+        for (let i = 1; i <= 8; i++) { await touch('touchMove', [{ x: cx, y: cy + i * 5, id: 1 }]); await pause(16); }
+        await pause(600);
+        assert.strictEqual(await pressed(), 'true', 'a finger that drifts off the button keeps holding');
+        assert.deepStrictEqual(of('release'), [], 'and nothing is released');
+        assert(of('renew').length >= 2, 'renewed while held: ' + JSON.stringify(sb.log));
+        // lifting it lets go
+        await touch('touchEnd', []);
+        await until(() => of('release').length === 1 || sb.log, 'lifting the finger releases');
+        assert.strictEqual(await pressed(), 'false');
+        // a tap, then a hold at once, the node slow to answer the tap: the tap's late answer does not let go of the hold
+        await tp.mouse.move(cx, cy);
+        sb.log.length = 0;
+        sb.holdDelay = [400];
+        await tp.mouse.down(); await pause(180); await tp.mouse.up(); await pause(40); await tp.mouse.down();
+        await pause(1200);
+        assert.strictEqual(await pressed(), 'true', 'the second press holds');
+        const holds = of('hold');
+        assert.strictEqual(holds.length, 2, 'two presses, two holds: ' + JSON.stringify(sb.log));
+        assert(holds.every((h) => /^panel-[0-9a-f]{24}$/.test(h[1])) && holds[0][1] !== holds[1][1], 'a holder for each press: ' + JSON.stringify(holds));
+        assert(of('release').every((x) => x[1] !== holds[1][1]), 'nothing releases the second press: ' + JSON.stringify(sb.log));
+        assert(of('renew').every((x) => x[1] === holds[1][1]), 'the second press renews its own');
+        await tp.mouse.up();
+        await until(() => (of('release').slice(-1)[0] || [])[1] === holds[1][1] || sb.log, 'letting go releases the second press');
+        // renewals never overlap: a slow one is not overtaken
+        await tp.mouse.move(cx, cy);
+        sb.log.length = 0;
+        sb.most = 0;
+        sb.renewDelay = 600;
+        await tp.mouse.down();
+        await pause(1800);
+        await tp.mouse.up();
+        await until(() => sb.out === 0 || sb.out, 'the renewals are answered');
+        sb.renewDelay = 0;
+        assert.strictEqual(sb.most, 1, 'one renewal out at a time');
+        assert(of('renew').length >= 2, 'and it renews: ' + JSON.stringify(sb.log));
+        // a renewal answered "not flashing" (a start that failed) is said and ends the hold
+        await pause(300);
+        await tp.mouse.move(cx, cy);
+        sb.log.length = 0;
+        sb.renewAnswer = { ok: true, held: 1, on: false, waiting: false };
+        await tp.mouse.down();
+        await says('Strobe is not flashing. Let go and press again.', 3000, tp);
+        assert.strictEqual(await pressed(), 'false', 'the hold ends');
+        assert.strictEqual(of('release').length, 1, 'and is released');
+        await tp.mouse.up();
+        sb.renewAnswer = null;
+        // a hold the node never answers is given up, and said at the button
+        await pause(300);
+        await tp.mouse.move(cx, cy);
+        sb.holdDelay = [8000];
+        await tp.mouse.down();
+        await says('Strobe: No connection to the node.', 7000, tp);
+        assert.strictEqual(await pressed(), 'false');
+        await tp.mouse.up();
+        // a put the node never answers frees the popup, said in its line
+        const hang = (route) => { if (route.request().method() !== 'POST') return route.fallback(); return new Promise((done) => hung.push(() => route.abort().catch(() => {}).then(done))); };
+        await tp.route('**/api/effects', hang);
+        await tp.click('#nxfx-1');
+        await open(tp, 'nxfxsheet');
+        await settled();
+        await tp.click('#nxfxlist [data-id="' + FX + '"]');
+        await tp.waitForFunction(() => document.getElementById('nxfxmsg').textContent === 'No connection to the node', null, { timeout: 13000 });
+        assert.strictEqual(await tp.isDisabled('#nxfxclose'), false, 'the popup is free again');
+        assert.strictEqual(await tp.isDisabled('#nxfxlist [data-id="' + FX + '"]'), false, 'and its list');
+        await tp.click('#nxfxclose');
+        await shut(tp, 'nxfxsheet');
+        // reads that fail keep what was read: the slot, an open popup, the Strobe and its hold
+        const fail = (route) => route.request().method() === 'GET' ? route.fulfill({ status: 503, json: { error: 'the node is busy' } }) : route.fallback();
+        await tp.click('#nxfx-1');
+        await open(tp, 'nxfxsheet');
+        await tp.route('**/api/effects', fail);
+        await tp.route('**/api/strobe', fail);
+        await says('FX not read now: The node is busy.', 6000, tp);
+        assert.deepStrictEqual(await tp.evaluate(slotsShown), [['1', 'Empty', 'Select']], 'the slot stays');
+        assert.strictEqual(await tp.isVisible('#nxfxsheet'), true, 'the popup stays open');
+        assert.strictEqual(await tp.textContent('#nxfxcap'), 'FX · not read now');
+        await tp.click('#nxfxclose');
+        await shut(tp, 'nxfxsheet');
+        sb.log.length = 0;
+        await tp.mouse.move(cx, cy);
+        await tp.mouse.down();
+        await says('Strobe: flashing. Let go to stop.', 3000, tp);
+        await pause(2600);
+        assert.strictEqual(await tp.isVisible('#nxstrobebox'), true, 'the Strobe stays');
+        assert.strictEqual(await pressed(), 'true', 'and a hold is not let go of because a read failed');
+        assert.deepStrictEqual(of('release'), []);
+        await tp.mouse.up();
+        await tp.unroute('**/api/effects', fail);
+        await tp.unroute('**/api/strobe', fail);
+        await tp.waitForFunction(() => document.getElementById('nxfxcap').textContent === 'FX', null, { timeout: 6000 });
+        hung.splice(0).forEach((go) => go());
+        await tp.unroute('**/api/effects', hang);
+      } finally {
+        hung.splice(0).forEach((go) => go());
+        await tctx.close().catch(() => {});
+      }
+    }
+
+    // -- a support session of the Operator's role (a presenter's reach): the chain is not asked for, nor drawn --
+    {
+      const pp = await ctx.newPage();
+      try {
+        watch(pp, 'FX as a presenter');
+        let chainGets = 0;
+        const fakeChain = { available: true, effects: true, shaders: false, slots: { 1: [2, 3] }, chains: [] };
+        await pp.route('**/api/effects/chain', (route) => { if (route.request().method() === 'GET') chainGets++; return route.fulfill({ json: fakeChain }); });
+        await pp.route('**/api/status', async (route) => { const r = await route.fetch(); const j = await r.json(); j.reach = 'presenter'; return route.fulfill({ response: r, json: j }); });
+        await pp.goto(base + '/next.html#play');
+        await ready(pp);
+        await toFx(pp);
+        await pause(4500);
+        assert.strictEqual(chainGets, 0, 'a presenter\'s session does not ask for the chain');
+        assert.deepStrictEqual((await pp.evaluate(slotsShown)).map((s) => s[0]), ['1'], 'and has slot 1 only');
+        assert.strictEqual(await pp.isHidden('#nxstrobebox'), true, 'and no Strobe');
+      } finally {
+        await pp.close().catch(() => {});
+      }
+    }
+
+    // -- the Strobe armed again once the node has parked it, and a saved rate above the node's cap shown as it is used --
+    {
+      const ap = await ctx.newPage();
+      try {
+        watch(ap, 'FX, the Strobe parked');
+        let armedNow = true, arms = 0;
+        await ap.route('**/api/strobe', async (route) => {
+          const q = route.request();
+          if (q.method() !== 'GET') { if ((q.postDataJSON() || {}).arm === true) arms++; return route.fallback(); }
+          const r = await route.fetch(), j = await r.json();
+          j.armed = armedNow;
+          j.settings = Object.assign({}, j.settings, { rate: 6 });
+          j.limits = Object.assign({}, j.limits, { faster: false, rate: Object.assign({}, j.limits.rate, { max: 3, cap: 3 }) });
+          return route.fulfill({ response: r, json: j });
+        });
+        await ap.goto(base + '/next.html#play');
+        await ready(ap);
+        await toFx(ap);
+        await until(() => arms === 1 || arms, 'FX being shown arms the Strobe');
+        // armed once while the node has it armed, and again once the node has parked it
+        await pause(2500);
+        assert.strictEqual(arms, 1, 'armed once while the node has it armed');
+        armedNow = false;
+        await until(() => arms === 2 || arms, 'the node parked it: armed again', 6000);
+        // a saved rate above the cap reads as the rate the node uses
+        await ap.click('#nxstrobeset');
+        await open(ap, 'nxstrobesheet');
+        assert.strictEqual(await ap.textContent('#nxstroberateout'), '3', 'a saved 6 a second reads as the 3 the node flashes');
+        assert.strictEqual(await ap.textContent('#nxstrobemsg'), 'Saved at 6 a second; this node flashes at most 3.');
+        await ap.click('#nxstrobeclose');
+        await shut(ap, 'nxstrobesheet');
+      } finally {
+        await ap.close().catch(() => {});
+      }
     }
 
     // -- a Guest, a real one: slot 1, an FX on and off, no Mix, no Strobe; the node refuses it a value --

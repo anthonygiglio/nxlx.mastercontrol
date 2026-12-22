@@ -698,10 +698,16 @@ every role has it. While the choice is kept the node's address opens the new pan
   row keeps its height whatever it holds. Slot 1 is the Effects engine's effect (`GET /api/effects`; `POST /api/effects`
   `{id}` and `{off}`; `POST /api/effects/values` `{id, values, controls}`); slots 2 and up are the chain of source 1 on
   the New renderer (`GET` and `POST /api/effects/chain` `{source: 1, slot, ...}`, D106), drawn only when the node says
-  the chain is there: three slots on the New renderer today (the chain's limit is three, `fxchain.MAX_SLOTS`), one on
-  the classic renderer and for a Guest. A slot holding the Strobe's parked copy reads as Empty. Off is a Mix of 0 (the
-  node keeps the FX and draws nothing for it); On puts back the Mix the page last saw, else 100%. Read every two
-  seconds while FX is in view. A refusal is said in the slot's line for five seconds and in the status line.
+  the chain is there and only for a session whose reach (`GET /api/status`) is Owner or Operator: three slots on the
+  New renderer today (the chain's limit is three, `fxchain.MAX_SLOTS`), one on the classic renderer, for a Guest and
+  for a presenter (a support session below Owner, held to `policy.LEGACY_LIVE`, which has no chain), whose page does
+  not ask for the chain. A slot holding the Strobe's parked copy reads as Empty. Off is a Mix of 0 (the node keeps the
+  FX and draws nothing for it); On puts back the last settled Mix above 0 (the Mix before a drag began, or one let go
+  of at 5% or more; never a value a drag passed through), else 100%. A slot just filled says "Starting..." until the
+  read made at once has the node's Mix and values. Read every two seconds while FX is in view. A read that fails keeps
+  what was last read: the slots, an open popup, the Strobe and a hold stay; the caption says "not read now" (its line
+  keeps its room) and the status line says why, once. A change the node has not answered in 10 seconds is given up
+  and said at its control. A refusal is said in the slot's line for five seconds and in the status line.
 - **A slot's popup** (`#nxfxsheet`, over the whole panel from the top; Close, Escape): an empty slot opens on the list
   of the node's FX (`#nxfxlist`, from its library; the Strobe's own filter left out; one that flashes only where the node
   allows it; one the node cannot use shown and not offered); a slot with an FX opens on On and Off (`#nxfxonoff`), Mix
@@ -709,16 +715,23 @@ every role has it. While the choice is kept the node's address opens the new pan
   (`#nxfxchange`, the list, Back) and Clear slot (`#nxfxclear`), which asks in place (`#nxfxask`: the confirming Clear
   first, Keep where Clear slot was; the confirming Clear takes no tap for 500 ms; 20 seconds, then "Nothing was
   cleared."). For 500 ms after it opens the popup takes no tap, and the key that opened it presses nothing in it until it
-  is let go. A Guest with open controls has the list and Clear slot for slot 1; a watching device opens nothing and is
+  is let go. While the Strobe is held a slot opens no popup. A Guest with open controls has the list and Clear slot for slot 1; a watching device opens nothing and is
   told it watches. Audio-reactive and Static are not offered: the node's sound follows an input of the shader on the
   screen, not an effect.
 - **Strobe** (`#nxstrobe`, `#nxstrobeset`, under the slots; the node's Strobe, D134): Hold to strobe flashes for as long
-  as it is held, from the press (`POST /api/strobe/hold` under a holder of the tab, `/renew` as the node says, `/release`
-  on letting go, sliding off, the browser taking the press, the button or the window losing focus, the page hidden or
-  FX leaving view); Space and Enter hold it, their repeats hold nothing more; a press with no pointer and no key is told
-  to hold. Showing FX arms the node (`{arm: true}`). Settings (`#nxstrobesheet`): Flashes a second (up to the node's
-  cap), Flash length, Flash to (To the colour, To black, Colour added) and Colour, each sent as it is set (`POST
-  /api/strobe`). An Owner's and an Operator's, not over remote support.
+  as it is held, once the press has stayed down 120 ms without moving more than 6 px, so a flick or a scroll that
+  starts on it holds nothing (the button takes no scroll, `touch-action: none`). The pointer is captured: once it
+  holds, a finger that drifts on or off the button keeps holding. `POST /api/strobe/hold` under a holder made for each
+  press (`panel-` and 24 hex digits, never stored; a late answer to an earlier press releases only its own), `/renew`
+  as the node says with one renewal out at a time, `/release` on lifting it, the browser taking the press, the button
+  or the window losing focus, the page hidden or FX leaving view. A renewal the node answers as not flashing and not
+  waiting ends the hold and says so; a hold not answered in 5 s, a renewal in 1.5 s, is given up. Space and Enter hold
+  it, their repeats hold nothing more; a press with no pointer and no key, or a tap let go before 120 ms, is told to
+  hold. Showing FX arms the node (`{arm: true}`), and arms it again when the node says it has parked its copy
+  (`armed` false after 300 s unused). Settings (`#nxstrobesheet`): Flashes a second (up to the node's cap; a saved
+  rate above it reads as the rate the node uses, and the line under the settings says so), Flash length, Flash to (To
+  the colour, To black, Colour added) and Colour, each sent as it is set (`POST /api/strobe`). An Owner's and an
+  Operator's, not over remote support.
 - **Library** (`#nx-library`, D159): where the files are (`#nxstore`: This node or Media drive and its label, the free
   space and the largest file, or the drive's own sentence), the kinds (`#nxlibkinds`: Clips, Stills, Inputs, Shaders),
   Add and Refresh (`#nxlibadd`, "Add clips", "Add stills", "Add shaders"; kept in its room and not shown on Inputs;
