@@ -206,7 +206,7 @@ class NewModesTest(unittest.TestCase):
         self.cfg(mode="pad", pad=[1, 4])
         self.a.run_now()
         self.assertEqual(self.api.calls[-1], {"pad": [1, 4]})
-        for bad in ({"seconds": 0}, {"seconds": True}, {"pad": [0]}, {"pad": [0, 12]}, {"pad": [16, 0]}, {"shuffle": "yes"}, {"mode": "dance"}):
+        for bad in ({"seconds": 0}, {"seconds": True}, {"pad": [0]}, {"pad": [0, 16]}, {"pad": [0, -1]}, {"pad": [16, 0]}, {"shuffle": "yes"}, {"mode": "dance"}):
             with self.assertRaises(autostart.AutostartError, msg=str(bad)):
                 autostart.validate(bad, self.settings.data["autostart"])
 

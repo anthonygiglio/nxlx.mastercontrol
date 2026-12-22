@@ -20,6 +20,7 @@ import threading
 from . import paths
 
 SCHEMA = 14
+PADS_PER_BANK = 16      # D156: a bank is four rows of four. It was 12; fit_pads fills up a file from before
 
 
 class SettingsError(Exception):
@@ -41,7 +42,7 @@ def default_settings():
         "schema": SCHEMA,
         "auth": {"pin_hash": None, "pin_salt": None},
         "devices": [],
-        "pads": {"banks": [{"name": "Bank %s" % c, "pads": [{"label": "", "file": ""} for _ in range(12)]}
+        "pads": {"banks": [{"name": "Bank %s" % c, "pads": [{"label": "", "file": ""} for _ in range(PADS_PER_BANK)]}
                            for c in "ABC"]},
         "modules": {"enabled": {}},
         "theme": {"name": "dark-stage", "accent": None},
@@ -69,6 +70,24 @@ def default_settings():
         "ndi": {"addresses": []},                 # read with defaults everywhere (ndi.saved_addresses): no schema change
         "room": {"groups": [], "scenes": []},      # read with defaults everywhere: an older file has no such key (no schema change)
     }
+
+
+def fit_pads(data):
+    """Every bank has PADS_PER_BANK pads (D156). A bank from before, with 12, keeps its pads where they are and gets
+    empty ones after them; nothing is taken away, also from a bank that holds more. True when anything was added.
+
+    This is not a migration and the schema stays as it is: a release from before reads a file with 16 pads a bank (it
+    plays and edits the first 12 and refuses the rest by their number), while a file with a newer schema would stop
+    it from starting at all. A file whose pads are not in the usual form is left alone, for the code that reads it."""
+    changed = False
+    pads = data.get("pads") if isinstance(data, dict) else None
+    banks = pads.get("banks") if isinstance(pads, dict) else None
+    for bank in banks if isinstance(banks, list) else []:
+        held = bank.get("pads") if isinstance(bank, dict) else None
+        if isinstance(held, list) and len(held) < PADS_PER_BANK:
+            held.extend({"label": "", "file": ""} for _ in range(PADS_PER_BANK - len(held)))
+            changed = True
+    return changed
 
 
 # version -> function that upgrades a settings dict FROM that version to the next.
@@ -207,10 +226,13 @@ class Settings:
             migrate(data, self._migrations, self._current)  # raises for newer files
             if old != self._current:
                 self._write("%s.bak-v%s" % (self.path, old), original)
+            fit_pads(data)
             self.data = data
             self.save()
         else:
             self.data = data
+            if fit_pads(data):          # a file of this schema from before D156: its banks are filled up and saved
+                self.save()
         return self.data
 
     @staticmethod

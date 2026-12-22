@@ -171,7 +171,7 @@ Every address in this table, the ones added with D75 and `/mctl/mapping/...` amo
 
 | Address | Arguments | Effect |
 | --- | --- | --- |
-| `/mctl/pad/<bank>/<pad>` | value (press) | Play that pad. Bank 1 to 3, pad 1 to 12 |
+| `/mctl/pad/<bank>/<pad>` | value (press) | Play that pad. Bank 1 to 3, pad 1 to 16 (13 to 16 since D156; the state under `/mctl/state/pad` still names pads 1 to 12) |
 | `/mctl/play/pad` | bank, pad (ints) | Same, with arguments |
 | `/mctl/play/file` | name (string) | Play a file from the media folder |
 | `/mctl/play/preset` | name (string) | Play a legacy preset such as `startlessonce05` |

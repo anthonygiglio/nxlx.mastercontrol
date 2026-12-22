@@ -20,6 +20,7 @@ import time
 from . import presets
 from .api import ApiError, MEDIA_EXTENSIONS, valid_ref
 from .player import PlayerError
+from .settings import PADS_PER_BANK
 
 MODES = ("off", "file", "all", "slideshow", "pad", "usb", "preset", "vibes")
 USB_DEBOUNCE = 10.0         # seconds: a drive must be gone this long to count as plugged in again
@@ -76,7 +77,7 @@ def validate(body, current=None):
     if "pad" in body:
         pad = body["pad"]
         if not (isinstance(pad, list) and len(pad) == 2 and all(isinstance(x, int) and not isinstance(x, bool) for x in pad)
-                and 0 <= pad[0] < 16 and 0 <= pad[1] < 12):
+                and 0 <= pad[0] < 16 and 0 <= pad[1] < PADS_PER_BANK):      # (every pad of a bank, D156: the Startup menu lists them all)
             raise AutostartError("pad must be [bank, pad]")
         new["pad"] = pad
     if "delay" in body:

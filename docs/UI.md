@@ -48,7 +48,7 @@ Enter the four digit PIN shown on the box (`sudo nxlx-pin`, or the projector tes
 
 ## Live
 
-Twelve pads per bank, three banks. The pad that is playing is lit. Fade out, Freeze and Blackout are always at the bottom. While the Shaders and Vibes module is on, a large Vibes button sits under Now playing ("Start Vibes", then "Vibes is playing: Aurora"), with a Shaders link next to it that opens the Shaders page.
+Sixteen pads per bank, three banks (twelve before D156; the picture below is from then). The pad that is playing is lit. Fade out, Freeze and Blackout are always at the bottom. While the Shaders and Vibes module is on, a large Vibes button sits under Now playing ("Start Vibes", then "Vibes is playing: Aurora"), with a Shaders link next to it that opens the Shaders page.
 
 ![Live screen with six labelled pads and one playing](images/ui/live.png)
 

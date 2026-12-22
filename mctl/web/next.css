@@ -161,3 +161,99 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 /* (what opening a node said: two lines are kept for it, so the list under it stays where it is) */
 .nx-msg { min-height: 40px; }
 .nx-note.nx-err { color: var(--nx-problem); }
+
+/* -- a choice of a few: one row of buttons of which one is pressed (a menu may stand in the row for the rest) -- */
+.nx-seg { display: inline-flex; gap: 2px; padding: 2px; min-width: 0; background: var(--nx-ground); border: 1px solid var(--nx-line); border-radius: 3px; }
+.nx-seg.nx-wide { display: flex; }
+.nx .nx-seg button, .nx .nx-seg select {
+  min-height: 40px; min-width: 52px; padding: 0 12px; border: 0; border-radius: 2px; background: none;
+  font: 600 14px/18px var(--nx-sans); color: var(--nx-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.nx .nx-seg.nx-wide button, .nx .nx-seg.nx-wide select { flex: 1 1 0; min-width: 0; padding: 0 6px; }
+.nx .nx-seg button[aria-pressed="true"], .nx .nx-seg select.nx-on { background: var(--nx-pressed); color: var(--nx-text); box-shadow: inset 0 -2px 0 var(--nx-area); }
+.nx .nx-seg button:disabled, .nx .nx-seg select:disabled { opacity: .5; }
+.nx select {
+  min-height: 44px; min-width: 0; padding: 0 8px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
+  font: 600 14px/18px var(--nx-sans); color: var(--nx-text);
+}
+.nx select:disabled { opacity: .5; }
+.nx select option { background: var(--nx-ground); color: var(--nx-text); }
+/* a name, its control and its value on one line */
+.nx-sl { display: flex; align-items: center; gap: 12px; min-height: 44px; min-width: 0; }
+.nx-sl span { flex: none; width: 64px; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-2); }
+.nx-sl output { flex: none; width: 44px; text-align: right; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-2); }
+.nx-sl input[type="range"] { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--nx-area); }
+.nx-sl input[type="range"]:disabled { opacity: .5; }
+.nx-sl select { flex: 1 1 auto; }
+
+/* -- Play: the Now panel. Every line has its height whatever it says, so a change of state moves nothing; More opens
+      Transition and Volume under them, and the page under the panel moves by that box and no more -- */
+.nx-now { display: flex; flex-direction: column; min-width: 0; padding: 8px 12px; border: 1px solid var(--nx-line); border-radius: 3px; background: var(--nx-raised); }
+.nx-nt { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.nx-tile {
+  flex: none; width: 72px; aspect-ratio: 16 / 9; display: grid; place-items: center; overflow: hidden; white-space: nowrap;
+  background: var(--nx-control); border: 1px solid var(--nx-line); border-radius: 2px; font: 500 11px/16px var(--nx-mono); color: var(--nx-text-3);
+}
+.nx-d { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.nx-d b { height: 24px; font: 700 20px/24px var(--nx-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-tc { height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-bar { height: 2px; background: var(--nx-line); }
+.nx-bar i { display: block; width: 0; height: 2px; background: var(--nx-live); }
+.nx-next { height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-now .nx-btn { flex: none; align-self: center; min-width: 64px; padding: 0 12px; }
+.nx-morebox { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 12px; }
+.nx-morebox .nx-cap { padding-top: 0; }
+
+/* -- Play, Live: banks of sixteen pads, four rows of four, all in view on a phone -- */
+.nx-mode { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-hd .nx-cap { padding: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-seg#nxbank button { min-width: 44px; }
+.nx-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; min-width: 0; }
+.nx .nx-pad {
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; min-height: 56px; aspect-ratio: 5 / 4; padding: 0; overflow: hidden;
+  border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); color: var(--nx-text); -webkit-touch-callout: none;
+}
+/* (the flat tile: the kind of what the pad holds, where a small picture of it will be once the node makes one) */
+.nx-pad .nx-pv {
+  position: absolute; left: 0; right: 0; top: 0; bottom: 20px; display: grid; place-items: center;
+  font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--nx-text-3);
+}
+.nx-pad b { position: relative; display: block; padding: 2px 4px; background: var(--nx-ground); font: 600 12px/16px var(--nx-sans); text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-pad .nx-k { position: absolute; left: 3px; top: 3px; padding: 0 3px; border-radius: 2px; background: var(--nx-ground); font: 500 11px/16px var(--nx-mono); color: var(--nx-text-2); }
+.nx .nx-pad:active, .nx .nx-pad.nx-arm { background: var(--nx-pressed); }
+.nx .nx-pad.nx-arm { outline: 2px solid var(--nx-text-3); outline-offset: -2px; }
+.nx .nx-pad.nx-on { outline: 2px solid var(--nx-live); outline-offset: -2px; }
+.nx .nx-pad.nx-on .nx-pv { color: var(--nx-text); }
+.nx .nx-pad.nx-empty { justify-content: center; background: none; border-style: dashed; }
+.nx-pad.nx-empty b { background: none; font-weight: 500; text-align: center; color: var(--nx-text-3); }
+.nx .nx-pad.nx-na, .nx .nx-pad.nx-busy { opacity: .5; }
+
+/* -- the source selector of a pad (a popup, as the Nodes list): Cancel and Save at the top -- */
+.nx .nx-btn.nx-pri { background: var(--nx-area); border-color: var(--nx-area); color: var(--nx-area-on); }
+.nx .nx-btn.nx-danger { border-color: var(--nx-problem); color: var(--nx-problem); }
+.nx .nx-btn:disabled { opacity: .5; }
+.nx-hd .nx-n i { overflow-wrap: anywhere; }
+.nx-padrow { min-height: 46px; }
+.nx-q { flex: 1 1 auto; min-width: 0; font: 600 14px/18px var(--nx-sans); }
+.nx-sl.nx-off { visibility: hidden; }      /* (the preset row off Shaders: its room is kept, so the list does not move) */
+.nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-padmsg.nx-err { color: var(--nx-problem); }
+.nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
+.nx .nx-row:disabled { opacity: .5; }
+
+/* -- wider panels (from 760, the line of the mock-up for a tablet): the Now panel is one band with Transition and
+      Volume always in view, and the pads are as large as the height allows, so that the sixteen stay in view -- */
+@container app (min-width: 760px) {
+  .nx-now { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 24px; align-items: center; }
+  .nx .nx-now #nxmore { display: none; }
+  .nx .nx-now .nx-morebox, .nx .nx-now .nx-morebox[hidden] {
+    display: grid !important; grid-template-columns: 84px minmax(0, 1fr); column-gap: 12px; row-gap: 0; align-items: center; padding-top: 0;
+  }
+  .nx-morebox .nx-sl { grid-column: 1 / -1; }
+  .nx-morebox .nx-sl span { width: 84px; }
+  .nx-tile { width: 96px; }
+  .nx-tc { height: 18px; font: 500 14px/18px var(--nx-mono); }
+  #nxm-live { align-self: center; width: 100%; max-width: max(320px, calc((100vh - 560px) * 1.25)); max-width: max(320px, calc((100dvh - 560px) * 1.25)); }
+  .nx-pad b { padding: 2px 8px; font: 600 14px/20px var(--nx-sans); }
+  .nx-pad .nx-pv { bottom: 24px; }
+}
