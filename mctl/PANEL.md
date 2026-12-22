@@ -796,8 +796,12 @@ Setup:
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
   360 from 1200) and the page beside them, at most 640 px. Under the title a line says what this role has there
   (`#nxpgrole`). A row this device may not open is greyed and says why on a tap: Updates is the Owner's, Startup and
-  Schedule an Operator's and the Owner's, System everyone's. Every page keeps a line for what its controls say
-  (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`) and is read every 3 seconds while in view, one read at a time.
+  Schedule an Operator's and the Owner's, System everyone's; a Classic row the classic panel would not open for this
+  device (its role, remote support, a feature that is off) stays in place the same way and does not leave the panel.
+  Every page keeps a line for what its controls say (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`); a refusal there
+  goes after 5 seconds. A page is read on opening and after each press, one read at a time; while in view Startup and
+  Schedule again every 3 seconds, and System, Updates, the node's clock and zone and which features are on every 30
+  (System's health is the panel's own read, every 10).
   A question stands in the row of the control that asked it: the confirming button first, the question, then Keep
   where the pressed button was, so a double tap keeps; the confirming button takes no tap for 500 ms; 20 seconds is a
   no and says so; Escape is Keep; leaving the page or Setup ends it.
@@ -813,13 +817,18 @@ Setup:
     `GET` and `POST /api/timezone`). An entry opens in `#nxscsheet`, over the panel from the top, Cancel and Save side
     by side at its top: Time, Days (`#nxscdays`, and Every day, Weekdays, Weekend), Action (the node's nine), the one
     thing the action needs (a clip, a set of shaders when there are two or more, a preset, a script name) and a Note.
-    A schedule switched off on the node is switched on by the Owner with On (`POST /api/modules/scheduler`).
+    A menu keeps the entry's own value while its list is not read yet; a clip's loop is kept as the entry has it.
+    The node's time is its own, in its zone (the schedule's `now`, or its clock and `GET /api/timezone`), never this
+    device's. The clock and the zone are the Owner's: for anyone else they are greyed and say why. A schedule switched
+    off on the node is switched on by the Owner with On (`POST /api/modules/scheduler`); then, as in the classic panel,
+    saved entries are asked about first, held off until the answer, and Not yet leaves the schedule off.
   - **Updates** (`#nxpg-updates`, the Owner's; `GET` and `POST /api/system/update`, `POST
     /api/system/update/rollback`, `POST /api/system/update/upload?name=`): Upload an update at the top, the version,
     the last update, what waits (`#nxuplist`, Install), Go back to the release before (`#nxupback`), what the settings
-    disk did.
-  - **System** (`#nxpg-system`): Restart the player (Operator and up; `POST /api/player/restart`), Restart the node and
-    Power off (the Owner's; `POST /api/system/reboot`, `/api/system/poweroff`), each asked in place; this device with
+    disk did. Through remote support Go back is greyed and says why (`support.REMOTE_DENY`); Install is not.
+  - **System** (`#nxpg-system`): Restart the player (Operator and up, not remote support below Owner; `POST
+    /api/player/restart`), Restart the node and Power off (the Owner's; `POST /api/system/reboot`,
+    `/api/system/poweroff`; Power off and Show the address not through remote support), each asked in place; this device with
     Log out (not for the Owner; `POST /api/logout`); what the node says of itself (`GET /api/system`), its health
     (`GET /api/health`), its addresses with Show the address on the display (the Owner's; `POST /api/access/screen`);
     and a row to the classic Health page for the heartbeat, the events and the notes from the room.

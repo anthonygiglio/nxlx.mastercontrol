@@ -240,7 +240,7 @@
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); if (S.tab === 'control') ctlLoad(); }
+      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); if (S.tab === 'control') ctlLoad(); if (S.tab === 'setup') setLoad(true); }
       else if (P.failed) loadPads();       // the pads could not be read: asked again at every poll until they are
     });
   }
@@ -2460,10 +2460,10 @@
     });
   }
   // what a press said, kept for a while when it went well and until the next press when it did not; a refusal of the
-  // page's own (timed) goes after the same while
-  function keepSaid(store, k, words) {
+  // page's own (timed) goes after the same while; redraw: what draws the line again (Control's, unless given)
+  function keepSaid(store, k, words, redraw) {
     store[k] = words;
-    if (words && (!words[1] || words.timed)) setTimeout(function () { if (store[k] === words) { store[k] = null; drawCtl(); } }, SAID_MS);
+    if (words && (!words[1] || words.timed)) setTimeout(function () { if (store[k] === words) { store[k] = null; (redraw || drawCtl)(); } }, SAID_MS);
   }
   function timed(words) { words.timed = true; return words; }
   // A refusal for this device's role (it watches, the room is locked, remote support): still() says the reason as it
@@ -2794,11 +2794,15 @@
   //   (GET and POST /api/timezone), the Owner's module switch (GET /api/modules, POST /api/modules/scheduler).
   //   Updates: GET and POST /api/system/update, POST /api/system/update/rollback, the upload (POST
   //   /api/system/update/upload?name=, the server's own route).
-  //   System: GET /api/system, GET /api/health, POST /api/player/restart, /api/system/reboot, /api/system/poweroff,
+  //   System: GET /api/system, the health (the panel's own GET /api/health), POST /api/player/restart, /api/system/reboot, /api/system/poweroff,
   //   POST /api/access/screen (the address on the display), POST /api/logout (this device).
-  // One read a page at a time, read every few seconds while the page is in view. What a role may not do stays in its
-  // place and says why when it is pressed. Every question that undoes something is asked in place, as in Control.
-  var SET_POLL_MS = 3000;                   // an open page is read this often while it is in view
+  // One read a page at a time, made on opening the page and after each press. While it is in view Startup and Schedule
+  // are read every few seconds (another device may change them); the rest (System, Updates, the node's clock and zone,
+  // which features are on) now and then, as it seldom changes and some of it is costly for the node (an update read
+  // looks through the USB sticks). What a role may not do stays in its place and says why when it is pressed. Every
+  // question that undoes something is asked in place, as in Control.
+  var SET_POLL_MS = 3000;                   // Startup and Schedule are read this often while in view
+  var SET_SLOW_MS = 30000;                  // the rest this often
   var SET_MS = 15000;                       // a read the node has not answered in this long is given up
   var SET_POST_MS = 20000;
   var UPDATE_UPLOAD = '/api/system/update/upload';     // the server's own route (policy.OUTSIDE, the Owner's): the file is the body
@@ -2810,10 +2814,10 @@
     pad: ['pad', 'delay'], usb: ['shuffle', 'delay'], vibes: ['delay'], preset: ['preset', 'delay'] };
   var SC_OPTS = { play: 'file', vibes: 'set', scene: 'scene', preset: 'preset' };
   var SC_WHAT = { stop: 'Stop', blackout: 'Blackout', show: 'End blackout', projector_on: 'Projectors on', projector_off: 'Projectors off', vibes: 'Start Vibes' };
-  var T = { page: null, from: null, ask: null, said: {}, busy: {}, read: {}, asked: {}, again: {}, failed: {},
-    mods: null, media: null, room: null, sets: null, st: null, stForm: null, sc: null, sheet: null, clock: null, tz: null, up: null, sys: null, health: null,
+  var T = { page: null, from: null, ask: null, said: {}, busy: {}, read: {}, asked: {}, again: {}, failed: {}, at: {},
+    mods: null, media: null, room: null, sets: null, st: null, stForm: null, sc: null, sheet: null, clock: null, tz: null, up: null, sys: null,
     zonePick: '' };
-  function setVisible() { return S.tab === 'setup' && !!T.page && document.visibilityState !== 'hidden'; }
+  function setVisible() { return S.tab === 'setup' && document.visibilityState !== 'hidden'; }
   function isOwner() { return reach() === 'owner'; }
   function mod(id) { return ((T.mods && T.mods.modules) || []).filter(function (m) { return m && m.id === id; })[0] || null; }
   function modOn(id) { var m = mod(id); return !!m && !!m.enabled; }
@@ -2826,8 +2830,46 @@
     if (p === 'schedule' && T.mods && !modOn('scheduler') && !isOwner()) return 'The schedule is off on this node. The owner can switch it on.';
     return '';
   }
+  // A row marked Classic opens that page of the classic panel; the classic panel opens it for the roles and features
+  // it does for its own Setup (app.js sysRows and rowShown), and the index for the rest. Such a row stays in its place
+  // here, greyed, and says why on a tap. role: view, live (an Operator, or support as one), op (an Operator or an
+  // Owner, not support as an Operator), full; local: not through remote support; staff and owner: why, for the role;
+  // off: why, when its feature is off.
+  var VISITS = {
+    projectors: { role: 'live', module: 'projector', staff: 'projectors are set up by staff.', off: 'Projector control is off on this node.' },
+    room: { role: 'op', module: 'room', staff: 'presets are made by staff.', off: 'Presets are off on this node.' },
+    access: { role: 'live', local: true, staff: 'devices and codes are managed by staff.' },
+    network: { role: 'full', module: 'network', owner: 'The owner sets the network.', off: 'Network settings are off on this node.' },
+    'shape/picture': { role: 'view' },
+    mapping: { role: 'op', module: 'mapper', staff: 'mapping is set by staff.', off: 'Projection mapping is off on this node.' },
+    ndi: { role: 'op', module: 'inputs-ndi', staff: 'inputs are set by staff.', off: 'The NDI input is off on this node.' },
+    midi: { role: 'op', module: 'control-midi', staff: 'controllers are set by staff.', off: 'MIDI is off on this node.' },
+    soundin: { role: 'op', staff: 'audio is set by staff.' },
+    vibes: { role: 'view', module: 'shaders', off: 'Shaders are off on this node.' },
+    nodes: { role: 'full', local: true, owner: 'The owner adds other nodes.' },
+    screen: { role: 'full', owner: 'The owner sets this node up.' },
+    health: { role: 'view' } };
+  function visitId(a) { var m = /#classic=(.+)$/.exec(a.getAttribute('href') || ''); return m ? m[1] : ''; }
+  function visitWhyNot(id) {
+    var v = VISITS[id], d = S.device;
+    if (!v || !d) return '';
+    var rank = { view: 0, live: 1, full: 2 }[d.role] || 0;
+    if (v.local && d.remote) return 'Not through remote support.';
+    if (v.role === 'full' && rank < 2) return setWatch() || v.owner;
+    if ((v.role === 'op' && !mayAssign()) || (v.role === 'live' && rank < 1)) {
+      return setWatch() || (reach() === 'presenter' ? 'Not through remote support as an Operator.' : 'Ask an operator: ' + v.staff);
+    }
+    var m = v.module && T.mods ? mod(v.module) : null;
+    if (v.module && T.mods && (!m || m.status !== 'ready' || !m.supported)) return v.off.replace(' is off on ', ' is not available on ').replace(' are off on ', ' are not available on ');
+    if (m && !m.enabled && d.role !== 'full') return v.off;
+    return '';
+  }
+  $('nx-setup').addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[data-visit]') : null, why = a ? visitWhyNot(visitId(a)) : '';
+    if (why) { e.preventDefault(); say(why, true); }
+  });
   // what a press said at a control: kept as Control keeps it
-  function setSaid(k, words) { keepSaid(T.said, k, words); drawSetup(); }
+  function setSaid(k, words) { keepSaid(T.said, k, words, drawSetup); drawSetup(); }
   function setLine(id, words) {
     var line = $(id);
     if (!line) return;
@@ -2835,11 +2877,13 @@
     line.title = words ? words[0] : '';
     line.className = 'nx-padmsg' + (words && words[1] ? ' nx-err' : '');
   }
-  function setRead(key, path, got) {
+  // quiet: a read the page can do without (the node's zone on System), whose failure is not said
+  function setRead(key, path, got, quiet) {
     if (!S.device || S.leaving) return;
     if (T.asked[key]) { T.again[key] = true; return; }
     T.asked[key] = true;
     T.again[key] = false;
+    T.at[key] = Date.now();
     var mine = asked + 1;
     api('GET', path, null, SET_MS).then(function (r) {
       T.asked[key] = false;
@@ -2847,11 +2891,11 @@
         got(r);
         T.read[key] = true;
         var failed = r.ok ? '' : sentence(r.data.error || 'Not read');
-        if (failed && failed !== T.failed[key] && T.page) say(TITLES[T.page] + ' not read now: ' + failed + '.', true);
+        if (failed && failed !== T.failed[key] && T.page && !quiet) say(TITLES[T.page] + ' not read now: ' + failed + '.', true);
         T.failed[key] = failed;
       }
       drawSetup();
-      if (T.again[key]) setRead(key, path, got);
+      if (T.again[key]) setRead(key, path, got, quiet);
     });
   }
   // One request a control at a time; the control shows at once that it was pressed; the node's answer is said at
@@ -2865,44 +2909,60 @@
       var words = r.ok ? done(r.data) : [(sentence(r.data.error || 'Something went wrong') + '.').replace(/\.\.$/, '.'), true];
       if (words) { setSaid(line, words); say(words[0], !!words[1]); }
       drawSetup();
-      setLoad();
+      setLoad(true);
     });
   }
-  function setLoad() {
-    var p = T.page;
-    if (!p || S.tab !== 'setup') return;
+  function readMods() { setRead('mods', '/api/modules', function (r) { if (r.ok) T.mods = r.data; }); }
+  function gotClock(r) { var c = r.data.clock || {}; T.clock = { from: c.clock_from_network, now: c.now, can: !!r.data.system_actions, got: Date.now() }; }
+  // the schedule; a schedule the node refuses because the feature is off (409) is not kept, and which features are
+  // on is read again
+  function readSc(quiet) {
+    setRead('sc', '/api/schedule', function (r) {
+      if (r.ok) { T.sc = r.data; T.sc.got = Date.now(); return; }
+      var why = { why: sentence(r.data.error || 'Not read') + '.', status: r.status };
+      if (r.status === 409) { T.sc = why; if (!T.mods || modOn('scheduler')) readMods(); } else if (!T.sc || T.sc.why) T.sc = why;
+    }, quiet);
+  }
+  // force: on opening a page or Setup, and after a press; otherwise each read when it is due
+  function setLoad(force) {
+    if (S.tab !== 'setup') return;
+    var p = T.page, now = Date.now();
+    var due = function (key, ms) { return force || !T.at[key] || now - T.at[key] >= ms - 500; };      // (the timer's own tick may come a little early)
+    if (due('mods', SET_SLOW_MS)) readMods();
     if (p === 'startup') {
-      setRead('st', '/api/autostart', function (r) { if (r.ok) T.st = r.data; else if (!T.st) T.st = { why: sentence(r.data.error || 'Not read') + '.' }; });
+      if (due('st', SET_POLL_MS)) setRead('st', '/api/autostart', function (r) { if (r.ok) T.st = r.data; else if (!T.st) T.st = { why: sentence(r.data.error || 'Not read') + '.' }; });
       if (!T.media) setRead('media', '/api/media', function (r) { T.media = r.ok ? r.data : T.media; });
       if (!P.banks.length) loadPads();
     } else if (p === 'schedule') {
-      setRead('sc', '/api/schedule', function (r) { T.sc = r.ok ? r.data : (T.sc && !T.sc.why ? T.sc : { why: sentence(r.data.error || 'Not read') + '.', status: r.status }); });
-      setRead('clock', '/api/system', function (r) { if (r.ok) T.clock = { from: (r.data.clock || {}).clock_from_network, now: (r.data.clock || {}).now, can: !!r.data.system_actions }; });
-      if (isOwner() && !(S.device && S.device.remote)) setRead('tz', '/api/timezone', function (r) { if (r.ok) T.tz = r.data; });
+      if (due('sc', SET_POLL_MS)) readSc();
+      if (due('clock', SET_SLOW_MS)) setRead('clock', '/api/system', function (r) { if (r.ok) gotClock(r); });
+      if (isOwner() && due('tz', SET_SLOW_MS)) setRead('tz', '/api/timezone', function (r) { if (r.ok) T.tz = r.data; });
     } else if (p === 'updates') {
-      setRead('up', '/api/system/update', function (r) { T.up = r.ok ? r.data : (T.up && !T.up.why ? T.up : { why: sentence(r.data.error || 'Not read') + '.' }); });
+      if (due('up', SET_SLOW_MS)) setRead('up', '/api/system/update', function (r) { T.up = r.ok ? r.data : (T.up && !T.up.why ? T.up : { why: sentence(r.data.error || 'Not read') + '.' }); });
     } else if (p === 'system') {
-      setRead('sys', '/api/system', function (r) { T.sys = r.ok ? r.data : (T.sys && !T.sys.why ? T.sys : { why: sentence(r.data.error || 'Not read') + '.' }); });
-      setRead('health', '/api/health', function (r) { if (r.ok) T.health = r.data; });
+      if (due('sys', SET_SLOW_MS)) setRead('sys', '/api/system', function (r) { T.sys = r.ok ? r.data : (T.sys && !T.sys.why ? T.sys : { why: sentence(r.data.error || 'Not read') + '.' }); if (r.ok) gotClock(r); });
+      // (the node's zone, for its clock: the schedule says it to everyone while it is on, the zone's own read to the Owner)
+      if (modOn('scheduler') && due('sc', SET_SLOW_MS)) readSc(true);
+      else if (isOwner() && !modOn('scheduler') && due('tz', SET_SLOW_MS)) setRead('tz', '/api/timezone', function (r) { if (r.ok) T.tz = r.data; }, true);
     }
   }
   function setShown() {
     if (S.tab !== 'setup') { if (T.ask) setAskBack(''); if (T.sheet) scSheetClose(); return; }
-    setRead('mods', '/api/modules', function (r) { if (r.ok) T.mods = r.data; });
-    setLoad();
+    setLoad(true);
     drawSetup();
   }
 
   // ---- the lists and the open page ----
   function setOpen(p, from) {
     var why = pageWhyNot(p);
-    if (why) { say(why, true); return; }
+    // (refused for a feature that is off: which features are on is read again, as the owner may have just switched it on)
+    if (why) { say(why, true); if (p === 'schedule') readMods(); return; }
     if (T.ask) setAskBack('');
     T.page = p;
     T.from = from || null;
     if (p === 'startup') T.stForm = null;
     $('nxmain').scrollTop = 0;
-    setLoad();
+    setLoad(true);
     if (p === 'schedule' || p === 'startup') { if (!T.room) setRead('room', '/api/room', function (r) { if (r.ok) T.room = r.data; }); }
     if (p === 'schedule' && !T.sets) setRead('sets', '/api/shaders', function (r) { if (r.ok) T.sets = (r.data.sets || []).filter(function (x) { return x && x.id; }).map(function (x) { return { id: String(x.id), name: String(x.name || x.id) }; }); });
     if (p === 'schedule' && !T.media) setRead('media', '/api/media', function (r) { T.media = r.ok ? r.data : T.media; });
@@ -2930,6 +2990,12 @@
   });
   function drawSetup() {
     if (S.tab !== 'setup') return;
+    Object.keys(T.said).forEach(function (k) { stale(T.said, k); });      // (a refusal for the role, once its reason is gone)
+    Array.prototype.forEach.call(document.querySelectorAll('#nx-setup a[data-visit]'), function (a) {
+      var why = visitWhyNot(visitId(a));
+      a.classList.toggle('nx-na', !!why);
+      a.setAttribute('aria-disabled', why ? 'true' : 'false');
+    });
     Object.keys(TITLES).forEach(function (p) {
       var row = $('nxset-' + p), why = pageWhyNot(p);
       row.classList.toggle('nx-na', !!why);
@@ -3069,7 +3135,7 @@
     var clips = stClips().map(function (n) { return [n, base(n)]; }), pads = stPads();
     options($('nxstmode'), [['off', 'Nothing'], ['file', 'Play one clip'], ['all', 'Play every clip'], ['slideshow', 'Slideshow of the stills'], ['pad', 'Play a pad'],
       ['usb', 'Play a USB drive'], ['vibes', 'Start Vibes'], ['preset', 'Old start script']], f.mode);
-    options($('nxstfile'), clips.length ? withValue(clips, f.file || clips[0][0], base(f.file)) : (f.file ? [[f.file, base(f.file)]] : [['', 'No clips on the node yet']]), f.file || (clips[0] || [''])[0]);
+    options($('nxstfile'), clips.length ? withValue(clips, f.file || clips[0][0], base(f.file)) : (f.file ? [[f.file, base(f.file)]] : [['', T.media ? 'No clips on the node yet' : 'Reading the clips...']]), f.file || (clips[0] || [''])[0]);
     var padKey = f.pad.join(',');
     options($('nxstpad'), pads.length ? withValue(pads, padKey, padId(f.pad[0], f.pad[1])) : [['', 'No pad has a clip or a shader yet']], pads.length ? padKey : '');
     options($('nxstseconds'), withValue(ST_SECONDS.map(function (s) { return [String(s), s + ' s']; }), f.seconds, f.seconds + ' s'), f.seconds);
@@ -3105,6 +3171,7 @@
   $('nxstsave').addEventListener('click', function () {
     var f = T.stForm;
     if (!f || T.busy.stsave) return;
+    if (f.mode === 'file' && !f.file) f.file = $('nxstfile').value;      // (the clips came after the mode was chosen: the clip shown is the one saved)
     if (f.mode === 'file' && !f.file) { setSaid('st', ['Choose a clip first.', true]); return; }
     if (f.mode === 'pad' && !$('nxstpad').value) { setSaid('st', ['Choose a pad first.', true]); return; }
     var b = { mode: f.mode, loop: f.loop, delay: f.delay, shuffle: f.shuffle };
@@ -3171,8 +3238,12 @@
       setText($('nxsconaskwhat'), T.ask.q.what);
       setText($('nxsconaskwhy'), T.ask.q.why);
     }
-    setLine('nxscmsg', T.said.sc || (!d ? ['Reading the schedule...'] : off ? ['The schedule is off on this node.' + (isOwner() ? ' Press On to switch it on.' : ''), true] : d.why ? [d.why, true] : null));
-    setLine('nxscnow', ok ? ['Node time ' + String(d.now || '').slice(11, 16) + ' · ' + (d.zone || d.timezone || 'local') + (on ? '' : ' · the schedule is off')] : null);
+    // (before the features are read, a refusal for the feature being off is not said in the node's words: it is said
+    // as the page's own once it is known)
+    var early = !!(d && d.why && d.status === 409 && !T.read.mods);
+    setLine('nxscmsg', T.said.sc || (!d || early ? ['Reading the schedule...'] : off ? ['The schedule is off on this node.' + (isOwner() ? ' Press On to switch it on.' : ''), true] : d.why ? [d.why, true] : null));
+    var nl = nodeLocal();
+    setLine('nxscnow', ok ? ['Node time ' + (nl ? nl.hm : String(d.now || '').slice(11, 16)) + ' · ' + (d.zone || d.timezone || 'local') + (on ? '' : ' · the schedule is off')] : null);
     setLine('nxscnext', ok && on ? [scNext(d) || 'Nothing is planned.'] : null);
     var rows = [];
     if (ok) {
@@ -3204,21 +3275,55 @@
       scPost(left, T.sc.enabled, 'scsave', ['Removing...', 'Removed ' + e.time + ' ' + scWhat(e) + '.']);
     });
   }
-  function scSwitch(on) {
-    var d = T.sc;
-    if (T.busy.scon) return;
-    if (scOff()) {
-      if (!on) return;
-      T.said.sc = ['Switching the schedule on...'];
-      setSend('scon', '/api/modules/scheduler', { enabled: true }, 'sc', function () { T.sc = null; T.read.sc = false; return ['The schedule is on this node. Add an entry, then switch it on.']; });
-      return;
-    }
-    if (!d || d.why || d.enabled === on) return;
-    var n = (d.entries || []).length;
-    if (!on || !n) { scPost(d.entries || [], on, 'scon', [on ? 'Switching on...' : 'Switching off...', on ? 'The schedule is on.' : 'The schedule is off. The entries are kept.']); return; }
+  function scAskOn(n) {
     setAsk({ key: 'scon', what: 'Switch the schedule on?', why: (n === 1 ? '1 entry runs at its time.' : n + ' entries run at their times.'), yes: 'Switch on', keep: 'Not yet',
       no: 'The schedule stays off.', from: 'nxsconyes', line: 'sc' }, function () {
       scPost(T.sc.entries || [], true, 'scon', ['Switching on...', 'The schedule is on.']);
+    });
+  }
+  function scSwitch(on) {
+    var d = T.sc;
+    if (T.busy.scon) return;
+    if (scOff()) { if (on) scFeatureOn(); return; }
+    if (!d || d.why || d.enabled === on) return;
+    var n = (d.entries || []).length;
+    if (!on || !n) { scPost(d.entries || [], on, 'scon', [on ? 'Switching on...' : 'Switching off...', on ? 'The schedule is on.' : 'The schedule is off. The entries are kept.']); return; }
+    scAskOn(n);
+  }
+  // On while the feature is off on the node (the Owner's): the feature is switched on (POST /api/modules/scheduler)
+  // and the saved schedule read, as the classic panel does it. Saved entries would start running, so it is asked
+  // first, and until the answer the schedule itself is held off (sent off with its entries, as Not yet leaves it).
+  function scFeatureOn() {
+    var fail = function (r) {
+      delete T.busy.scon;
+      var w = [(sentence(r.data.error || 'Something went wrong') + '.').replace(/\.\.$/, '.'), true];
+      setSaid('sc', w);
+      say(w[0], true);
+      setLoad(true);
+    };
+    T.busy.scon = true;
+    T.said.sc = ['Switching the schedule on...'];
+    drawSetup();
+    api('POST', '/api/modules/scheduler', { enabled: true }, SET_POST_MS).then(function (r) {
+      if (!r.ok) return fail(r);
+      if (Array.isArray(r.data.modules)) T.mods = r.data;
+      return api('GET', '/api/schedule', null, SET_MS).then(function (g) {
+        if (!g.ok) return fail(g);
+        var entries = g.data.entries || [], n = entries.length;
+        var post = function (flag) { return api('POST', '/api/schedule', { enabled: flag, entries: entries }, SET_POST_MS); };
+        return (!n ? post(true) : g.data.enabled ? post(false) : Promise.resolve(g)).then(function (h) {
+          if (!h.ok) return fail(h);
+          delete T.busy.scon;
+          T.sc = h.data;
+          T.sc.got = Date.now();
+          T.read.sc = true;
+          T.said.sc = null;
+          if (!n) { setSaid('sc', ['The schedule is on.']); say('The schedule is on.'); }
+          else if (T.page === 'schedule' && S.tab === 'setup') scAskOn(n);
+          else setSaid('sc', ['The schedule stays off.']);      // (the page was left meanwhile: no question is left behind)
+          setLoad(true);
+        });
+      });
     });
   }
   $('nxsconyes').addEventListener('click', function () { scSwitch(true); });
@@ -3229,42 +3334,81 @@
   $('nxscadd').addEventListener('click', function () { scSheetOpen(null, 'nxscadd'); });
 
   // the node's clock and its zone (the schedule runs on them)
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  // The node's own local time now, as the node says it: the schedule's "now" (its clock in its zone), or its clock
+  // (GET /api/system, seconds since 1970) moved by its zone's offset (GET /api/timezone, the Owner's), each moved on by
+  // the time since it was read; null when neither has been read. Never this device's zone.
+  function nodeLocal() {
+    var sc = T.sc && !T.sc.why ? T.sc : null, m = sc && sc.got ? /^(\d+)-(\d+)-(\d+) (\d+):(\d+):(\d+)/.exec(sc.now || '') : null, t = null;
+    if (m) t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) + (Date.now() - sc.got);
+    else if (T.clock && T.clock.now && T.tz && typeof T.tz.offset_minutes === 'number') t = (T.clock.now + T.tz.offset_minutes * 60) * 1000 + (Date.now() - T.clock.got);
+    if (t === null) return null;
+    var d = new Date(t);
+    return { hm: two(d.getUTCHours()) + ':' + two(d.getUTCMinutes()), day: d.getUTCFullYear() + '-' + two(d.getUTCMonth() + 1) + '-' + two(d.getUTCDate()),
+      zone: (sc && sc.zone) || (T.tz && T.tz.zone) || '' };
+  }
+  // the clock and the zone are the Owner's (POST /api/system/clock, POST /api/timezone; the zone never through remote
+  // support): for anyone else they stay in place, greyed, and say why when pressed
+  function clockWhy() { var c = T.clock; return setWatch() || (!isOwner() ? 'The owner sets the node clock.' : c && !c.can ? 'This node cannot set its clock from here.' : ''); }
+  function zoneWhy() {
+    return setWatch() || (!isOwner() ? 'The owner sets the time zone.' : S.device && S.device.remote ? 'Not through remote support: the zone moves every entry.'
+      : T.tz && !T.tz.can_set ? 'This node cannot set its zone from here.' : '');
+  }
+  function naMark(b, why) { b.classList.toggle('nx-na', !!why); b.setAttribute('aria-disabled', why ? 'true' : 'false'); }
   function drawClock() {
-    var c = T.clock, tz = T.tz, owner = isOwner() && !(S.device && S.device.remote);
-    var at = c && c.now ? new Date(c.now * 1000) : null;
-    setText($('nxscclock'), at ? 'Node time ' + at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Node time');
+    var c = T.clock, tz = T.tz, nl = nodeLocal();
+    setText($('nxscclock'), nl ? 'Node time ' + nl.hm : 'Node time');
     var line = !c ? '' : c.from === true ? 'Set from the network.' : c.from === false ? 'Not set from the network, so it may be wrong.' : '';
     var cl = $('nxscclockline');
     setText(cl, line);
     cl.className = c && c.from === false ? 'nx-warn' : '';
-    var sb = $('nxscsetclock');
+    var sb = $('nxscsetclock'), cw = clockWhy();
     sb.hidden = !(c && c.from === false);
-    sb.disabled = !owner || !(c && c.can) || !!T.busy.clock;
+    sb.disabled = !cw && !!T.busy.clock;
+    naMark(sb, cw);
     var zl = $('nxsczoneline'), zone = tz ? tz.zone : (T.sc && T.sc.zone) || '';
     var mine = '';
     try { mine = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { mine = ''; }
     setText(zl, (zone || 'Not known') + (mine && zone && mine !== zone ? ' · this device: ' + mine : ''));
-    var sel = $('nxsczone'), zones = (tz && Array.isArray(tz.zones)) ? tz.zones : (zone ? [zone] : []);
-    if (document.activeElement !== sel) options(sel, zones.map(function (z) { return [z, z]; }), T.zonePick || zone);
-    sel.disabled = !owner || !(tz && tz.can_set);
-    $('nxsczoneset').disabled = !owner || !(tz && tz.can_set) || !!T.busy.zone || !T.zonePick || T.zonePick === zone;
+    var sel = $('nxsczone'), zones = (tz && Array.isArray(tz.zones)) ? tz.zones : (zone ? [zone] : []), zw = zoneWhy();
+    if (document.activeElement !== sel || zw) options(sel, zones.map(function (z) { return [z, z]; }), T.zonePick || zone);
+    naMark(sel, zw);
+    var zb = $('nxsczoneset');
+    zb.disabled = !zw && (!!T.busy.zone || !T.zonePick || T.zonePick === zone);
+    naMark(zb, zw);
   }
-  $('nxsczone').addEventListener('change', function () { T.zonePick = $('nxsczone').value; drawClock(); });
-  $('nxsczoneset').addEventListener('click', function () {
-    var z = T.zonePick;
-    if (!z) return;
-    setSend('zone', '/api/timezone', { zone: z }, 'sc', function (d) { T.tz = d; T.zonePick = ''; T.read.sc = false; return [d.warning || 'Node time zone set to ' + z + '.', !!d.warning]; });
+  // a press on a greyed clock or zone control says why there, and does nothing else
+  function scNa(e, why, again) {
+    if (!why) return false;
+    e.preventDefault();
+    setSaid('sc', roleSaid(why, again));
+    say(why, true);
+    return true;
+  }
+  $('nxsczone').addEventListener('mousedown', function (e) { scNa(e, zoneWhy(), zoneWhy); });      // (the menu does not open)
+  $('nxsczone').addEventListener('keydown', function (e) { if (e.key !== 'Tab' && e.key !== 'Escape') scNa(e, zoneWhy(), zoneWhy); });
+  $('nxsczone').addEventListener('change', function (e) {
+    if (scNa(e, zoneWhy(), zoneWhy)) { drawClock(); return; }      // (a picker that opened anyway, on a touch screen: put back)
+    T.zonePick = $('nxsczone').value;
+    drawClock();
   });
-  $('nxscsetclock').addEventListener('click', function () {
+  $('nxsczoneset').addEventListener('click', function (e) {
+    var z = T.zonePick;
+    if (scNa(e, zoneWhy(), zoneWhy) || !z) return;
+    setSend('zone', '/api/timezone', { zone: z }, 'sc', function (d) { if (T.tz) T.tz.zone = d.zone || z; T.zonePick = ''; T.read.sc = false; return [d.warning || 'Node time zone set to ' + z + '.', !!d.warning]; });
+  });
+  $('nxscsetclock').addEventListener('click', function (e) {
+    if (scNa(e, clockWhy(), clockWhy)) return;
     setSend('clock', '/api/system/clock', { epoch: Math.round(Date.now() / 1000) }, 'sc', function () { T.read.clock = false; return ['Node clock set to this device\'s time.']; });
   });
 
   // the entry popup: Cancel and Save at the top, the time, the days, the action and what the action needs
-  function scBlank() { return { id: '', time: '18:00', days: [0, 1, 2, 3, 4, 5, 6], action: 'play', file: '', set: '', scene: '', preset: '', label: '' }; }
+  function scBlank() { return { id: '', time: '18:00', days: [0, 1, 2, 3, 4, 5, 6], action: 'play', file: '', loop: true, set: '', scene: '', preset: '', label: '' }; }
   function scSheetOpen(e, from) {
     if (!mayAssign()) { say(setWatch() || 'Entries are set by staff.', true); return; }
     if (T.ask) setAskBack('');
-    var f = e ? { id: e.id, time: e.time, days: e.days.slice(), action: e.action, file: e.file || '', set: e.set || '', scene: e.scene || '', preset: e.preset || '', label: e.label || '' } : scBlank();
+    // (an entry's loop is kept as it is, as the classic panel keeps it: this popup does not set it)
+    var f = e ? { id: e.id, time: e.time, days: e.days.slice(), action: e.action, file: e.file || '', loop: e.loop !== false, set: e.set || '', scene: e.scene || '', preset: e.preset || '', label: e.label || '' } : scBlank();
     T.sheet = { f: f, from: from, at: Date.now(), said: null };
     var sh = $('nxscsheet');
     sh.hidden = false;
@@ -3295,15 +3439,20 @@
       b.setAttribute('aria-pressed', w === dk ? 'true' : 'false');
     });
     if ($('nxscaction').value !== f.action) $('nxscaction').value = f.action;
+    // Each menu keeps the entry's own value as an option, also while its list is not read yet or could not be read,
+    // so a change elsewhere in the popup never takes it away; a new entry shows the first of the list, and that is
+    // what Save takes.
     var clips = stClips().map(function (n) { return [n, base(n)]; });
-    options($('nxscfile'), clips.length ? withValue(clips, f.file || clips[0][0], base(f.file)) : [['', 'No clips on the node yet']], f.file || (clips[0] || [''])[0]);
+    if (f.file) clips = withValue(clips, f.file, base(f.file));
+    options($('nxscfile'), clips.length ? clips : [['', T.media ? 'No clips on the node yet' : 'Reading the clips...']], f.file || (clips[0] || [''])[0]);
     var sets = (T.sets || []).map(function (x) { return [x.id, x.name]; });
-    options($('nxscset'), [['', 'The sets in use']].concat(sets), f.set);
+    options($('nxscset'), f.set ? withValue([['', 'The sets in use']].concat(sets), f.set, T.sets ? 'A set that was removed' : f.set) : [['', 'The sets in use']].concat(sets), f.set);
     var scenes = ((T.room && T.room.scenes) || []).filter(function (x) { return x && x.id; }).map(function (x) { return [x.id, String(x.name)]; });
-    options($('nxscscene'), scenes.length ? withValue(scenes, f.scene || scenes[0][0], 'A preset that was removed') : [['', 'No presets yet']], f.scene || (scenes[0] || [''])[0]);
+    if (f.scene) scenes = withValue(scenes, f.scene, T.room ? 'A preset that was removed' : 'The saved preset');
+    options($('nxscscene'), scenes.length ? scenes : [['', T.room ? 'No presets yet' : 'Reading the presets...']], f.scene || (scenes[0] || [''])[0]);
     var need = SC_OPTS[f.action] || '';
     $('nxscfilerow').hidden = need !== 'file';
-    $('nxscsetrow').hidden = need !== 'set' || sets.length < 2;
+    $('nxscsetrow').hidden = need !== 'set' || (sets.length < 2 && !f.set);
     $('nxscscenerow').hidden = need !== 'scene';
     $('nxscpresetrow').hidden = need !== 'preset';
     $('nxscsave').disabled = !!T.busy.scsave;
@@ -3315,9 +3464,9 @@
     if (!f) return;
     f.time = $('nxsctime').value;
     f.action = $('nxscaction').value;
-    f.file = $('nxscfile').value;
+    f.file = $('nxscfile').value || f.file;      // (a menu with no list yet never takes a value away)
     f.set = $('nxscset').value;
-    f.scene = $('nxscscene').value;
+    f.scene = $('nxscscene').value || f.scene;
     f.preset = $('nxscpreset').value.trim();
     f.label = $('nxsclabel').value;
     var need = SC_OPTS[f.action];             // what another action needs is cleared
@@ -3353,7 +3502,7 @@
       f.action === 'play' && !f.file ? 'Choose a clip.' : f.action === 'scene' && !f.scene ? 'Choose a preset.' : f.action === 'preset' && !f.preset ? 'Type the start script name.' : '';
     if (why) { s.said = [why, true]; drawScSheet(); return; }
     var e = { id: f.id || undefined, time: f.time, days: f.days.slice().sort(), action: f.action, label: f.label };
-    if (f.action === 'play') { e.file = f.file; e.loop = true; }
+    if (f.action === 'play') { e.file = f.file; e.loop = f.loop !== false; }
     if (f.action === 'vibes' && f.set) e.set = f.set;
     if (f.action === 'scene') e.scene = f.scene;
     if (f.action === 'preset') e.preset = f.preset;
@@ -3379,6 +3528,8 @@
   });
 
   // ---- Updates ----
+  // (an update may be installed through remote support; going back may not: it puts the old settings copy back)
+  function backWhy() { return S.device && S.device.remote ? 'Not through remote support: going back puts old settings back.' : ''; }
   function drawUpdates() {
     var d = T.up, ok = !!(d && !d.why), ro = ok && !!d.read_only_root;
     $('nxupupload').disabled = !ok || ro || !!T.busy.upload;
@@ -3393,18 +3544,19 @@
       d.usb.forEach(function (b, i) {
         if (seen[b.version]) return;
         seen[b.version] = true;
-        rows.push(upRow('usb', b, i, 'On the USB drive ' + b.drive, ' from the USB drive', b.signed ? '' : 'Its .sig file is missing from the stick, so it will be refused.'));
+        rows.push(upRow('usb', b, i, 'On the USB stick ' + b.drive, ' from the USB stick', b.signed ? '' : 'Its .sig file is missing from the stick, so it will be refused.'));
       });
       d.inbox.forEach(function (b, i) { rows.push(upRow('inbox', b, i, 'Uploaded', '', b.signed ? '' : 'Its .sig file is missing. Upload that file too.')); });
       if (!rows.length) rows.push(actRow({ key: 'up-none', name: 'No update is waiting', line: 'Upload one, or plug in a USB stick with one.' }));
     }
     fill($('nxuplist'), rows, JSON.stringify([ok && d.usb, ok && d.inbox, ro, T.ask && T.ask.q.key, !!T.busy.install]));
-    var rb = ok ? d.rollback : null, back = [];
+    var rb = ok ? d.rollback : null, back = [], bw = backWhy();
     if (ok) {
       var prev = rb && rb.previous, cur = rb && rb.current;
-      back.push(actRow({ key: 'up-back', name: prev ? 'Version ' + prev.version : 'No earlier release', line: rb && rb.refusal ? rb.refusal : prev ? 'The release before this one' + (prev.date ? ', from ' + new Date(prev.date * 1000).toLocaleDateString() : '') + '.' : 'There is no earlier release on this node.',
-        lineCls: rb && rb.refusal ? 'nx-warn' : '', btn: prev ? 'Go back' : null, id: 'nxupgoback', off: !!(rb && rb.refusal) || !!T.busy.rollback, busy: !!T.busy.rollback,
+      back.push(actRow({ key: 'up-back', name: prev ? 'Version ' + prev.version : 'No earlier release', line: rb && rb.refusal ? rb.refusal : bw && prev ? bw : prev ? 'The release before this one' + (prev.date ? ', from ' + new Date(prev.date * 1000).toLocaleDateString() : '') + '.' : 'There is no earlier release on this node.',
+        lineCls: (rb && rb.refusal) || (bw && prev) ? 'nx-warn' : '', btn: prev ? 'Go back' : null, id: 'nxupgoback', off: !!(rb && rb.refusal) || !!T.busy.rollback, busy: !!T.busy.rollback, na: !!bw,
         press: function () {
+          if (backWhy()) { setSaid('up', roleSaid(backWhy(), backWhy)); say(T.said.up[0], true); return; }
           setAsk({ key: 'up-back', what: 'Go back to version ' + prev.version + (cur ? ' from ' + cur.version : '') + '?', why: 'The picture stops for about a minute; devices paired since may pair again.',
             yes: 'Go back', keep: 'Keep', no: 'Nothing was changed.', from: 'nxupgoback', line: 'up' }, function () {
             T.said.up = ['Going back to ' + prev.version + '...'];
@@ -3414,7 +3566,7 @@
           });
         } }));
     }
-    fill($('nxupback'), back, JSON.stringify([rb, T.ask && T.ask.q.key, !!T.busy.rollback]));
+    fill($('nxupback'), back, JSON.stringify([rb, T.ask && T.ask.q.key, !!T.busy.rollback, bw]));
     setText($('nxupkept'), ok && d.kept ? keptWords(d.kept, ro) : '');
   }
   function keptWords(k, ro) {
@@ -3448,7 +3600,7 @@
     drawSetup();
     var next = function () {
       var f = files.shift();
-      if (!f) { delete T.busy.upload; setLoad(); drawSetup(); return; }
+      if (!f) { delete T.busy.upload; setLoad(true); drawSetup(); return; }
       setSaid('up', ['Uploading ' + f.name + '...']);
       var stop = typeof AbortController === 'function' ? new AbortController() : null, late = stop ? setTimeout(function () { stop.abort(); }, 600000) : null;
       fetch(UPDATE_UPLOAD + '?name=' + encodeURIComponent(f.name), { method: 'POST', credentials: 'same-origin', signal: stop ? stop.signal : undefined,
@@ -3464,7 +3616,7 @@
             var w = [sentence(e && e.name === 'AbortError' ? 'the upload took too long' : (e && e.message) || 'the upload failed') + '. Choose both update files and try again.', true];
             setSaid('up', w);
             say(w[0], true);
-            setLoad();
+            setLoad(true);
           });
     };
     next();
@@ -3479,30 +3631,43 @@
     row.appendChild(el('span', 'nx-fv' + (cls ? ' ' + cls : ''), v));
     return row;
   }
+  // Why this device may not use a control of System, or '': the node's own rules (policy.py, support.REMOTE_DENY).
+  // Restart the player is an Operator's, not support's below Owner (policy.LEGACY_LIVE); the node's restart and power
+  // the Owner's; through remote support nothing powers the node off, and nothing shows the address (/api/access).
+  function sysWhy(k) {
+    var owner = isOwner(), remote = !!(S.device && S.device.remote), actions = !!(T.sys && !T.sys.why && T.sys.system_actions);
+    if (k === 'player') return setWatch() || (mayAssign() ? '' : reach() === 'presenter' ? 'Not through remote support as an Operator.' : 'Staff restart the player.');
+    if (k === 'show') return !owner ? 'The owner shows the address on the display.' : remote ? 'Not through remote support: the address is a way in.' : '';
+    var why = owner ? (actions ? '' : 'This node cannot restart itself from here.') : 'The owner restarts and powers off the node.';
+    return why || (k === 'poweroff' && remote ? 'Not through remote support: nobody could switch the node on again.' : '');
+  }
+  // a press on a control this device may not use: why, at the page's line, and nothing else
+  function sysNa(k) { var why = sysWhy(k); if (!why) return false; setSaid('sy', roleSaid(why, function () { return sysWhy(k); })); say(why, true); return true; }
   function drawSystem() {
-    var d = T.sys, ok = !!(d && !d.why), owner = isOwner(), live = canLive(), actions = ok && d.system_actions;
+    var d = T.sys, ok = !!(d && !d.why), owner = isOwner(), pw = sysWhy('player');
     setLine('nxsymsg', T.said.sy || (!d ? ['Reading this node...'] : d.why ? [d.why, true] : null));
-    var power = [];
-    power.push(actRow({ key: 'sy-player', name: 'Restart the player', line: 'The picture stops for a few seconds.', btn: 'Restart', id: 'nxsyplayer', na: !live, busy: !!T.busy.player,
+    var power = [], whys = [pw];
+    power.push(actRow({ key: 'sy-player', name: 'Restart the player', line: 'The picture stops for a few seconds.', btn: 'Restart', id: 'nxsyplayer', na: !!pw, busy: !!T.busy.player,
       press: function () {
-        if (!live) { setSaid('sy', roleSaid(setWatch() || 'Staff restart the player.', function () { return canLive() ? '' : setWatch() || 'Staff restart the player.'; })); say(T.said.sy[0], true); return; }
+        if (sysNa('player')) return;
         setAsk({ key: 'sy-player', what: 'Restart the player?', why: 'The picture stops for a few seconds.', yes: 'Restart', keep: 'Keep', no: 'The player was not restarted.', from: 'nxsyplayer', line: 'sy' }, function () {
           T.said.sy = ['Restarting the player...'];
           setSend('player', '/api/player/restart', {}, 'sy', function () { return ['The player is restarting. It is back in a few seconds.']; });
         });
       } }));
-    var ownerOnly = owner ? (actions ? '' : 'This node cannot restart itself from here.') : 'The owner restarts and powers off the node.';
     [['sy-reboot', 'Restart the node', 'The show stops for about a minute.', 'Restart', 'nxsyreboot', '/api/system/reboot', 'reboot', 'Restart the node?', 'The node was not restarted.', 'Restarting. Open the panel again in about a minute.'],
       ['sy-off', 'Power off', 'Someone must unplug it and plug it in to start it.', 'Power off', 'nxsyoff', '/api/system/poweroff', 'poweroff', 'Power the node off?', 'The node stays on.', 'Powering off. Wait for the light to stop blinking before unplugging.']].forEach(function (a) {
-      power.push(actRow({ key: a[0], name: a[1], line: ownerOnly || a[2], lineCls: ownerOnly && owner ? 'nx-warn' : '', btn: a[3], id: a[4], cls: 'nx-danger', na: !!ownerOnly, busy: !!T.busy[a[6]],
+      var why = sysWhy(a[6]);
+      whys.push(why);
+      power.push(actRow({ key: a[0], name: a[1], line: why || a[2], lineCls: why && owner ? 'nx-warn' : '', btn: a[3], id: a[4], cls: 'nx-danger', na: !!why, busy: !!T.busy[a[6]],
         press: function () {
-          if (ownerOnly) { setSaid('sy', timed([ownerOnly, true])); say(ownerOnly, true); return; }
+          if (sysNa(a[6])) return;
           setAsk({ key: a[0], what: a[7], why: a[2], yes: a[3], keep: a[0] === 'sy-off' ? 'Keep on' : 'Keep', no: a[8], from: a[4], line: 'sy' }, function () {
             setSend(a[6], a[5], { confirm: a[6] }, 'sy', function () { return [a[9]]; });
           });
         } }));
     });
-    fill($('nxsypower'), power, JSON.stringify([live, owner, actions, T.ask && T.ask.q.key, T.busy.player, T.busy.reboot, T.busy.poweroff]));
+    fill($('nxsypower'), power, JSON.stringify([whys, owner, T.ask && T.ask.q.key, T.busy.player, T.busy.reboot, T.busy.poweroff]));
     var dev = S.device || {}, me = [];
     me.push(actRow({ key: 'sy-out', name: String(dev.name || 'This device'), line: roleWord(dev.role) + (dev.remote ? ', remote support' : ''),
       btn: owner ? null : 'Log out', id: 'nxsyout', busy: !!T.busy.logout, press: function () {
@@ -3511,7 +3676,9 @@
         });
       } }));
     fill($('nxsydevice'), me, JSON.stringify([dev.name, dev.role, dev.remote, owner, T.ask && T.ask.q.key, T.busy.logout]));
-    var about = [];
+    var about = [], c = ok ? d.clock || {} : {}, nl = nodeLocal();
+    // the node's own time in its zone; before its zone is known, this device's reading of it, and it says so
+    var when = nl ? nl.day + ' ' + nl.hm + (nl.zone ? ' ' + nl.zone : '') : c.now ? new Date(c.now * 1000).toLocaleString() + ' (this device\'s zone)' : '?';
     if (ok) {
       about.push(fact('Version', String(d.version)));
       about.push(fact('Board', String(d.board || '?')));
@@ -3520,11 +3687,10 @@
       if (d.disk) about.push(fact('Storage', gb(d.disk.free) + ' free of ' + gb(d.disk.total)));
       if (d.output) about.push(fact('Picture', d.output.width + ' x ' + d.output.height + (d.output.refresh ? ' at ' + d.output.refresh + ' Hz' : '')));
       (d.screens || []).forEach(function (sc) { about.push(fact(String(sc.connector), sc.connected ? 'Connected' + (sc.modes && sc.modes.length ? ' · up to ' + sc.modes[0] : '') : 'Nothing plugged in')); });
-      var c = d.clock || {};
-      about.push(fact('Clock', (c.now ? new Date(c.now * 1000).toLocaleString() : '?') + (c.clock_from_network === true ? ' · from the network' : c.clock_from_network === false ? ' · not from the network' : ''), c.clock_from_network === false ? 'nx-warn' : ''));
+      about.push(fact('Clock', when + (c.clock_from_network === true ? ' · from the network' : c.clock_from_network === false ? ' · not from the network' : ''), c.clock_from_network === false ? 'nx-warn' : ''));
     }
-    fill($('nxsyabout'), about, JSON.stringify(ok ? [d.version, d.board, d.mpv, d.os, d.kernel, d.disk && d.disk.free, d.output, d.screens, Math.floor(((d.clock || {}).now || 0) / 60), (d.clock || {}).clock_from_network] : null));
-    var h = T.health, hl = [];
+    fill($('nxsyabout'), about, JSON.stringify(ok ? [d.version, d.board, d.mpv, d.os, d.kernel, d.disk && d.disk.free, d.output, d.screens, when, c.clock_from_network] : null));
+    var h = S.health, hl = [];      // (the panel's own read of the health, every 10 s)
     if (h) {
       var mark = { ok: '', warn: 'nx-warn', bad: 'nx-err' };
       [['Power', h.power], ['Temperature', h.temperature], ['Player', h.player]].forEach(function (x) { if (x[1]) hl.push(fact(x[0], String(x[1].text || '?'), mark[x[1].state])); });
@@ -3536,11 +3702,12 @@
     } else hl.push(fact('Health', S.healthWhy || 'Checking...'));
     fill($('nxsyhealth'), hl, JSON.stringify(h ? [h.power, h.temperature, h.player, h.cpu_percent, h.memory_percent, h.helpers, h.storage, h.projectors, h.osc_open] : S.healthWhy));
     var addr = (h && h.addresses) || [], ar = addr.map(function (a, i) { return actRow({ key: 'sy-addr-' + i, name: String(a), line: i ? '' : 'Open the panel from another device here.' }); });
-    ar.push(actRow({ key: 'sy-show', name: 'Show the address on the display', line: owner ? 'For 2 minutes.' : 'The owner shows it.', btn: 'Show', id: 'nxsyshow', na: !owner, busy: !!T.busy.show, press: function () {
-      if (!owner) { setSaid('sy', timed(['The owner shows the address on the display.', true])); say(T.said.sy[0], true); return; }
+    var sw = sysWhy('show');
+    ar.push(actRow({ key: 'sy-show', name: 'Show the address on the display', line: !owner ? 'The owner shows it.' : sw || 'For 2 minutes.', lineCls: sw && owner ? 'nx-warn' : '', btn: 'Show', id: 'nxsyshow', na: !!sw, busy: !!T.busy.show, press: function () {
+      if (sysNa('show')) return;
       setSend('show', '/api/access/screen', { show: true, items: ['address'], seconds: 120 }, 'sy', function () { return ['The address is on the display for 2 minutes.']; });
     } }));
-    fill($('nxsyaddr'), ar, JSON.stringify([addr, owner, T.busy.show]));
+    fill($('nxsyaddr'), ar, JSON.stringify([addr, owner, sw, T.busy.show]));
   }
 
   // ---- start ------------------------------------------------------------------------
@@ -3556,11 +3723,11 @@
   setInterval(function () { if (fxVisible() && !F.sending && !F.order.length && !fxHeld()) fxLoad(); }, FX_POLL_MS);
   // (Control, as the node and other devices leave it: read while in view)
   setInterval(function () { if (ctlVisible()) ctlLoad(); }, CTL_POLL_MS);
-  // (the open Setup page, as the node and other devices leave it: read while in view)
-  setInterval(function () { if (setVisible()) setLoad(); }, SET_POLL_MS);
+  // (Setup, as the node and other devices leave it: each read of the open page as it falls due, while in view)
+  setInterval(function () { if (setVisible()) setLoad(false); }, SET_POLL_MS);
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') { strobeLetGo(); return; }
-    poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (ctlVisible()) ctlLoad(); if (setVisible()) setLoad();
+    poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (ctlVisible()) ctlLoad(); if (setVisible()) setLoad(true);
   });
   window.mctlNext = true;
 })();

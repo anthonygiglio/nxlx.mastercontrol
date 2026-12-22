@@ -12,17 +12,22 @@
 // What is held: Setup has Basics and Advanced in plain view, in the mock-up's order, each row a page here or a link to
 // that page of the classic panel, which opens it for one visit and keeps the choice of panel; the Classic panel row
 // stays. Startup shows for each choice only its own options in a box that keeps its room, Nothing clears the rest,
-// Save writes POST /api/autostart and Cancel puts back what is saved; Try it now runs it. Schedule adds an entry from
-// a popup with Cancel and Save at the top, edits it, and removes it after a question in place (a double tap keeps, the
+// Save writes POST /api/autostart and Cancel puts back what is saved; Try it now runs it; clips that come late are
+// saved as shown. Schedule adds an entry from a popup with Cancel and Save at the top, edits it (an entry's clip and
+// loop kept while the clips are not read yet), and removes it after a question in place (a double tap keeps, the
 // confirming button takes no tap for half a second, 20 seconds is a no and says so, Escape keeps); switching it on
-// with entries asks first. Updates (the node's answers faked: the harness has no update and no root helper) asks
-// before Install and Go back and sends what the classic panel sends; Upload sends the files to the server's route.
-// System (the restart and power faked) asks before each, gives the Owner the node's controls and an Operator the
-// player's, and every other device reads it. Roles: an Operator has Startup and Schedule and no Updates, a Guest has
-// System only, and a watching device (the room locked) is told it watches; each refusal is said where it was
-// pressed. Nothing moves when a state changes (bounding boxes), the targets are 44 px and more, and 390, 820 and 1440
-// fit, the lists beside the page from 760. None of it breaks the page's policy. The schedule, the start-up setting,
-// the modules, the devices and the lock are put back; the network is never touched.
+// with entries asks first, also when the feature was off on the node (and Not yet leaves it off). A read during an
+// edit keeps the edit. The node's time is its own, in its zone (this device is in another). Updates (the node's
+// answers faked: the harness has no update and no root helper) asks before Install and Go back and sends what the
+// classic panel sends; Upload sends the files to the server's route. System (the restart and power faked) asks before
+// each, gives the Owner the node's controls and an Operator the player's, and every other device reads it; a question
+// left open sends nothing. Updates and System are read on opening, not every few seconds. Roles: an Operator has
+// Startup and Schedule and no Updates, and not the clock or the zone; a Guest has System only and not the Classic rows
+// of staff; a watching device (the room locked) is told it watches; remote support (faked) is refused what the node
+// refuses it; each refusal is said where it was pressed, greyed and with no question, and goes on time. Nothing moves
+// when a state changes (bounding boxes), the targets are 44 px and more, and 390, 820 and 1440 fit, the lists beside
+// the page from 760. None of it breaks the page's policy. The schedule, the start-up setting, the modules, the devices
+// and the lock are put back; the network is never touched.
 'use strict';
 
 const assert = require('assert');
@@ -70,7 +75,9 @@ async function check(o) {
     allow = new RegExp('the server responded with a status of (' + codes.join('|') + ') \\(');
     try { return await step(); } finally { await pause(300); allow = null; }
   };
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  // (this device is in a zone far from the node's, so a time shown in this device's zone shows as wrong)
+  const FAR = -new Date().getTimezoneOffset() === 840 ? 'Etc/GMT+12' : 'Pacific/Kiritimati';
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: FAR });
   await ctx.addCookies(cookies);
   const page = await ctx.newPage();
   require('./routes').patchUnroute(page);
@@ -96,6 +103,25 @@ async function check(o) {
   track(page, sent);
   const taken = () => sent.splice(0);
   const at = (pg, sel) => pg.evaluate(places, sel);
+  const reads = [];                                  // the GETs of the main page, by path
+  page.on('request', (q) => { if (q.method() === 'GET' && /\/api\//.test(q.url())) reads.push(new URL(q.url()).pathname); });
+  const readsOf = (path) => reads.filter((p) => p === path).length;
+  // the node's own local time now, and a minute before (as GET /api/schedule says it): [[day, HH:MM], ...]
+  const nodeNow = async () => {
+    const n = (await get('/api/schedule')).now, m = /^(\d+)-(\d+)-(\d+) (\d+):(\d+)/.exec(n);
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]), two = (x) => String(x).padStart(2, '0');
+    return [t, t - 60000, t + 60000].map((x) => { const d = new Date(x); return [d.getUTCFullYear() + '-' + two(d.getUTCMonth() + 1) + '-' + two(d.getUTCDate()), two(d.getUTCHours()) + ':' + two(d.getUTCMinutes())]; });
+  };
+  // a page of its own whose GET of `path` is held until release() (a list the node has not answered yet)
+  const heldPage = async (path) => {
+    const pg = await ctx.newPage();
+    require('./routes').patchUnroute(pg);
+    watch(pg, 'Setup, ' + path + ' held');
+    let release = null;
+    const gate = new Promise((r) => { release = r; });
+    await pg.route('**' + path, async (route) => { if (route.request().method() === 'GET') await gate; await route.fallback(); });
+    return { pg, release, done: async () => { release(); await pg.unroute('**' + path); await pg.close(); } };
+  };
 
   const mods = (await get('/api/modules')).modules;
   const before = { scheduler: mods.some((m) => m.id === 'scheduler' && m.enabled), locked: (await get('/api/status')).guest_controls.locked === true,
@@ -212,7 +238,35 @@ async function check(o) {
       await page.unroute('**/api/autostart');
     });
     taken();
+    // a read of the node that comes during an edit leaves the edit as it is
     await page.click('#nxstcancel');
+    await page.selectOption('#nxstdelay', '45');
+    await page.waitForResponse((r) => new URL(r.url()).pathname === '/api/autostart' && r.request().method() === 'GET', { timeout: 10000 });
+    await pause(300);
+    assert.deepStrictEqual([await page.inputValue('#nxstmode'), await page.inputValue('#nxstdelay'), await page.textContent('#nxstmsg')], ['file', '45', 'Not saved yet.'], 'a read during an edit keeps it');
+    await page.click('#nxstcancel');
+    assert.deepStrictEqual(taken(), [], 'nothing was sent');
+    // clips the node gives only after Play one clip was chosen: the clip shown is the clip saved
+    {
+      const h = await heldPage('/api/media'), hs = [];
+      track(h.pg, hs);
+      try {
+        assert.strictEqual((await post('/api/autostart', { mode: 'off', loop: true, delay: 0, shuffle: false, file: '' })).status, 200);
+        await h.pg.goto(base + '/next.html#setup');
+        await ready(h.pg);
+        await h.pg.click('#nxset-startup');
+        await until(async () => !(await h.pg.isDisabled('#nxstmode')) || 'disabled', 'the form is read (clips held)');
+        await h.pg.selectOption('#nxstmode', 'file');
+        assert.deepStrictEqual(await h.pg.evaluate(() => Array.from(document.querySelectorAll('#nxstfile option')).map((x) => [x.value, x.textContent])), [['', 'Reading the clips...']], 'before the clips come');
+        h.release();
+        await until(async () => (await h.pg.inputValue('#nxstfile')) !== '' || 'no clip yet', 'the clips come');
+        const showing = await h.pg.inputValue('#nxstfile');
+        await h.pg.click('#nxstsave');
+        await shown(h.pg, '#nxstmsg', 'Saved.', 'Save takes the clip shown');
+        assert.deepStrictEqual(hs.map((x) => [x[0], x[1].mode, x[1].file]), [['/api/autostart', 'file', showing]]);
+      } finally { await h.done(); }
+      assert.strictEqual((await post('/api/autostart', { mode: 'off', loop: true, delay: 0, shuffle: false, file: '' })).status, 200);
+    }
     await page.click('#nxsetback');
     assert.strictEqual(await page.isVisible('#nxsetlist'), true, 'Back to Setup');
     assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxset-startup', 'the cursor is back on the row');
@@ -294,17 +348,22 @@ async function check(o) {
     await shown(page, '#nxscmsg', 'Nothing was removed.', 'a double tap keeps');
     assert.strictEqual((await get('/api/schedule')).entries.length, 2);
     await until(async () => (await page.textContent('#nxscmsg')) === '' || await page.textContent('#nxscmsg'), 'what Keep said goes after a while', 8000);
-    await page.click('#nxscdel-' + E.id);
-    await page.waitForSelector('#nxask-sc-' + E.id);
+    // (Remove and the confirming Remove pressed in one go, inside the page: the second press comes well inside the half second)
+    const t0 = Date.now();
+    const guarded = await page.evaluate((id) => {
+      document.getElementById('nxscdel-' + id).click();
+      const yes = document.getElementById('nxask-sc-' + id);
+      if (!yes) return 'no question';
+      yes.click();
+      return !!document.getElementById('nxask-sc-' + id);
+    }, E.id);
+    assert.strictEqual(guarded, true, 'the confirming Remove takes no tap at first');
     assert.deepStrictEqual(await rowsAt(), listFirst, 'the question stands in the row: nothing moves');
     assert.strictEqual(await page.textContent('#nxsclist .nx-ask b'), 'Remove 07:30 Play tunnel.mkv?');
-    await page.click('#nxask-sc-' + E.id);                   // (inside the first half second: nothing)
-    assert.strictEqual(await page.isVisible('#nxask-sc-' + E.id), true, 'the confirming Remove takes no tap at first');
     assert.deepStrictEqual(taken(), [], 'nothing was sent');
-    const t0 = Date.now();
-    await shown(page, '#nxscmsg', 'Nothing was removed.', 'no answer is a no', 25000);
+    await shown(page, '#nxscmsg', 'Nothing was removed.', 'no answer is a no', 40000);
     const took = Date.now() - t0;
-    assert(took > 18000 && took < 23000, 'the question waits 20 seconds: ' + took);
+    assert(took >= 19500 && took < 35000, 'the question waits 20 seconds: ' + took);
     assert.strictEqual((await get('/api/schedule')).entries.length, 2);
     await page.click('#nxscdel-' + E.id);
     await page.waitForSelector('#nxask-sc-' + E.id);
@@ -317,6 +376,89 @@ async function check(o) {
     // the node's time and its zone, the zone from a menu
     assert.match(await page.textContent('#nxscnow'), /^Node time \d\d:\d\d · /);
     assert.strictEqual(await page.evaluate(() => document.getElementById('nxsczone').tagName), 'SELECT');
+    // both say the node's own time, never this device's (its zone is far from the node's)
+    {
+      const near = (await nodeNow()).map((x) => x[1]);
+      const top = (await page.textContent('#nxscnow')).slice(10, 15), clock = await page.textContent('#nxscclock');
+      assert(near.includes(top), 'the time at the top is the node\'s: ' + top + ' not one of ' + near);
+      assert(near.includes(clock.slice(10)), 'Node time is the node\'s: ' + clock + ' not one of ' + near);
+    }
+    // a read of the node that comes while an entry is being edited leaves the edit as it is
+    await page.click('#nxscedit-' + sc.entries[0].id);
+    await page.waitForSelector('#nxscsheet:not([hidden])');
+    await page.fill('#nxsctime', '22:15');
+    await page.selectOption('#nxscaction', 'blackout');
+    await page.waitForResponse((r) => new URL(r.url()).pathname === '/api/schedule' && r.request().method() === 'GET', { timeout: 10000 });
+    await pause(300);
+    assert.deepStrictEqual([await page.inputValue('#nxsctime'), await page.inputValue('#nxscaction')], ['22:15', 'blackout'], 'a read during an edit keeps it');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#nxscsheet', { state: 'hidden' });
+    assert.deepStrictEqual(taken(), [], 'nothing was sent');
+    // an entry's own clip and loop, while the clips are not read yet: kept through a change, and saved as they were
+    {
+      const kept = (await get('/api/schedule')).entries;
+      const P0 = { time: '08:00', days: [0, 1, 2, 3, 4, 5, 6], action: 'play', file: 'tunnel.mkv', loop: false, label: '' };
+      assert.strictEqual((await post('/api/schedule', { enabled: false, entries: kept.concat([P0]) })).status, 200);
+      const id = (await get('/api/schedule')).entries.filter((x) => x.time === '08:00')[0].id;
+      const h = await heldPage('/api/media'), hs = [];
+      track(h.pg, hs);
+      try {
+        await h.pg.goto(base + '/next.html#setup');
+        await ready(h.pg);
+        await h.pg.click('#nxset-schedule');
+        await h.pg.waitForSelector('#nxscedit-' + id);
+        await h.pg.click('#nxscedit-' + id);
+        await h.pg.waitForSelector('#nxscsheet:not([hidden])');
+        assert.strictEqual(await h.pg.inputValue('#nxscfile'), 'tunnel.mkv', 'the entry\'s clip is shown before the list');
+        await h.pg.fill('#nxsctime', '08:15');
+        await h.pg.dispatchEvent('#nxscfile', 'change');
+        assert.strictEqual(await h.pg.inputValue('#nxscfile'), 'tunnel.mkv', 'a change keeps it');
+        h.release();
+        await until(async () => (await h.pg.$$('#nxscfile option')).length > 1 || 'no list', 'the clips come');
+        assert.strictEqual(await h.pg.inputValue('#nxscfile'), 'tunnel.mkv', 'the list keeps it');
+        await h.pg.click('#nxscsave');
+        await says('Saved 08:15 Play tunnel.mkv.', 10000, h.pg);
+        const e = (await get('/api/schedule')).entries.filter((x) => x.id === id)[0];
+        assert.deepStrictEqual([e.time, e.file, e.loop], ['08:15', 'tunnel.mkv', false], 'the clip and its loop are as they were');
+        assert.deepStrictEqual(hs.map((x) => x[0]), ['/api/schedule']);
+      } finally { await h.done(); }
+      assert.strictEqual((await post('/api/schedule', { enabled: false, entries: kept })).status, 200);
+    }
+    // the feature switched off on the node, with saved entries that are on: the Owner's On asks first, and Not yet
+    // leaves the schedule off; before the node has said which features are on, the node's own sentence is not shown
+    await expecting(['409'], async () => {
+      const kept = (await get('/api/schedule')).entries;
+      assert(kept.length > 0);
+      assert.strictEqual((await post('/api/schedule', { enabled: true, entries: kept })).status, 200);
+      assert.strictEqual((await post('/api/modules/scheduler', { enabled: false })).status, 200);
+      {
+        const h = await heldPage('/api/modules');
+        try {
+          await h.pg.goto(base + '/next.html#setup');
+          await ready(h.pg);
+          await h.pg.click('#nxset-schedule');
+          await until(async () => (await h.pg.evaluate(() => performance.getEntriesByType('resource').filter((x) => /\/api\/schedule$/.test(x.name)).length)) > 0 || 'not read', 'the schedule is read');
+          await pause(300);
+          assert.strictEqual(await h.pg.textContent('#nxscmsg'), 'Reading the schedule...', 'the node\'s words are not shown before the features are read');
+          h.release();
+          await shown(h.pg, '#nxscmsg', 'The schedule is off on this node. Press On to switch it on.', 'the page\'s own words');
+        } finally { await h.done(); }
+      }
+      await page.click('#nxsetback');
+      await page.click('#nxset-schedule');
+      await shown(page, '#nxscmsg', 'The schedule is off on this node. Press On to switch it on.', 'the feature is off');
+      taken();
+      await page.click('#nxsconyes');
+      await page.waitForSelector('#nxsconask:not([hidden])');
+      assert.strictEqual(await page.textContent('#nxsconaskwhat'), 'Switch the schedule on?');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxsconaskkeep', 'the cursor is on Not yet');
+      assert.strictEqual((await get('/api/modules')).modules.some((m) => m.id === 'scheduler' && m.enabled), true, 'the feature is on');
+      assert.strictEqual((await get('/api/schedule')).enabled, false, 'the saved entries are held off while it is asked');
+      await page.click('#nxsconaskkeep');
+      await shown(page, '#nxscmsg', 'The schedule stays off.', 'Not yet');
+      assert.strictEqual((await get('/api/schedule')).enabled, false, 'Not yet leaves the schedule off');
+      assert.deepStrictEqual(taken().map((x) => [x[0], x[1].enabled, (x[1].entries || []).length]), [['/api/modules/scheduler', true, 0], ['/api/schedule', false, kept.length]]);
+    });
     await page.click('#nxsetback');
 
     // -- Updates (the node's answers faked: the harness has no update to give and no root helper) --
@@ -331,6 +473,13 @@ async function check(o) {
     await shown(page, '#nxupver', 'Version 9.0.0 is installed. An update is waiting.', 'the version');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxuplist .nx-row b')).map((b) => b.textContent)), ['Version 9.1.0', 'Version 9.2.0']);
     assert.strictEqual(await page.textContent('#nxuplist .nx-row:nth-child(2) i'), 'Its .sig file is missing. Upload that file too.');
+    assert.strictEqual(await page.textContent('#nxuplist .nx-row:nth-child(1) i'), 'On the USB stick STICK', 'the update stick, in the classic panel\'s word');
+    // read once on opening (the node looks through its USB sticks for it), not every few seconds
+    {
+      const r0 = readsOf('/api/system/update');
+      await pause(7000);
+      assert.strictEqual(readsOf('/api/system/update') - r0, 0, 'Updates is not read again within 7 s');
+    }
     await page.dblclick('#nxupinstall-usb0');
     await shown(page, '#nxupmsg', 'Nothing was installed.', 'a double tap keeps');
     await page.click('#nxupinstall-usb0');
@@ -371,6 +520,19 @@ async function check(o) {
     assert(['Version', 'Board', 'Player', 'System'].every((k) => facts.includes(k)), 'what the node says of itself: ' + facts);
     await until(async () => (await page.$$('#nxsyhealth .nx-row')).length > 2 || 'not read', 'Health');
     assert.strictEqual(await page.isVisible('#nxsyout'), false, 'an Owner has no Log out here, as in the classic panel');
+    // the Clock is the node's own time in its zone, not this device's
+    {
+      const near = (await nodeNow()).map((x) => x[0] + ' ' + x[1]);
+      const clock = await page.evaluate(() => { const r = Array.from(document.querySelectorAll('#nxsyabout .nx-row')).filter((x) => x.querySelector('.nx-fk').textContent === 'Clock')[0]; return r ? r.querySelector('.nx-fv').textContent : ''; });
+      assert(near.some((x) => clock.startsWith(x)), 'the Clock is the node\'s: ' + clock + ' not one of ' + near);
+    }
+    // read on opening, then now and then: not every few seconds (the health is the panel's own read, every 10 s)
+    {
+      const s0 = readsOf('/api/system'), h0 = readsOf('/api/health');
+      await pause(7000);
+      assert.strictEqual(readsOf('/api/system') - s0, 0, 'System is not read again within 7 s');
+      assert(readsOf('/api/health') - h0 <= 1, 'the health is read at most once in 7 s: ' + (readsOf('/api/health') - h0));
+    }
     const powAt = await at(page, '#nxsypower > *, #nxsydevice, #nxsyabout');
     await page.click('#nxsyoff');
     await page.waitForSelector('#nxask-sy-off');
@@ -389,7 +551,25 @@ async function check(o) {
     await pause(600);
     await page.click('#nxask-sy-player');
     await shown(page, '#nxsymsg', 'The player is restarting. It is back in a few seconds.', 'Restart the player');
-    assert.deepStrictEqual(taken(), [['/api/system/reboot', { confirm: 'reboot' }], ['/api/player/restart', {}]]);
+    await page.click('#nxsyoff');
+    await page.waitForSelector('#nxask-sy-off');
+    await pause(600);
+    await page.click('#nxask-sy-off');
+    await shown(page, '#nxsymsg', 'Powering off. Wait for the light to stop blinking before unplugging.', 'Power off');
+    assert.deepStrictEqual(taken(), [['/api/system/reboot', { confirm: 'reboot' }], ['/api/player/restart', {}], ['/api/system/poweroff', { confirm: 'poweroff' }]]);
+    // a question left open: leaving the page, or Setup, ends it and sends nothing
+    for (const leave of ['#nxsetback', '#nxtab-play']) {
+      await page.click('#nxsyreboot');
+      await page.waitForSelector('#nxask-sy-reboot');
+      await pause(600);
+      await page.click(leave);
+      if (leave === '#nxtab-play') await page.click('#nxtab-setup');
+      if (!(await page.isVisible('#nxpg-system'))) await page.click('#nxset-system');
+      await page.waitForSelector('#nxpg-system:not([hidden])');
+      assert.strictEqual(await page.$('#nxask-sy-reboot'), null, 'leaving with ' + leave + ' ends the question');
+    }
+    await pause(600);
+    assert.deepStrictEqual(taken(), [], 'a question that was left sends nothing');
     for (const p of ['**/api/system', '**/api/system/reboot', '**/api/system/poweroff', '**/api/player/restart']) await page.unroute(p);
 
     // -- the widths: nothing wider than the window, the targets, the lists beside the page from 760 --
@@ -408,6 +588,51 @@ async function check(o) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
     if (await page.isVisible('#nxsetback')) await page.click('#nxsetback');
+
+    // -- remote support as the Owner (the node's answer faked): what the node refuses through the tunnel stays in
+    // place, greyed, and says why, with no question first; a restart and an update are allowed --
+    {
+      const rp = await ctx.newPage(), rs = [];
+      require('./routes').patchUnroute(rp);
+      watch(rp, 'remote Owner');
+      track(rp, rs);
+      await rp.route('**/api/status', async (route) => {
+        const d = await (await route.fetch()).json();
+        if (d.device) d.device.remote = true;
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
+      });
+      await rp.route('**/api/system', sysFake);
+      await rp.route('**/api/system/update', upFake);
+      try {
+        await rp.goto(base + '/next.html#setup');
+        await ready(rp);
+        await until(async () => (await rp.getAttribute('#nxset-access', 'aria-disabled')) === 'true' || 'not greyed', 'Users and access is not through remote support');
+        await rp.click('#nxset-access', { force: true });
+        await says('Not through remote support.', 5000, rp);
+        assert.strictEqual(new URL(rp.url()).pathname, '/next.html', 'the row did not open');
+        await rp.click('#nxset-system');
+        await until(async () => (await rp.textContent('#nxsypower [data-key="sy-off"]')).includes('Not through remote support: nobody could switch the node on again.') || await rp.textContent('#nxsypower [data-key="sy-off"]'), 'Power off says why');
+        assert.deepStrictEqual([await rp.getAttribute('#nxsyoff', 'aria-disabled'), await rp.getAttribute('#nxsyshow', 'aria-disabled')], ['true', 'true']);
+        assert.notStrictEqual(await rp.getAttribute('#nxsyreboot', 'aria-disabled'), 'true', 'a restart is allowed: it ends the session');
+        await rp.click('#nxsyoff', { force: true });
+        await says('Not through remote support: nobody could switch the node on again.', 5000, rp);
+        assert.strictEqual(await rp.$('#nxask-sy-off'), null, 'no question first');
+        await rp.click('#nxsyshow', { force: true });
+        await says('Not through remote support: the address is a way in.', 5000, rp);
+        await rp.click('#nxsetback');
+        await rp.click('#nxset-updates');
+        await rp.waitForSelector('#nxupgoback');
+        assert.strictEqual(await rp.getAttribute('#nxupgoback', 'aria-disabled'), 'true');
+        assert.notStrictEqual(await rp.getAttribute('#nxupinstall-usb0', 'aria-disabled'), 'true', 'an update may be installed through remote support');
+        await rp.click('#nxupgoback', { force: true });
+        await says('Not through remote support: going back puts old settings back.', 5000, rp);
+        assert.strictEqual(await rp.$('#nxask-up-back'), null, 'no question first');
+        assert.deepStrictEqual(rs, [], 'nothing was sent');
+      } finally {
+        for (const p of ['**/api/status', '**/api/system', '**/api/system/update']) await rp.unroute(p);
+        await rp.close().catch(() => {});
+      }
+    }
 
     // -- roles: an Operator, a Guest, a watching device --
     const pairOf = async (role, name) => {
@@ -450,7 +675,83 @@ async function check(o) {
         await pg.click('#nxset-startup');
         await pg.waitForSelector('#nxpg-startup:not([hidden])');
         await until(async () => !(await pg.isDisabled('#nxstmode')) || 'disabled', 'an Operator sets Startup');
+        // a refusal at the page's line goes on time, also while nothing else draws the page (the status and the health held)
+        await pg.click('#nxsetback');
+        await pg.click('#nxset-system');
+        await until(async () => (await pg.$$('#nxsyabout .nx-row')).length > 3 || 'not read', 'System for the Operator');
+        {
+          let open = null;
+          const gate = new Promise((r) => { open = r; });
+          const hold = async (route) => { await gate; await route.fallback(); };
+          await pg.route('**/api/status', hold);
+          await pg.route('**/api/health', hold);
+          try {
+            await pause(1500);                    // (the status read on its way is held, so no other comes)
+            await pg.click('#nxsyreboot', { force: true });
+            await shown(pg, '#nxsymsg', 'The owner restarts and powers off the node.', 'the refusal at the line');
+            const t1 = Date.now();
+            await until(async () => (await pg.textContent('#nxsymsg')) === '' || await pg.textContent('#nxsymsg'), 'the refusal goes on time', 9000);
+            assert(Date.now() - t1 < 7500, 'the refusal goes after about 5 s: ' + (Date.now() - t1));
+          } finally {
+            open();
+            await pg.unroute('**/api/status');
+            await pg.unroute('**/api/health');
+          }
+        }
+        // the node's clock and zone are the Owner's: greyed, and a press says why
+        await pg.route('**/api/system', async (route) => {
+          const d = await (await route.fetch()).json();
+          d.clock = Object.assign({}, d.clock, { clock_from_network: false });
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
+        });
+        await pg.click('#nxsetback');
+        await pg.click('#nxset-schedule');
+        await pg.waitForSelector('#nxscsetclock:not([hidden])');
+        assert.deepStrictEqual([await pg.getAttribute('#nxscsetclock', 'aria-disabled'), await pg.getAttribute('#nxsczone', 'aria-disabled')], ['true', 'true']);
+        await pg.click('#nxscsetclock', { force: true });
+        await says('The owner sets the node clock.', 5000, pg);
+        await pg.click('#nxsczone', { force: true });
+        await says('The owner sets the time zone.', 5000, pg);
+        await pg.unroute('**/api/system');
+        await pg.click('#nxsetback');
+        // the feature switched on by the Owner while the Operator looks: a tap on the greyed row reads it again
+        await expecting(['409'], async () => {
+          assert.strictEqual((await post('/api/modules/scheduler', { enabled: false })).status, 200);
+          await pg.goto('about:blank');      // (a new document: the same address would only move in the page)
+          await pg.goto(base + '/next.html#setup');
+          await ready(pg);
+          await until(async () => (await pg.getAttribute('#nxset-schedule', 'aria-disabled')) === 'true' || 'not greyed', 'the schedule is off: its row is greyed');
+          assert.strictEqual((await post('/api/modules/scheduler', { enabled: true })).status, 200);
+          await pg.click('#nxset-schedule', { force: true });
+          await says('The schedule is off on this node. The owner can switch it on.', 5000, pg);
+          await until(async () => (await pg.getAttribute('#nxset-schedule', 'aria-disabled')) === 'false' || 'still greyed', 'the row follows the node', 5000);
+          await pg.click('#nxset-schedule');
+          await pg.waitForSelector('#nxpg-schedule:not([hidden])');
+        });
         assert.deepStrictEqual(osent, [], 'the Operator sent nothing');
+        // remote support as an Operator (the node's answer faked): held to what a presenter had, so no player restart
+        {
+          const pp = await c.newPage(), ps = [];
+          require('./routes').patchUnroute(pp);
+          watch(pp, 'support as an Operator');
+          track(pp, ps);
+          await pp.route('**/api/status', async (route) => {
+            const d = await (await route.fetch()).json();
+            if (d.device) d.device.remote = true;
+            d.reach = 'presenter';
+            return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(d) });
+          });
+          try {
+            await pp.goto(base + '/next.html#setup');
+            await ready(pp);
+            await pp.click('#nxset-system');
+            await until(async () => (await pp.getAttribute('#nxsyplayer', 'aria-disabled')) === 'true' || 'not greyed', 'Restart the player is greyed');
+            await pp.click('#nxsyplayer', { force: true });
+            await says('Not through remote support as an Operator.', 5000, pp);
+            assert.strictEqual(await pp.$('#nxask-sy-player'), null, 'no question first');
+            assert.deepStrictEqual(ps, [], 'nothing was sent');
+          } finally { await pp.unroute('**/api/status'); await pp.close().catch(() => {}); }
+        }
       } finally { await c.close().catch(() => {}); }
     }
     {
@@ -463,6 +764,12 @@ async function check(o) {
         await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['schedule', 'true'], ['startup', 'true'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'a Guest: System only');
         await pg.click('#nxset-startup', { force: true });
         assert.match(await status(pg), /^Ask an operator: startup is set by staff\.$/);
+        // a Classic row this role does not open stays in place, greyed, and says why; one every device has opens
+        assert.deepStrictEqual([await pg.getAttribute('#nxset-network', 'aria-disabled'), await pg.getAttribute('#nxadv-output', 'aria-disabled')], ['true', 'false']);
+        await pg.click('#nxset-network', { force: true });
+        await says('The owner sets the network.', 5000, pg);
+        await pause(500);
+        assert.strictEqual(new URL(pg.url()).pathname, '/next.html', 'the row did not open the classic Setup index');
         await pg.click('#nxset-system');
         await pg.waitForSelector('#nxpg-system:not([hidden])');
         await pg.click('#nxsyplayer', { force: true });   // (aria-disabled: it takes the tap, to say why)

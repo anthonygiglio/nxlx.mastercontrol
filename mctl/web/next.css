@@ -176,7 +176,7 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   min-height: 44px; min-width: 0; padding: 0 8px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
   font: 600 14px/18px var(--nx-sans); color: var(--nx-text);
 }
-.nx select:disabled { opacity: .5; }
+.nx select:disabled, .nx select.nx-na { opacity: .5; }
 .nx select option { background: var(--nx-ground); color: var(--nx-text); }
 /* a name, its control and its value on one line */
 .nx-sl { display: flex; align-items: center; gap: 12px; min-height: 44px; min-width: 0; }
