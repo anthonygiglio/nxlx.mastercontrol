@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // The new panel (D155). It is a preview beside the classic panel (app.js), which stays the default: the frame (the
 // place bar with the node button, one status line, four tabs, Play, Library, Control and Setup, and the transport
-// strip) and Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158).
-// The other screens come in later pieces; until then each says so and links back to the classic panel.
+// strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158) and
+// the Library (D159). The other screens come in later pieces; until then each says so and links back to the classic
+// panel.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157):
 //   GET  /api/status                     once a second while the page is shown: what plays, the mix, this device
@@ -20,6 +21,12 @@
 //   GET  /api/media, /api/shaders, /api/ndi    the lists of the selector, each when its kind is first opened
 //   POST /api/mix {transition, duration} the transition and its time, under More
 //   POST /api/control {action: volume}   the volume, under More
+//   GET  /api/media, /api/shaders, /api/inputs, /api/ndi    the Library's lists (NDI for an Operator and an Owner)
+//   POST /api/media/info {name}          what the node says of a clip or a still, when it is opened
+//   POST /api/play {file | ndi | capture}, POST /api/shaders/play {id}    Play now in the Library
+//   POST /api/media/upload?name=         Add, for clips and stills (the server's own route; the file is the body)
+//   POST /api/shaders {action: upload | delete}    Add, and Delete of an added shader
+//   POST /api/media/rename {name, new}, POST /api/media/delete {name}    Rename and Delete of a clip or a still
 //
 // The page is built in next.html; this file fills it and never writes markup (textContent only). A state change
 // never adds a line: the status line, the strip and the tabs keep their size whatever they say.
@@ -70,8 +77,9 @@
   // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
   // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
   var asked = 0;
-  function api(method, path, body) {
-    var opts = { method: method, credentials: 'same-origin', headers: {} };
+  // ms, if given: a request the node has not answered in that time is given up, and is answered as a lost connection.
+  function api(method, path, body, ms) {
+    var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
     if (method === 'POST') {
       S.changed = asked;
@@ -79,8 +87,14 @@
       opts.headers['X-MCTL-Request'] = '1';
       opts.body = JSON.stringify(body || {});
     }
+    if (ms && typeof AbortController === 'function') {
+      var stop = new AbortController();
+      opts.signal = stop.signal;
+      late = setTimeout(function () { stop.abort(); }, ms);
+    }
     return fetch(path, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
+        clearTimeout(late);
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
@@ -89,6 +103,7 @@
         return { ok: r.ok, status: r.status, data: data || {} };
       });
     }, function () {
+      clearTimeout(late);
       S.failures++;
       if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); draw(); }
       return { ok: false, status: 0, data: { error: NO_NODE } };
@@ -175,6 +190,8 @@
     if (!$('nxnodes').hidden) drawHere();
     drawNow();
     drawPads();
+    drawLib();
+    if (L.item) drawItem();                // (a delete question says what plays now)
   }
 
   // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
@@ -201,7 +218,7 @@
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); }
+      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); }
       else if (P.failed) loadPads();       // the pads could not be read: asked again at every poll until they are
     });
   }
@@ -224,6 +241,7 @@
       if (on && focus) b.focus();
     });
     $('nxmain').scrollTop = 0;
+    if (tab === 'library') { libLoad(); loadPads(); }      // (read again each time the tab is opened)
     try { history.replaceState(null, '', '#' + tab); } catch (e) { /* the address stays as it was */ }
   }
   $('nxtabs').addEventListener('click', function (e) {
@@ -843,6 +861,7 @@
       if (r.ok) { P.failed = false; padsGot(r.data); }
       else if (r.status !== 401) P.failed = true;     // (401: on its way to the classic panel)
       drawPads();
+      if (L.item) drawItem();             // the menus of Add to a pad
     });
   }
 
@@ -1040,6 +1059,530 @@
     if (s && s.swallow && e.key === s.swallow) { e.preventDefault(); e.stopPropagation(); s.swallow = null; }
   }, true);
   window.addEventListener('blur', function () { if (P.sheet) P.sheet.swallow = null; });      // a key let go elsewhere
+
+  // ---- Library ----------------------------------------------------------------------------
+  // What the node holds, by kind (D159): Clips and Stills (GET /api/media; a still is a picture file), Inputs (the
+  // NDI sources of GET /api/ndi, which only an Operator and an Owner may read, and the capture devices of
+  // GET /api/inputs) and Shaders (GET /api/shaders). The lists are read when the tab is opened and at Refresh. A row
+  // opens the item over the whole panel from the top: what the node says of it, Play now, Add to a pad (the bank and
+  // the pad from menus), and Rename and Delete where the node has them; Delete asks in place first. Add, at the top,
+  // sends files to the node: clips and stills to its own upload route, shaders as POST /api/shaders. Nothing here is
+  // new to the node, and every request is checked by the node again: a refusal is said at the control.
+  var UPLOAD = '/api/media/upload';         // the server's own route (policy.OUTSIDE): the file is the body
+  var ADD_WORDS = { clips: 'Add clips', stills: 'Add stills', inputs: 'Add', shaders: 'Add shaders' };
+  var ACCEPT = { clips: 'video/*,audio/*,.mp4,.mov,.mkv,.avi,.webm,.m4v,.mpg,.mpeg,.ts,.wmv,.mp3,.wav,.flac,.ogg,.oga,.m4a,.aac,.opus',
+    stills: 'image/png,image/jpeg,image/bmp,image/gif,.png,.jpg,.jpeg,.bmp,.gif', shaders: '.fs' };
+  var ONE = { clips: 'Clip', stills: 'Still', shaders: 'Shader', ndi: 'NDI', capture: 'Capture' };
+  var ASK_MS = 20000;                       // a delete question waits this long, as in the classic panel (#336)
+  var L = { kind: 'clips', media: null, shaders: null, ndi: null, inputs: null, asked: false, again: false, againSaid: '', item: null, adding: false };
+  function megabytes(n) {
+    return typeof n !== 'number' ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 104858 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  }
+  function extOf(name) { var m = /(\.[^./]+)$/.exec(String(name || '')); return m ? m[1] : ''; }
+  function folderOf(name) { var i = String(name).indexOf('/'); return i > 0 ? sentence(String(name).slice(0, i)) : ''; }
+  function libSay(text, isErr) {
+    var line = $('nxlibmsg');
+    line.textContent = isErr ? sentence(text) : String(text || '');
+    line.title = line.textContent;
+    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+  }
+  function libBar(part) { $('nxlibbar').style.width = (Math.round(Math.max(0, Math.min(1, part)) * 1000) / 10) + '%'; }
+
+  // Every list at once, so a kind is drawn at once when it is chosen. NDI is read only by those the node lets read it.
+  // A read asked for while one is out (a Refresh, the end of an Add) is made when that one ends, so it is never lost;
+  // each request is given up after LIB_MS, so a node that never answers cannot hold the lists for good.
+  var LIB_MS = 15000;
+  function libLoad(said) {
+    if (!S.device || S.leaving) return;
+    if (L.asked) { L.again = true; if (said) L.againSaid = said; return; }
+    L.asked = true;
+    L.again = false;
+    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
+      api('GET', '/api/inputs', null, LIB_MS).then(function (r) { L.inputs = r; })];
+    if (canLive()) asks.push(api('GET', '/api/ndi', null, LIB_MS).then(function (r) { L.ndi = r; }));
+    else L.ndi = null;
+    Promise.all(asks).then(function () {
+      L.asked = false;
+      drawLib();
+      if (L.item) drawItem();
+      if (said) say(said);
+      if (L.again) { var next = L.againSaid; L.againSaid = ''; libLoad(next); }
+    });
+  }
+  // The rows of a kind: [{key, kind, id, name, meta, raw, off}] and, between them, a sentence as {note}.
+  function libRows(k) {
+    var out = [];
+    if (k === 'clips' || k === 'stills') {
+      var m = L.media;
+      if (!m) return [{ note: 'Reading the files...' }];
+      if (!m.ok) return [{ note: sentence(m.data.error || 'The files could not be read') + '.' }];
+      var list = Array.isArray(m.data.details) ? m.data.details : (m.data.files || []).map(function (n) { return { name: n }; });
+      list.forEach(function (f) {
+        if (!f || typeof f.name !== 'string' || IMAGE.test(f.name) !== (k === 'stills')) return;
+        var label = String(f.label || base(f.name));
+        out.push({ key: k + ':' + f.name, kind: k, id: f.name, label: label, name: stem(label), raw: f,
+          meta: [extOf(label).slice(1).toUpperCase(), megabytes(f.size), folderOf(f.name)].filter(Boolean).join(' · ') });
+      });
+      return out.length ? out : [{ note: k === 'stills' ? 'No stills on the node yet.' : 'No clips on the node yet.' }];
+    }
+    if (k === 'shaders') {
+      var s = L.shaders;
+      if (!s) return [{ note: 'Reading the shaders...' }];
+      if (!s.ok) return [{ note: sentence(s.data.error || 'The shaders could not be read') + '.' }];
+      if (s.data.enabled === false) return [{ note: 'Shaders are off on this node.' }];
+      (s.data.shaders || []).forEach(function (x) {
+        if (!x || typeof x.id !== 'string') return;
+        var n = Array.isArray(x.presets) ? x.presets.length : 0;
+        out.push({ key: 'shaders:' + x.id, kind: 'shaders', id: x.id, name: shaderNice(x.id), raw: x, off: !!x.error,
+          meta: x.error ? 'Cannot be shown' : [x.cost ? sentence(x.cost) : '', n ? n + (n === 1 ? ' preset' : ' presets') : '', x.source === 'uploaded' ? 'Added' : ''].filter(Boolean).join(' · ') });
+      });
+      return out.length ? out : [{ note: 'No shaders on the node yet.' }];
+    }
+    if (canLive()) {
+      var d = L.ndi, seen = {};
+      if (!d) out.push({ note: 'Looking for NDI sources...' });
+      else if (!d.ok) out.push({ note: sentence(d.data.error || 'The NDI sources could not be read') + '.' });
+      else {
+        (d.data.sources || []).forEach(function (x) {
+          seen[x.id] = true;
+          out.push({ key: 'ndi:' + x.id, kind: 'ndi', id: x.id, name: String(x.name), raw: x, now: true, off: !!x.twins,
+            meta: ['NDI', String(x.from || ''), x.twins ? 'two senders use this name' : 'on the network'].filter(Boolean).join(' · ') });
+        });
+        (d.data.allowed || []).forEach(function (x) {
+          if (!seen[x.id]) out.push({ key: 'ndi:' + x.id, kind: 'ndi', id: x.id, name: String(x.name), raw: x, now: false, meta: ['NDI', String(x.from || ''), 'not on the network now'].filter(Boolean).join(' · ') });
+        });
+      }
+    }
+    var c = L.inputs;
+    if (c && c.ok) (c.data.devices || []).forEach(function (x) {
+      if (x && typeof x.id === 'string') out.push({ key: 'capture:' + x.id, kind: 'capture', id: x.id, name: String(x.name || x.id), raw: x, meta: 'Capture · ' + x.id });
+    });
+    if (!c && !out.length) return [{ note: 'Reading the inputs...' }];
+    return out.some(function (x) { return !x.note; }) ? out : out.concat([{ note: 'No inputs on the node yet.' }]);
+  }
+  function libPlaying(x, pl) {
+    if (!pl || pl.running === false) return false;
+    if (x.kind === 'clips' || x.kind === 'stills') return !!pl.path && base(pl.path) === base(x.id);
+    if (x.kind === 'shaders') return typeof pl.shader === 'string' && pl.shader === x.id.replace(/\.fs$/, '');
+    if (x.kind === 'ndi') return !!pl.ndi && pl.ndi_id === x.id;
+    return !!pl.capture && (pl.capture === x.id || pl.capture.device === x.id);
+  }
+  function storeLine() {
+    var m = L.media, d = m && m.ok ? m.data : null, md = (d && d.media_drive) || {};
+    if (!m) return ['Storage', 'Reading...', ''];
+    if (!d) return ['Storage', sentence(m.data.error || 'Not read') + '.', 'nx-warn'];
+    var name = md.state === 'in' ? 'Media drive' + (md.label ? ' ' + md.label : '') : 'This node';
+    if (md.text) return [name, String(md.text), 'nx-warn'];
+    return [name, [typeof d.free === 'number' ? megabytes(d.free) + ' free' : '', d.max_upload ? 'largest file ' + megabytes(d.max_upload) : ''].filter(Boolean).join(' · '), ''];
+  }
+  function drawLib() {
+    var k = L.kind, pl = (S.status && S.status.player) || {};
+    Array.prototype.forEach.call($('nxlibkinds').children, function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-k') === k ? 'true' : 'false'); });
+    var add = $('nxlibadd');
+    add.hidden = !mayAssign();             // adding files is an Operator's and an Owner's
+    add.classList.toggle('nx-off', k === 'inputs');     // (Inputs adds nothing: its room is kept, so Refresh stays where it is)
+    add.disabled = L.adding || k === 'inputs';
+    setText(add, L.adding ? 'Adding...' : ADD_WORDS[k]);
+    var sl = storeLine();
+    setText($('nxstorename'), sl[0]);
+    setText($('nxstoreline'), sl[1]);
+    $('nxstoreline').title = sl[1];
+    $('nxstoreline').className = 'nx-m' + (sl[2] ? ' ' + sl[2] : '');
+    var rows = libRows(k), list = $('nxliblist');
+    var key = JSON.stringify([k, rows.map(function (x) { return [x.key, x.name, x.meta, x.note, x.off, !x.note && libPlaying(x, pl)]; })]);
+    if (list.getAttribute('data-key') === key) return;
+    var at = document.activeElement, focused = at && at.parentNode === list ? at.getAttribute('data-key') : null;
+    list.setAttribute('data-key', key);
+    list.textContent = '';
+    rows.forEach(function (x) {
+      if (x.note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [x.note]])); list.appendChild(line); return; }
+      var on = libPlaying(x, pl);
+      var row = el('button', 'nx-row', null, { type: 'button', 'data-key': x.key, 'aria-haspopup': 'dialog', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
+      row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
+      row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
+      row.addEventListener('click', function () { itemOpen(x, row); });
+      list.appendChild(row);
+    });
+    if (focused) { var back = list.querySelector('[data-key="' + CSS.escape(focused) + '"]'); if (back) back.focus({ preventScroll: true }); }
+  }
+  $('nxlibkinds').addEventListener('click', function (e) {
+    var b = e.target.closest ? e.target.closest('button[data-k]') : null;
+    if (!b) return;
+    L.kind = b.getAttribute('data-k');
+    drawLib();
+  });
+  $('nxlibrefresh').addEventListener('click', function () { libLoad('Library read again.'); loadPads(); });
+
+  // Add: files go one after another; the line under the buttons says how far, and what the node answered.
+  $('nxlibadd').addEventListener('click', function () {
+    if (L.adding || L.kind === 'inputs' || !mayAssign()) return;
+    var f = $('nxlibfile');
+    f.accept = ACCEPT[L.kind];
+    f.setAttribute('data-k', L.kind);
+    f.click();
+  });
+  $('nxlibfile').addEventListener('change', function () {
+    var input = $('nxlibfile'), files = Array.prototype.slice.call(input.files || []), kind = input.getAttribute('data-k') || L.kind;
+    input.value = '';
+    if (files.length) libAdd(files, kind);
+  });
+  function addFile(file) {
+    return new Promise(function (resolve) {
+      var max = L.media && L.media.ok ? L.media.data.max_upload : 0;
+      if (max && file.size > max) return resolve('larger than the node takes (' + megabytes(max) + ')');
+      var xhr = new XMLHttpRequest();
+      xhr.open('POST', UPLOAD + '?name=' + encodeURIComponent(file.name));
+      xhr.setRequestHeader('X-MCTL-Request', '1');
+      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = function (e) {
+        if (!e.lengthComputable || !e.total) return;
+        libBar(e.loaded / e.total);
+        libSay('Adding ' + file.name + ': ' + Math.floor(100 * e.loaded / e.total) + '%');
+      };
+      xhr.onload = function () {
+        var reply = {};
+        try { reply = JSON.parse(xhr.responseText); } catch (e) { /* no words from the node */ }
+        if (xhr.status === 401) toClassic();
+        resolve(xhr.status === 200 ? null : String(reply.error || 'refused (' + xhr.status + ')'));
+      };
+      xhr.onerror = function () { resolve('the connection was lost'); };
+      libBar(0);
+      libSay('Adding ' + file.name + '...');
+      xhr.send(file);
+    });
+  }
+  function addShader(file) {
+    return new Promise(function (resolve) {
+      var lim = L.shaders && L.shaders.ok && L.shaders.data.limits ? L.shaders.data.limits.bytes : 0;
+      if (lim && file.size > lim) return resolve('larger than ' + Math.round(lim / 1024) + ' KB');
+      var reader = new FileReader();
+      reader.onload = function () {
+        libSay('Adding ' + file.name + '...');
+        api('POST', '/api/shaders', { action: 'upload', name: file.name, source: String(reader.result) }).then(function (r) {
+          var why = String(r.data.error || 'refused');
+          resolve(r.ok ? null : why.indexOf(file.name + ': ') === 0 ? why.slice(file.name.length + 2) : why);
+        });
+      };
+      reader.onerror = function () { resolve('the file could not be read'); };
+      reader.readAsText(file);
+    });
+  }
+  function libAdd(files, kind) {
+    L.adding = true;
+    drawLib();
+    var added = 0, failed = [];
+    files.reduce(function (chain, file) {
+      return chain.then(function () { return kind === 'shaders' ? addShader(file) : addFile(file); }).then(function (why) {
+        if (why) failed.push(file.name + ': ' + why); else added++;
+      });
+    }, Promise.resolve()).then(function () {
+      L.adding = false;
+      libBar(0);
+      // several files: how many were added and how many failed, with the first reason, on the one kept line
+      var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.')
+        : added + ' of ' + files.length + ' added' + (failed.length ? ', ' + failed.length + ' failed. ' + failed[0] : '.');
+      libSay(text, failed.length > 0);
+      say(text, failed.length > 0);
+      drawLib();
+      libLoad();
+    });
+  }
+
+  // ---- Library: an opened item ---------------------------------------------------------------
+  function itemSay(text, isErr) {
+    var line = $('nxitemmsg');
+    line.textContent = isErr ? sentence(text) : String(text || '');
+    line.title = line.textContent;
+    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+  }
+  function isFile(x) { return x.kind === 'clips' || x.kind === 'stills'; }
+  function itemMayPlay(x) { return isFile(x) || x.kind === 'shaders' ? canLive() || canGuest() : canLive(); }      // a Guest plays files and shaders (D80)
+  function itemMayEdit(x) { return mayAssign() && (isFile(x) || (x.kind === 'shaders' && x.raw.source === 'uploaded')); }
+  function padsHolding(x) {                // the pads that hold this item, by their numbers
+    var out = [];
+    P.banks.forEach(function (bk, b) {
+      (bk.pads || []).forEach(function (p, i) {
+        var hit = isFile(x) ? !!p.file && (p.file === x.id || base(p.file) === base(x.id)) : x.kind === 'shaders' ? padShader(p) === x.id : x.kind === 'ndi' ? padNdi(p) === x.id : false;
+        if (hit) out.push(padId(b, i));
+      });
+    });
+    return out;
+  }
+  function itemFacts(it) {                 // [[name, value, class]] of what the node says of the item
+    var x = it.x, r = x.raw || {}, out = [], pads = padsHolding(x);
+    if (isFile(x)) {
+      out.push(['File', x.label]);
+      if (r.size) out.push(['Size', megabytes(r.size)]);
+      if (folderOf(x.id)) out.push(['Folder', folderOf(x.id)]);
+      var i = it.info;
+      if (!i) out.push(['Details', 'Reading...']);
+      else if (!i.ok) out.push(['Details', sentence(i.data.error || 'Not read') + '.', 'nx-warn']);
+      else {
+        var d = i.data;
+        out.push(['Picture', d.codec ? [String(d.codec).toUpperCase(), d.width ? d.width + '×' + d.height : '', d.fps ? d.fps + ' fps' : ''].filter(Boolean).join(' · ') : 'None']);
+        out.push(['Sound', d.audio ? String(d.audio) : 'None']);
+        if (d.duration) out.push(['Length', clock(d.duration)]);
+        if (d.container) out.push(['Format', String(d.container).split(',')[0]]);
+        (Array.isArray(d.advice) ? d.advice : []).forEach(function (a) { out.push(['Note', String(a), 'nx-warn']); });
+      }
+    } else if (x.kind === 'shaders') {
+      if (r.error) out.push(['Problem', sentence(String(r.error)), 'nx-warn']);
+      if (r.description) out.push(['About', String(r.description)]);
+      if (r.cost) out.push(['Load', sentence(String(r.cost))]);
+      if (Array.isArray(r.categories) && r.categories.length) out.push(['Kind', r.categories.join(', ')]);
+      if (Array.isArray(r.presets) && r.presets.length) out.push(['Presets', r.presets.join(', ')]);
+      if (r.credit) out.push(['Credit', String(r.credit)]);
+      out.push(['File', x.id]);
+    } else if (x.kind === 'ndi') {
+      if (r.from) out.push(['From', String(r.from)]);
+      out.push(['Network', r.twins ? 'Two senders use this name. Not for a pad.' : x.now ? 'On the network now' : 'Not on the network now', r.twins || !x.now ? 'nx-warn' : '']);
+    } else {
+      out.push(['Device', x.id]);
+      var cur = L.inputs && L.inputs.ok ? L.inputs.data : {};
+      out.push(['Sizes', (cur.modes || []).join(', ')]);
+    }
+    if (x.kind !== 'capture') out.push(['Pads', pads.length ? pads.join(', ') : 'None']);
+    return out;
+  }
+  function drawItem() {
+    var it = L.item;
+    if (!it) return;
+    var x = it.x, busy = it.busy;
+    setText($('nxitemhead'), x.name);
+    setText($('nxitemkind'), ONE[x.kind] + (x.meta && x.kind !== 'capture' ? ' · ' + x.meta.replace(/^NDI · /, '') : ''));
+    // Play now, with the picture size for a capture device
+    var mayPlay = itemMayPlay(x), mode = $('nxitemmode'), modes = x.kind === 'capture' && L.inputs && L.inputs.ok ? L.inputs.data.modes || [] : [];
+    $('nxitemplayrow').hidden = !mayPlay;
+    mode.hidden = x.kind !== 'capture';
+    if (mode.getAttribute('data-key') !== modes.join('|')) {
+      mode.setAttribute('data-key', modes.join('|'));
+      mode.textContent = '';
+      modes.forEach(function (m) { mode.appendChild(el('option', null, m, { value: m })); });
+      if (modes.indexOf('720p30') >= 0) mode.value = '720p30';
+    }
+    $('nxitemplay').disabled = busy || !!x.off || (x.kind === 'capture' && !modes.length);
+    // Add to a pad: the bank and the pad from menus (a capture device cannot be put on a pad)
+    var mayAdd = mayAssign() && x.kind !== 'capture', bank = $('nxitembank'), pad = $('nxitempad');
+    $('nxitemaddrow').hidden = !mayAdd;
+    if (mayAdd) {
+      if (it.bank >= P.banks.length) it.bank = 0;
+      var bkey = P.banks.map(function (bk, b) { return bankLetter(b); }).join('|');
+      if (bank.getAttribute('data-key') !== bkey) {
+        bank.setAttribute('data-key', bkey);
+        bank.textContent = '';
+        P.banks.forEach(function (bk, b) { bank.appendChild(el('option', null, 'Bank ' + bankLetter(b), { value: String(b) })); });
+      }
+      bank.value = String(it.bank);
+      var pads = (P.banks[it.bank] || {}).pads || [];
+      if (it.pad === null || it.pad >= pads.length) {
+        it.pad = 0;
+        for (var i = 0; i < pads.length; i++) if (padEmpty(pads[i])) { it.pad = i; break; }
+      }
+      var pkey = JSON.stringify([it.bank, pads.map(function (p) { return padEmpty(p) ? '' : padName(p); })]);
+      if (pad.getAttribute('data-key') !== pkey) {
+        pad.setAttribute('data-key', pkey);
+        pad.textContent = '';
+        pads.forEach(function (p, n) { pad.appendChild(el('option', null, padId(it.bank, n) + ' · ' + (padEmpty(p) ? 'Empty' : padName(p)), { value: String(n) })); });
+      }
+      pad.value = String(it.pad);
+      var target = pads[it.pad];
+      setText($('nxitemadd'), !pads.length ? 'Add to pad' : (target && !padEmpty(target) ? 'Replace ' : 'Add to ') + padId(it.bank, it.pad));
+      $('nxitemadd').disabled = busy || !pads.length || !!x.off;
+      bank.disabled = pad.disabled = busy || !pads.length;
+    }
+    // Rename and Delete, and the two rows that stand in their place: the new name, and the question
+    var mayEdit = itemMayEdit(x);
+    $('nxitemedit').hidden = !mayEdit || it.naming || it.asking;
+    $('nxitemrename').hidden = !isFile(x);
+    $('nxitemrename').disabled = $('nxitemdelete').disabled = busy;
+    $('nxitemnamerow').hidden = !it.naming;
+    setText($('nxitemext'), extOf(x.label || x.id));
+    $('nxitemnamesave').disabled = $('nxitemnamecancel').disabled = $('nxitemname').disabled = busy;
+    $('nxitemask').hidden = !it.asking;
+    // the question names the file with its type and says, in its second line, what the delete breaks
+    var held = padsHolding(x).length, plays = libPlaying(x, (S.status && S.status.player) || {});
+    var what = 'Delete ' + (isFile(x) ? x.label : x.id) + '?';
+    var why = [plays ? 'Playing now' : '', held ? held + (held === 1 ? ' pad holds it' : ' pads hold it') : '', 'Cannot be undone'].filter(Boolean).join('. ') + '.';
+    setText($('nxitemaskwhat'), what);
+    $('nxitemaskwhat').title = what;
+    setText($('nxitemaskwhy'), why);
+    $('nxitemaskwhy').title = why;
+    $('nxitemkeep').disabled = $('nxitemdelyes').disabled = busy;
+    $('nxitemclose').disabled = busy;
+    var facts = itemFacts(it), box = $('nxitemfacts'), fkey = JSON.stringify(facts);
+    if (box.getAttribute('data-key') !== fkey) {
+      box.setAttribute('data-key', fkey);
+      box.textContent = '';
+      facts.forEach(function (f) {
+        var row = el('div', 'nx-row nx-fact');
+        row.appendChild(el('span', 'nx-fk', f[0]));
+        row.appendChild(el('span', 'nx-fv' + (f[2] ? ' ' + f[2] : ''), f[1]));
+        box.appendChild(row);
+      });
+    }
+  }
+  function itemOpen(x, from) {
+    if (L.item || P.sheet) return;
+    L.item = { x: x, from: from, info: null, naming: false, asking: false, busy: false, timer: null, bank: P.bank, pad: null };
+    itemSay('');
+    $('nxitemfacts').removeAttribute('data-key');
+    drawItem();
+    $('nxitem').hidden = false;
+    $('nxitemclose').focus({ preventScroll: true });
+    if (isFile(x)) {
+      var it = L.item;
+      api('POST', '/api/media/info', { name: x.id }).then(function (r) { if (L.item === it) { it.info = r; drawItem(); } });
+    }
+  }
+  function itemClose() {
+    var it = L.item;
+    if (!it || it.busy) return;          // a request on its way is not left: its answer is drawn
+    clearTimeout(it.timer);
+    L.item = null;
+    $('nxitem').hidden = true;
+    $('nxitemfacts').textContent = '';
+    $('nxitemfacts').removeAttribute('data-key');
+    drawLib();
+    var back = it.from && it.from.isConnected ? it.from : $('nxliblist').querySelector('[data-key="' + CSS.escape(it.x.key) + '"]');
+    (back || $('nxlibkinds').querySelector('[aria-pressed="true"]')).focus({ preventScroll: true });
+  }
+  // The cursor to a control of the item: the one asked for if it can take it, the opening Delete for the two of the
+  // question (gone once it ends), or else the item's first control, so it never drops to the page behind.
+  function itemFocus(want) {
+    var sheet = $('nxitem');
+    function takes(e) { return !!e && sheet.contains(e) && !e.disabled && e.getClientRects().length > 0; }
+    if ((want === $('nxitemdelyes') || want === $('nxitemkeep')) && !takes(want)) want = $('nxitemdelete');
+    var to = takes(want) ? want : Array.prototype.filter.call(sheet.querySelectorAll('button, select, input'), takes)[0];
+    if (to) to.focus({ preventScroll: true });
+  }
+  // One request of the item at a time; the node's refusal stays in the item's line with the item open. A refusal or
+  // a failure also ends a delete question, so a delete is always asked again. When the request ends, the cursor goes
+  // back to the control that was pressed (it was disabled meanwhile).
+  function itemPost(path, body, slowWords, done) {
+    var it = L.item;
+    if (!it || it.busy) return;
+    var pressed = document.activeElement;
+    it.busy = true;
+    itemSay('');
+    drawItem();
+    var slow = setTimeout(function () { itemSay(slowWords || WAITING); }, 1500);
+    api('POST', path, body).then(function (r) {
+      clearTimeout(slow);
+      it.busy = false;
+      if (L.item !== it) return;
+      if (!r.ok) {
+        clearTimeout(it.timer);
+        it.asking = false;
+        itemSay(r.data.error || 'Something went wrong', true);
+        drawItem();
+        itemFocus(pressed);
+        return;
+      }
+      done(r.data);
+      if (L.item === it) { drawItem(); itemFocus(pressed); }
+      poll();
+    });
+  }
+  $('nxitemclose').addEventListener('click', itemClose);
+  sheetKeys($('nxitem'), itemClose);
+  // Escape closes the item wherever the cursor is (on the page behind too), unless a request of it is on its way
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !L.item || L.item.busy || $('nxitem').hidden || $('nxitem').contains(e.target)) return;
+    e.preventDefault();
+    itemClose();
+  });
+  $('nxitemplay').addEventListener('click', function () {
+    var it = L.item;
+    if (!it) return;
+    var x = it.x, body = isFile(x) ? { file: x.id } : x.kind === 'ndi' ? { ndi: x.id } : x.kind === 'capture' ? { capture: { device: x.id, mode: $('nxitemmode').value } } : null;
+    var path = x.kind === 'shaders' ? '/api/shaders/play' : '/api/play';
+    itemPost(path, body || { id: x.id }, x.kind === 'ndi' || x.kind === 'capture' ? 'Connecting to ' + x.name + '...' : null, function () {
+      var how = isFile(x) ? transitionSaid((S.status && S.status.mix) || {}) : '';
+      itemClose();
+      say('Playing ' + x.name + (how ? ' (' + how + ')' : '') + '.');
+    });
+  });
+  $('nxitembank').addEventListener('change', function () { var it = L.item; if (!it) return; it.bank = parseInt($('nxitembank').value, 10) || 0; it.pad = null; drawItem(); });
+  $('nxitempad').addEventListener('change', function () { var it = L.item; if (!it) return; it.pad = parseInt($('nxitempad').value, 10) || 0; drawItem(); });
+  $('nxitemadd').addEventListener('click', function () {
+    var it = L.item;
+    if (!it || it.pad === null) return;
+    var x = it.x, id = padId(it.bank, it.pad), body = { bank: it.bank, index: it.pad, label: String(x.name).slice(0, 40) };
+    if (isFile(x)) { body.file = x.id; body.ending = 'loop'; } else if (x.kind === 'shaders') body.shader = x.id; else body.ndi = x.id;
+    itemPost('/api/pads', body, null, function (d) {
+      if (Array.isArray(d.banks)) padsGot(d);
+      drawPads();
+      itemClose();
+      say('Pad ' + id + ' now plays ' + body.label + '.');
+    });
+  });
+  $('nxitemrename').addEventListener('click', function () {
+    var it = L.item;
+    if (!it) return;
+    it.naming = true;
+    drawItem();
+    $('nxitemname').value = stem(it.x.label || it.x.id);
+    $('nxitemname').focus();
+    $('nxitemname').select();
+  });
+  function renameBack() { var it = L.item; if (!it) return; it.naming = false; drawItem(); $('nxitemrename').focus({ preventScroll: true }); }
+  function renameSend() {
+    var it = L.item;
+    if (!it || it.busy) return;
+    var x = it.x, ext = extOf(x.label || x.id), to = $('nxitemname').value.trim();
+    if (!to || to === stem(x.label || x.id)) return renameBack();
+    itemPost('/api/media/rename', { name: x.id, new: to + ext }, null, function () {
+      itemClose();
+      say(x.name + ' is now ' + to + '.');
+      libLoad();
+      loadPads();                          // pads that held the file follow it (the node renames them)
+    });
+  }
+  $('nxitemnamecancel').addEventListener('click', renameBack);
+  $('nxitemnamesave').addEventListener('click', renameSend);
+  $('nxitemname').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') { e.preventDefault(); renameSend(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renameBack(); }
+  });
+  // Delete asks in place, in the row it stands in; no answer in 20 seconds is a no, and says so, even while another
+  // request of the item is on its way. The confirming Delete stands away from where the opening Delete was (Keep is
+  // there) and takes no tap for ASK_GUARD_MS, so a double tap on Delete cannot delete before the question is read.
+  var ASK_GUARD_MS = 500;
+  function askBack(said) {
+    var it = L.item;
+    if (!it) return;
+    var had = $('nxitem').contains(document.activeElement) ? document.activeElement : null;
+    clearTimeout(it.timer);
+    it.asking = false;
+    drawItem();
+    if (said) itemSay(said);
+    if (!it.busy) itemFocus($('nxitemdelete'));
+    else if (had && had.getClientRects().length === 0) itemFocus(null);       // (the question's own button is gone)
+  }
+  $('nxitemdelete').addEventListener('click', function () {
+    var it = L.item;
+    if (!it || it.busy) return;
+    it.asking = true;
+    it.askedAt = Date.now();
+    drawItem();
+    clearTimeout(it.timer);
+    it.timer = setTimeout(function () { if (L.item === it && it.asking) askBack('Nothing was deleted.'); }, ASK_MS);
+    $('nxitemkeep').focus({ preventScroll: true });
+  });
+  $('nxitemkeep').addEventListener('click', function () { askBack('Nothing was deleted.'); });
+  $('nxitemdelyes').addEventListener('click', function () {
+    var it = L.item;
+    if (!it || !it.asking || it.busy || Date.now() - it.askedAt < ASK_GUARD_MS) return;
+    clearTimeout(it.timer);
+    var x = it.x, shader = x.kind === 'shaders';
+    itemPost(shader ? '/api/shaders' : '/api/media/delete', shader ? { action: 'delete', id: x.id } : { name: x.id }, null, function (d) {
+      it.asking = false;
+      itemClose();
+      var n = typeof d.pads_using === 'number' ? d.pads_using : 0;
+      say(x.name + ' deleted.' + (n ? ' ' + n + (n === 1 ? ' pad held it.' : ' pads held it.') : ''));
+      libLoad();
+    });
+  });
 
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).

@@ -2,8 +2,8 @@
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
-     status line, four tabs and the transport strip) and Play's Live page (the Now panel, banks of 16 pads and the
-     pad's source selector, D156 to D158). The classic panel (index.html) stays the default; this page is opened
+     status line, four tabs and the transport strip), Play's Live page (the Now panel, banks of 16 pads and the
+     pad's source selector, D156 to D158) and the Library with its item popup (D159). The classic panel (index.html) stays the default; this page is opened
      from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -71,8 +71,25 @@
       <div class="nx-mode" id="nxm-fx" hidden><p class="nx-note">FX comes in a later piece of the new panel.</p></div>
     </section>
     <section class="nx-screen" id="nx-library" role="tabpanel" aria-labelledby="nxtab-library" tabindex="-1" hidden>
-      <p class="nx-note">Library comes in a later piece of the new panel: clips, stills, inputs and shaders.</p>
-      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+      <div class="nx-lib" id="nxlib">
+        <div class="nx-rows nx-store" id="nxstore"><div class="nx-row"><span class="nx-n"><b id="nxstorename">Storage</b><i class="nx-m" id="nxstoreline">Reading...</i></span></div></div>
+        <div class="nx-seg nx-wide" id="nxlibkinds" role="group" aria-label="Kind">
+          <button type="button" data-k="clips" aria-pressed="true">Clips</button>
+          <button type="button" data-k="stills" aria-pressed="false">Stills</button>
+          <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
+          <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+        </div>
+        <div class="nx-pair" id="nxlibacts">
+          <button type="button" class="nx-btn nx-pri" id="nxlibadd">Add clips</button>
+          <button type="button" class="nx-btn" id="nxlibrefresh">Refresh</button>
+          <input type="file" id="nxlibfile" multiple hidden aria-label="Choose files to add">
+        </div>
+        <div class="nx-libline">
+          <div class="nx-padmsg" id="nxlibmsg" role="status" aria-live="polite"></div>
+          <div class="nx-bar" aria-hidden="true"><i id="nxlibbar"></i></div>
+        </div>
+        <div class="nx-rows" id="nxliblist"></div>
+      </div>
     </section>
     <section class="nx-screen" id="nx-control" role="tabpanel" aria-labelledby="nxtab-control" tabindex="-1" hidden>
       <p class="nx-note">Control comes in a later piece of the new panel: presets and projectors.</p>
@@ -135,6 +152,38 @@
     <label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset"><span>Preset</span><select id="nxpadpreset"></select></label>
     <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
+  </div>
+  <div class="nx-sheet" id="nxitem" role="dialog" aria-modal="true" aria-labelledby="nxitemhead" hidden>
+    <div class="nx-hd">
+      <div class="nx-n"><h2 class="nx-et" id="nxitemhead">Clip</h2><i id="nxitemkind">Clip</i></div>
+      <button type="button" class="nx-btn" id="nxitemclose">Close</button>
+    </div>
+    <div class="nx-hd nx-padrow" id="nxitemplayrow">
+      <select id="nxitemmode" aria-label="Picture size" hidden></select>
+      <button type="button" class="nx-btn nx-pri nx-grow" id="nxitemplay">Play now</button>
+    </div>
+    <div class="nx-hd nx-padrow" id="nxitemaddrow" role="group" aria-label="Add to a pad">
+      <select id="nxitembank" aria-label="Bank"></select>
+      <select class="nx-grow" id="nxitempad" aria-label="Pad"></select>
+      <button type="button" class="nx-btn" id="nxitemadd">Add to pad</button>
+    </div>
+    <div class="nx-hd nx-padrow" id="nxitemedit">
+      <button type="button" class="nx-btn nx-grow" id="nxitemrename">Rename</button>
+      <button type="button" class="nx-btn nx-danger nx-grow" id="nxitemdelete">Delete</button>
+    </div>
+    <div class="nx-hd nx-padrow" id="nxitemnamerow" hidden>
+      <input type="text" class="nx-grow" id="nxitemname" aria-label="New name" autocomplete="off" spellcheck="false">
+      <span class="nx-ext" id="nxitemext"></span>
+      <button type="button" class="nx-btn" id="nxitemnamecancel">Cancel</button>
+      <button type="button" class="nx-btn nx-pri" id="nxitemnamesave">Rename</button>
+    </div>
+    <div class="nx-hd nx-padrow nx-ask" id="nxitemask" role="group" aria-labelledby="nxitemaskq" hidden>
+      <button type="button" class="nx-btn nx-danger" id="nxitemdelyes">Delete</button>
+      <span class="nx-q" id="nxitemaskq"><b id="nxitemaskwhat">Delete?</b><i id="nxitemaskwhy">Cannot be undone.</i></span>
+      <button type="button" class="nx-btn nx-keep" id="nxitemkeep">Keep</button>
+    </div>
+    <div class="nx-padmsg" id="nxitemmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll"><div class="nx-rows" id="nxitemfacts"></div></div>
   </div>
 </div>
 <noscript>nxlx.mastercontrol needs JavaScript. The classic panel is at the node&#39;s address.</noscript>

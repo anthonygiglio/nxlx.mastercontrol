@@ -234,12 +234,41 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx .nx-btn:disabled { opacity: .5; }
 .nx-hd .nx-n i { overflow-wrap: anywhere; }
 .nx-padrow { min-height: 46px; }
-.nx-q { flex: 1 1 auto; min-width: 0; font: 600 14px/18px var(--nx-sans); }
+/* a delete question: two lines of their own height, each cut with an ellipsis, so a long name never grows the row;
+   the confirming Delete stands first and Keep last, where the opening Delete was, so a second tap there keeps */
+.nx-q { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.nx-q b, .nx-q i { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-q b { height: 18px; font: 600 14px/18px var(--nx-sans); }
+.nx-q i { height: 16px; font: 500 12px/16px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
+.nx .nx-hd .nx-btn.nx-keep { min-width: 96px; }
 .nx-sl.nx-off { visibility: hidden; }      /* (the preset row off Shaders: its room is kept, so the list does not move) */
 .nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-padmsg.nx-err { color: var(--nx-problem); }
 .nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
 .nx .nx-row:disabled { opacity: .5; }
+
+/* -- Library: where the files are, the kinds, Add and Refresh at the top, a line kept for what Add says, the list -- */
+.nx-lib { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-store .nx-n i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-pair { display: flex; gap: 8px; min-width: 0; }
+.nx .nx-pair .nx-btn { flex: 1 1 0; min-width: 0; align-self: stretch; }
+.nx .nx-btn.nx-off { visibility: hidden; }       /* (Add on Inputs: its room is kept, so Refresh does not move) */
+.nx-libline { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nx .nx-chip.nx-live { border-color: var(--nx-live); color: var(--nx-live); }
+/* the opened item (a popup, as the source selector): its controls at the top, what the node says of it under them */
+.nx-grow { flex: 1 1 auto; min-width: 0; }
+.nx .nx-hd .nx-btn.nx-grow { flex: 1 1 0; }
+.nx input[type="text"] {
+  min-height: 44px; min-width: 0; padding: 0 10px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
+  font: 500 16px/20px var(--nx-sans); color: var(--nx-text);
+}
+.nx input[type="text"]:disabled { opacity: .5; }
+.nx-ext { flex: none; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-3); }
+.nx #nxitem .nx-hd { gap: 8px; }
+.nx .nx-row.nx-fact { min-height: 44px; align-items: baseline; padding-top: 12px; padding-bottom: 12px; }
+.nx-fk { flex: none; width: 72px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-3); }
+.nx-fv { flex: 1 1 auto; min-width: 0; font: 500 14px/18px var(--nx-sans); overflow-wrap: anywhere; }
+.nx-fv.nx-warn { color: var(--nx-attention); }
 
 /* -- wider panels (from 760, the line of the mock-up for a tablet): the Now panel is one band with Transition and
       Volume always in view, and the pads are as large as the height allows, so that the sixteen stay in view -- */
@@ -256,4 +285,7 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   #nxm-live { align-self: center; width: 100%; max-width: max(320px, calc((100vh - 560px) * 1.25)); max-width: max(320px, calc((100dvh - 560px) * 1.25)); }
   .nx-pad b { padding: 2px 8px; font: 600 14px/20px var(--nx-sans); }
   .nx-pad .nx-pv { bottom: 24px; }
+  /* Library: the kinds and the two buttons on one line, as the mock-up has them */
+  .nx-lib { display: grid; grid-template-columns: minmax(0, 1fr) 296px; column-gap: 24px; row-gap: 12px; align-items: center; }
+  .nx-lib > .nx-store, .nx-lib > .nx-libline, .nx-lib > #nxliblist { grid-column: 1 / -1; }
 }

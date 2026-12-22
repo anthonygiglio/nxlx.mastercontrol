@@ -1929,7 +1929,7 @@ class Engine:
         return self.state()
 
     def api_set(self, body, device, client):
-        """One change (full access): {"action": "upload", "name", "source", "replace"?}, {"action": "delete", "id"},
+        """One change (an Operator or an Owner, D80): {"action": "upload", "name", "source", "replace"?}, {"action": "delete", "id"},
         {"action": "vibes", "id", "on"} (in or out of the Vibes rotation), {"action": "config", "dwell"?, "vary"?,
         "height"?}."""
         self._need()
