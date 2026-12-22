@@ -45,8 +45,8 @@
   `tests/test_pads_sixteen.py` asserts it.
 - **Run on the development machine (WSL, Python 3, mpv, Chromium of Playwright):** the unit suite in CI's four parts,
   side by side: 5,845 tests, about 13 minutes a part, three failures, the three tests above; those modules pass
-  whole after the change. `node tests/ui/panel.test.js` passed with both new-panel steps in it, before the
-  autostart limit and the three test changes; `tests/ui/next-live.js` and `next-frame.js` were run alone after.
+  whole after the change. `node tests/ui/panel.test.js` passed on the finished tree, with both new-panel steps in
+  it; `tests/ui/next-live.js` and `next-frame.js` also pass run alone.
 - **Not tested:** on a phone, a tablet, the FireTab launcher or in Safari or Firefox; on a node; over https; with a
   real finger (the holds are mouse presses and made-up pointer events in Chromium); with NDI sources, a render cue or
   a media drive on the node (the harness has none: Inputs was seen only as the node's "switch NDI on" sentence);
