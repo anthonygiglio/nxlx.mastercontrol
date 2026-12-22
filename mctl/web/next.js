@@ -55,7 +55,7 @@
 
   function $(id) { return document.getElementById(id); }
   var root = $('nx');
-  var S = { status: null, device: null, health: null, failures: 0, away: false, tab: 'play', msg: '', leaving: false, changed: 0 };
+  var S = { status: null, device: null, health: null, healthWhy: '', failures: 0, away: false, tab: 'play', msg: '', leaving: false, changed: 0 };
 
   // el('i', 'nx-m', 'text', { href: ... }): an element with a class, its words and its attributes
   function el(tag, cls, text, attrs) {
@@ -237,7 +237,13 @@
   }
   function askHealth() {
     if (document.visibilityState === 'hidden' || S.leaving || !S.device) return Promise.resolve();
-    return api('GET', '/api/health').then(function (r) { if (r.ok) { S.health = r.data; draw(); } });
+    return api('GET', '/api/health').then(function (r) {
+      if (r.ok) { S.health = r.data; S.healthWhy = ''; draw(); return; }
+      // not read: Needs attention says so in place of "Checking..." (the last answer, if any, still stands), and the
+      // next try is the 10-second one
+      S.healthWhy = (sentence(r.data.error || 'The health could not be read') + '.').replace(/\.\.$/, '.');
+      drawCtl();
+    });
   }
 
   // ---- the tabs -------------------------------------------------------------
@@ -2358,7 +2364,7 @@
   // Running the room (D161): what needs attention, the presets and the projectors, from what the node has today.
   //   Needs attention: the node's own sentences from GET /api/health (power, temperature, the player, its helpers,
   //   storage, the projectors' warnings; OSC open for an Owner), and every projector that does not answer (GET
-  //   /api/projectors), with Try again (POST /api/projector {id, action: state}) for an Operator and an Owner.
+  //   /api/projectors), that one with Try again (POST /api/projector {id, action: state}) for an Operator and an Owner.
   //   Presets: the Room's scenes (GET /api/room), applied with POST /api/room/scene {scene}; they are made in Setup.
   //   Projectors: each with its state and On and Off (POST /api/projector {id, action}), and All on and All off
   //   ({id: all}); All off asks first, in place, as a delete does in the Library.
@@ -2414,6 +2420,9 @@
   // One request a control at a time. The control shows at once that it was pressed and what it waits for; the node's
   // answer is said at the control and in the status line; a refusal stays there until the control is pressed again.
   // A Guest's switch-off is answered 409 with a token: ask is the question to put first (true: it was asked already).
+  // The question is said in the status line too and its row brought into view (the control pressed may be far above
+  // it). It is not put while Control is not shown, and a question already open is left as it is.
+  var NOT_SENT = 'Not sent: answer the open question first.';
   function ctlSend(key, path, body, tell, done, ask, token) {
     C.busy[key] = true;
     drawCtl();
@@ -2423,8 +2432,12 @@
       var c = r.data && r.data.confirm;
       if (r.status === 409 && c && typeof c.token === 'string' && !token && ask) {
         if (ask === true) return ctlSend(key, path, body, tell, done, null, c.token);
+        if (S.tab !== 'control') { tell(null); say(ask.no); return; }
+        if (C.ask) { tell(timed([NOT_SENT, true])); drawCtl(); return; }
         tell(null);
         ctlAskOpen(ask, function () { ctlSend(key, path, body, tell, done, null, c.token); });
+        say(ask.what);
+        $('nxallask').scrollIntoView({ block: 'nearest' });       // (a deliberate scroll to the question: nothing moves in the page)
         drawCtl();
         return;
       }
@@ -2436,14 +2449,20 @@
       ctlLoad();
     });
   }
-  // what a press said, kept for a while when it went well and until the next press when it did not
+  // what a press said, kept for a while when it went well and until the next press when it did not; a refusal of the
+  // page's own (timed) goes after the same while
   function keepSaid(store, k, words) {
     store[k] = words;
-    if (words && !words[1]) setTimeout(function () { if (store[k] === words) { store[k] = null; drawCtl(); } }, SAID_MS);
+    if (words && (!words[1] || words.timed)) setTimeout(function () { if (store[k] === words) { store[k] = null; drawCtl(); } }, SAID_MS);
   }
+  function timed(words) { words.timed = true; return words; }
+  // A refusal for this device's role (it watches, the room is locked, remote support): still() says the reason as it
+  // holds now; once it no longer gives the same words the refusal goes, and it goes after SAID_MS in any case.
+  function roleSaid(why, still) { var w = timed([why, true]); w.still = still; return w; }
+  function stale(store, k) { var w = store[k]; if (w && w.still && w.still() !== w[0]) store[k] = null; }
 
   // ---- what needs attention ----
-  function ctlNeeds() {                    // [{key, name, text, bad, proj}] or null before the node has said
+  function ctlNeeds() {                    // [{key, name, text, bad, proj, silent}] or null before the node has said
     var d = S.health;
     if (!d) return null;
     var out = [], troubled = function (x) { return !!x && (x.state === 'warn' || x.state === 'bad') && !!x.text; };
@@ -2458,14 +2477,20 @@
     var silent = {};
     ((C.projs && C.projs.projectors) || []).forEach(function (p) {
       var st = p.status || {};
-      if (st.ok === false) { silent[p.id] = true; out.push({ key: 'proj-' + p.id, name: String(p.name), text: 'No answer: ' + String(st.error || 'no reply') + '.', bad: true, proj: p.id }); }
+      if (st.ok === false) { silent[p.id] = true; out.push({ key: 'proj-' + p.id, name: String(p.name), text: 'No answer: ' + String(st.error || 'no reply') + '.', bad: true, proj: p.id, silent: true }); }
     });
     (d.projectors || []).forEach(function (x) { if (troubled(x) && !silent[x.id]) out.push({ key: 'proj-' + x.id, name: String(x.name), text: String(x.text), bad: x.state === 'bad', proj: x.id }); });
     return out.sort(function (a, b) { return (b.bad ? 1 : 0) - (a.bad ? 1 : 0); });
   }
   function drawNeeds() {
     var box = $('nxneedslist'), list = ctlNeeds(), live = canLive();
-    var key = JSON.stringify([list, live, C.needSaid, Object.keys(C.busy)]);
+    // what Try again said is kept only while its row is there with the sentence it was pressed on: an old error never
+    // covers a new sentence of the node's
+    Object.keys(C.needSaid).forEach(function (k) {
+      var w = C.needSaid[k], x = (list || []).filter(function (y) { return y.key === k; })[0];
+      if (!w || !x || x.text !== w.text) delete C.needSaid[k];
+    });
+    var key = JSON.stringify([list, live, C.needSaid, Object.keys(C.busy), S.healthWhy]);
     if (box.getAttribute('data-key') === key) return;
     var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
     box.setAttribute('data-key', key);
@@ -2473,7 +2498,7 @@
     box.classList.toggle('nx-some', !!list && list.length > 0);
     if (!list || !list.length) {
       var calm = el('div', 'nx-row');
-      calm.appendChild(words([[''], [list ? 'Nothing needs attention.' : 'Checking...']]));
+      calm.appendChild(words([[''], list ? ['Nothing needs attention.'] : S.healthWhy ? [S.healthWhy, 'nx-err'] : ['Checking...']]));
       box.appendChild(calm);
       return;
     }
@@ -2484,7 +2509,9 @@
       n.appendChild(el('b', null, x.name));
       n.appendChild(el('i', said ? (said[1] ? 'nx-err' : null) : x.bad ? 'nx-err' : 'nx-warn', line, { title: line }));
       row.appendChild(n);
-      if (x.proj && live) {                // (asking a projector again is an Operator's: the node takes no "state" from a Guest)
+      // Try again only for a projector that does not answer (one that answers with a warning has nothing to ask again);
+      // asking a projector again is an Operator's: the node takes no "state" from a Guest
+      if (x.silent && live) {
         var busy = !!C.busy['n' + x.proj];
         var b = el('button', 'nx-btn' + (busy ? ' nx-busy' : ''), busy ? 'Asking...' : 'Try again', { type: 'button', id: id + '-again', 'aria-label': 'Try ' + x.name + ' again' });
         b.addEventListener('click', function () { needAgain(x); });
@@ -2497,7 +2524,8 @@
   function needAgain(x) {
     if (C.busy['n' + x.proj]) return;
     C.needSaid[x.key] = ['Asking ' + x.name + '...'];
-    ctlSend('n' + x.proj, '/api/projector', { id: x.proj, action: 'state' }, function (w) { keepSaid(C.needSaid, x.key, w); }, function (d) {
+    C.needSaid[x.key].text = x.text;
+    ctlSend('n' + x.proj, '/api/projector', { id: x.proj, action: 'state' }, function (w) { if (w) w.text = x.text; keepSaid(C.needSaid, x.key, w); }, function (d) {
       var res = (d.results || {})[x.proj] || {};
       askHealth();
       return res.ok ? [x.name + ' answers' + (res.power ? ': ' + (POWER_WORDS[res.power] || res.power).toLowerCase() : '') + '.'] : [x.name + ': ' + String(res.error || 'no answer') + '.', true];
@@ -2561,6 +2589,7 @@
       if (focused && $(focused)) $(focused).focus({ preventScroll: true });
     }
     // the line under the presets: what this page's press said, else how the node says the last preset is going
+    stale(C, 'presetSaid');
     var said = C.presetSaid, text = said ? said[0] : job ? String(job.name) + (job.running ? ' (working): ' : ': ') + String(job.text) : '';
     var line = $('nxpresetmsg');
     setText(line, text);
@@ -2569,12 +2598,12 @@
   }
   function presetApply(s) {
     var why = presetWhyNot(s);
-    if (why) { C.presetSaid = [why, true]; drawPresets(); return say(why, true); }
+    if (why) { keepSaid(C, 'presetSaid', roleSaid(why, function () { return presetWhyNot(s); })); drawPresets(); return say(why, true); }
     if (C.busy['p' + s.id]) return;
     C.presetSaid = ['Applying ' + s.name + '...'];
-    ctlSend('p' + s.id, '/api/room/scene', { scene: s.id }, function (w) { C.presetSaid = w && w[1] ? w : null; }, function (d) {
+    ctlSend('p' + s.id, '/api/room/scene', { scene: s.id }, function (w) { if (w && w[1]) keepSaid(C, 'presetSaid', w); else C.presetSaid = null; }, function (d) {
       return [String(d.name || s.name) + ': started.'];
-    }, { what: 'Apply ' + s.name + '?', why: 'It switches projectors off.', yes: 'Apply', no: 'Nothing was applied.', from: 'nxpreset-' + s.id });
+    }, { what: 'Apply ' + s.name + '?', why: 'It switches projectors off.', yes: 'Apply', keep: 'Cancel', no: 'Nothing was applied.', from: 'nxpreset-' + s.id });
   }
 
   // ---- projectors ----
@@ -2603,6 +2632,7 @@
       var w = C.said[p.id];
       if (w && w[1] && w.power !== undefined && w.power !== (p.status || {}).power) C.said[p.id] = null;
     });
+    Object.keys(C.said).forEach(function (k) { stale(C.said, k); });      // (one for the role, once its reason is gone)
     var key = JSON.stringify([note, watch, remote, list.map(function (p) { return [p.id, p.name, projState(p), (p.status || {}).power, C.said[p.id] || null, !!C.busy['j' + p.id]]; })]);
     if (box.getAttribute('data-key') === key) return;
     var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
@@ -2633,8 +2663,8 @@
     if (focused && $(focused)) $(focused).focus({ preventScroll: true });
   }
   function projPress(p, on) {
-    var why = ctlWatch() || (!on && ctlRemote() ? REMOTE_OFF : '');
-    if (why) { C.said[p.id] = [why, true]; drawProjs(); return say(why, true); }
+    var still = function () { return ctlWatch() || (!on && ctlRemote() ? REMOTE_OFF : ''); }, why = still();
+    if (why) { keepSaid(C.said, p.id, roleSaid(why, still)); drawProjs(); return say(why, true); }
     if (C.busy['j' + p.id]) return;
     C.said[p.id] = [on ? 'Turning on...' : 'Turning off...'];
     ctlSend('j' + p.id, '/api/projector', { id: p.id, action: on ? 'on' : 'off' }, function (w) {
@@ -2642,7 +2672,7 @@
       if (w) keepSaid(C.said, p.id, w); else C.said[p.id] = null;
     }, function () {
       return [String(p.name) + (on ? ': turning on.' : ': turning off. About a minute to cool.')];
-    }, { what: 'Turn off ' + p.name + '?', why: 'About a minute to cool before it can come on again.', yes: 'Turn off', no: 'Nothing was turned off.', from: 'nxproj-' + p.id + '-off' });
+    }, { what: 'Turn off ' + p.name + '?', why: 'About a minute to cool before it can come on again.', yes: 'Turn off', keep: 'Keep on', no: 'Nothing was turned off.', from: 'nxproj-' + p.id + '-off' });
   }
   // All on and All off: every projector on the list at once ({id: all}); the line under them says what each did.
   function allWhyNot(off) {
@@ -2658,6 +2688,7 @@
   }
   function drawAll() {
     var on = $('nxallon'), off = $('nxalloff'), q = C.ask;
+    stale(C, 'allSaid');
     [[on, allWhyNot(false)], [off, allWhyNot(true)]].forEach(function (x) {
       x[0].classList.toggle('nx-na', !!x[1]);
       if (x[1]) x[0].setAttribute('aria-disabled', 'true'); else x[0].removeAttribute('aria-disabled');
@@ -2675,6 +2706,7 @@
       setText($('nxallaskwhy'), q.q.why);
       $('nxallaskwhy').title = q.q.why;
       setText($('nxallyes'), q.q.yes);
+      setText($('nxallkeep'), q.q.keep);   // (the question's own: Keep on for a projector, Cancel for a preset)
     }
     var said = C.allSaid, line = $('nxprojmsg');
     setText(line, said ? said[0] : '');
@@ -2687,18 +2719,20 @@
     C.allSaid = [on ? 'Turning on every projector...' : 'Turning off every projector...'];
     ctlSend(k, '/api/projector', { id: 'all', action: on ? 'on' : 'off' }, function (w) { if (w) keepSaid(C, 'allSaid', w); }, function (d) { return allSaid(d, on); }, on ? null : true);
   }
-  $('nxallon').addEventListener('click', function () {
-    var why = allWhyNot(false);
-    if (why) { C.allSaid = [why, true]; drawAll(); return say(why, true); }
-    allSend(true);
-  });
+  function allRefused(off) {
+    var still = function () { return allWhyNot(off); }, why = still();
+    if (!why) return false;
+    keepSaid(C, 'allSaid', roleSaid(why, still));
+    drawAll();
+    say(why, true);
+    return true;
+  }
+  $('nxallon').addEventListener('click', function () { if (!allRefused(false)) allSend(true); });
   $('nxalloff').addEventListener('click', function () {
-    var why = allWhyNot(true);
-    if (why) { C.allSaid = [why, true]; drawAll(); return say(why, true); }
-    if (C.busy.alloff) return;
+    if (allRefused(true) || C.busy.alloff) return;
     var n = projList().length;
     ctlAskOpen({ what: n === 1 ? 'Turn off the projector?' : 'Turn off all ' + n + ' projectors?', why: (n === 1 ? 'It needs' : 'They need') + ' about a minute to cool.',
-      yes: 'Turn off', no: 'Nothing was turned off.', from: 'nxalloff' }, function () { allSend(false); });
+      yes: 'Turn off', keep: 'Keep on', no: 'Nothing was turned off.', from: 'nxalloff' }, function () { allSend(false); });
   });
 
   // The question, in place of All on and All off: the confirming button first, Keep where All off was, so a second

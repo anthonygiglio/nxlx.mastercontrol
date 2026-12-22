@@ -20,3 +20,15 @@
   taken out once and the browser test failed each time.
 - **Not tested:** real projectors, a real phone's touch, a real remote support session (faked in the page), the
   Room's job running for a long time.
+- **After review:** a refusal for the role (watching, the lock, remote support) goes after 5 seconds and at once when
+  its reason is gone, so it no longer hides a projector's state or the Room's job line. A Guest's switch-off question
+  is said in the status line and brought into view; one that comes back after Control was left is not put, and one
+  that comes while another is open leaves it and says at its row that it was not sent. The question carries its own
+  keep label (Keep on, Cancel for a preset). Needs attention's sentences wrap. Try again only on a projector that does
+  not answer; what it said goes when its row or the node's sentence changes. A health not read is said in place of
+  "Checking...". Both lists are groups for screen readers. Tests added for each (each taken out once and the test
+  failed), and for a Guest's All off and switch-off preset, Escape, leaving the tab with the question up, "1 of 2 did
+  not take it" and no reads while another tab is shown; the console forgives a 409, 502 or 500 only in the step that
+  makes one, and the guard's early click comes straight after the question shows. Not tested: a Guest's confirmed
+  preset and All off on the node itself (the node carries out one Guest switch-off a device in five minutes, so the
+  test answers those confirmed requests; the real token is proven with one projector).

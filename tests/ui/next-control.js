@@ -11,21 +11,29 @@
 //
 // What is held: two projectors of its own (the harness's first fake, on, with a filter warning, and its fifth, in
 // standby) and a group and three presets of its own. At 390 x 844 Control has Needs attention (the node's own
-// sentence for the filter, Try again sends {action: state}), the presets as buttons with what each does, and a row a
-// projector with its state and On and Off; the targets are 44 px and more, 56 for the live ones. On and Off of each
-// projector go to POST /api/projector and the fake projector really switches; the state line changing moves nothing
-// (the bounding boxes of every part before and after). A preset goes to POST /api/room/scene, the fake projectors
-// follow it and the preset is drawn pressed with the node's words under it. All on switches both. All off asks in place
-// first: the question stands in the room of the two buttons (the same box), Keep where All off was, so a double tap
-// keeps; the confirming Turn off takes no tap for half a second; 20 seconds with no answer is a no. A refusal (a
-// projector that does not answer, faked) is said at its row and in the status line and stays. A projector that does
-// not answer (faked) is in Needs attention with Try again, and takes no power command. Through remote support (faked)
-// Off, All off and a preset that switches projectors off are not given, say why and send nothing. An Operator has
-// every control; a Guest (a real one) applies a preset and switches a projector, has no Try again, and its switch-off
-// asks first and is sent with the node's confirm token; with the room locked the Guest watches and a tap says so and
-// sends nothing. At 1440 the presets stand beside the projectors with Needs attention across the top; 820 fits too.
-// None of it breaks the page's policy. Everything it added is removed, the modules and the lock are put back, and the
-// two fake projectors are switched back as they were.
+// sentence for the filter, with no Try again: that projector answers; a long sentence wraps), the presets as buttons
+// with what each does, and a row a projector with its state and On and Off; the two lists are groups named by their
+// captions; the targets are 44 px and more, 56 for the live ones. On and Off of each projector go to POST
+// /api/projector and the fake projector really switches; the state line changing moves nothing (the bounding boxes of
+// every part before and after). A preset goes to POST /api/room/scene, the fake projectors follow it and the preset is
+// drawn pressed with the node's words under it. All on switches both; some not taking it (faked) is said as "1 of 2
+// did not take it" with the first by name. All off asks in place first: the question stands in the room of the two
+// buttons (the same box), Keep where All off was, so a double tap keeps; the confirming Turn off takes no tap for half a
+// second; 20 seconds with no answer is a no; Escape is Keep. A refusal (a projector that does not answer, faked) is said
+// at its row and in the status line and stays. A projector that does not answer (faked) is in Needs attention with Try
+// again, and takes no power command; an error of Try again goes when the node's sentence for the row changes. The 2 s
+// read is not made while another tab is shown. The health not read (faked) is said in Needs attention, and read again.
+// Through remote support (faked) Off, All off and a preset that switches projectors off are not given, say why and send
+// nothing. An Operator has every control; a Guest (a real one) applies a preset and switches a projector, has no Try
+// again, and its switch-off asks first, said in the status line and brought into view, and is sent with the node's
+// confirm token; a question that comes late does not replace one open, and none is put while Control is not shown;
+// leaving Control ends a question; a Guest's preset that switches projectors off asks with Cancel; a Guest's All off
+// sends the token after the page's own question (those confirmed requests answered by the test: the node carries out
+// one Guest switch-off a device in five minutes). With the room locked the Guest watches and a tap says so, sends
+// nothing, and the refusal goes after a while, and at once when the lock is lifted. At 1440 the presets stand beside
+// the projectors with Needs attention across the top; 820 fits too. None of it breaks the page's policy, and the
+// console has no refusal but in the steps that make one. Everything it added is removed, the modules and the lock are
+// put back, and the two fake projectors are switched back as they were.
 'use strict';
 
 const assert = require('assert');
@@ -94,11 +102,16 @@ async function check(o) {
   const { browser, base, cookies, ports } = o;
   assert(Array.isArray(ports) && ports.length >= 5, 'the harness\'s projector ports are given');
   const problems = [];
-  // the refusals made on purpose: a faked 502, the Guest's first request of a switch-off (409), the node's 403 for a lock
-  const expected = /the server responded with a status of (409 \(Conflict\)|502 \(Bad Gateway\)|403 \(Forbidden\))/;
+  // The refusals made on purpose (a faked 502 or 500, the Guest's first request of a switch-off, 409) are forgiven in
+  // the console only while the step that makes them runs, and only those codes.
+  let allow = null;
   const watch = (pg, who) => {
-    pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
+    pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !(allow && allow.test(m.text()))) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
+  };
+  const expecting = async (codes, step) => {
+    allow = new RegExp('the server responded with a status of (' + codes.join('|') + ') \\(');
+    try { return await step(); } finally { await pause(300); allow = null; }
   };
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
   await ctx.addCookies(cookies);
@@ -196,9 +209,28 @@ async function check(o) {
     assert.strictEqual(await text(page, needA + ' b'), NA);
     assert(/Warning: filter\./.test(await text(page, needA + ' i')), 'the node\'s words for the filter: ' + await text(page, needA + ' i'));
     assert.strictEqual(await page.getAttribute('#nxneedslist', 'class'), 'nx-rows nx-needs nx-some');
-    await page.click(needA + '-again');
-    await says(NA + ' answers: on.');
-    assert.deepStrictEqual(taken(), [['/api/projector', { id: A, action: 'state' }]]);
+    assert.strictEqual(await page.locator(needA + '-again').count(), 0, 'a projector that answers, with a warning, has no Try again');
+    // the two lists are groups named by their captions
+    assert.deepStrictEqual(await page.evaluate(() => ['nxneedslist', 'nxprojs'].map((id) => [document.getElementById(id).getAttribute('role'), document.getElementById(id).getAttribute('aria-labelledby')])),
+      [['group', 'nxneedscap'], ['group', 'nxprojcap']]);
+    // the node's sentences wrap in Needs attention (the part that grows with what the node says): none is cut
+    const LONG = 'Warning: filter. Clean or replace the filter soon, the projector runs hot and may switch itself off during a show.';
+    const longer = async (route) => {
+      const res = await route.fetch();
+      const d = await res.json();
+      (d.projectors || []).forEach((x) => { if (x.id === A) x.text = LONG; });
+      await route.fulfill({ response: res, json: d });
+    };
+    await page.route('**/api/health', longer);
+    await page.click('#nxtab-play');                 // (the health is asked again when Control is shown)
+    await page.click('#nxtab-control');
+    await shown(page, needA + ' i', LONG, 'the long sentence');
+    const cut = await page.evaluate((sel) => { const e = document.querySelector(sel), s = getComputedStyle(e); return { h: e.getBoundingClientRect().height, ws: s.whiteSpace, over: e.scrollWidth > e.clientWidth + 1 }; }, needA + ' i');
+    assert(cut.h > 30 && cut.ws !== 'nowrap' && !cut.over, 'a long sentence of the node wraps in Needs attention: ' + JSON.stringify(cut));
+    await page.unroute('**/api/health', longer);
+    await page.click('#nxtab-play');
+    await page.click('#nxtab-control');
+    await until(async () => (await text(page, needA + ' i')) !== LONG || 'still the long one', 'the node\'s own sentence again');
     // all of it on the phone, nothing wider than the window, the targets of their size
     assert.deepStrictEqual(await page.evaluate(sizes), [], 'Control at 390');
 
@@ -229,10 +261,12 @@ async function check(o) {
 
     // -- a refusal is said at its row and in the status line, and stays --
     const late = (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'the projector did not answer in time' }) });
-    await page.route('**/api/projector', late);
-    await page.click('#nxproj-' + B + '-on');
-    await says('The projector did not answer in time.');
-    await page.unroute('**/api/projector', late);
+    await expecting(['502'], async () => {
+      await page.route('**/api/projector', late);
+      await page.click('#nxproj-' + B + '-on');
+      await says('The projector did not answer in time.');
+      await page.unroute('**/api/projector', late);
+    });
     assert.strictEqual(await text(page, '#nxproj-' + B + ' i'), 'The projector did not answer in time.');
     assert.strictEqual(await page.getAttribute('#nxproj-' + B + ' i', 'class'), 'nx-m nx-err');
     await pause(6500);
@@ -266,21 +300,30 @@ async function check(o) {
     assert.strictEqual(await power(0) + await power(4), '11', 'and switched nothing');
     await page.click('#nxalloff');
     await page.waitForSelector('#nxallask:not([hidden])');
+    await page.click('#nxallyes');                   // (straight after the question shows: not taken; measured after)
+    assert.strictEqual(await page.isVisible('#nxallask'), true, 'the confirm takes no tap in its first half second');
+    assert.deepStrictEqual(taken(), []);
     assert.strictEqual(await page.isHidden('#nxall'), true, 'the question stands in the place of the two buttons');
     const askBox = (await box('nxallask')).map(Math.round);
     assert.deepStrictEqual(askBox, pairBox, 'the question has the room of the two buttons');
     const keepAt = await box('nxallkeep').then((k) => [(k[0] + k[1]) / 2, (k[2] + k[3]) / 2]);
     assert(keepAt[0] >= offAt[0] && keepAt[0] <= offAt[1] && keepAt[1] >= offAt[2] && keepAt[1] <= offAt[3], 'Keep is where All off was: ' + JSON.stringify([offAt, keepAt]));
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxallkeep');
     const n = (await get('/api/projectors')).projectors.length;
     assert.strictEqual(await text(page, '#nxallaskwhat'), n === 1 ? 'Turn off the projector?' : 'Turn off all ' + n + ' projectors?');
-    await page.click('#nxallyes');                   // (at once: not taken)
-    assert.strictEqual(await page.isVisible('#nxallask'), true, 'the confirm takes no tap in its first half second');
-    assert.deepStrictEqual(taken(), []);
+    assert.strictEqual(await text(page, '#nxallkeep'), 'Keep on');
     await page.waitForSelector('#nxallask', { state: 'hidden', timeout: 25000 });
     assert.strictEqual(await status(), 'Nothing was turned off.', 'no answer in 20 seconds is a no');
     assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxalloff');
     assert.deepStrictEqual(taken(), []);
+    // Escape is Keep; the question opens with the focus on Keep
+    await page.click('#nxalloff');
+    await page.waitForSelector('#nxallask:not([hidden])');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxallkeep');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#nxallask', { state: 'hidden', timeout: 5000 });
+    await says('Nothing was turned off.');
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxalloff', 'Escape gives the focus back to All off');
+    assert.deepStrictEqual(taken(), [], 'Escape sent nothing');
     await page.click('#nxalloff');
     await page.waitForSelector('#nxallask:not([hidden])');
     await pause(600);
@@ -295,19 +338,61 @@ async function check(o) {
     assert.deepStrictEqual(taken(), [['/api/projector', { id: 'all', action: 'on' }]]);
     await powered(0, '1', 'All on switched A on');
     await powered(4, '1', 'and B');
+    // some took it and some did not (faked): how many did not, and the first by name
+    const partly = (route) => {
+      if ((route.request().postDataJSON() || {}).id !== 'all') return route.continue();
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ results: { [A]: { ok: true, power: 'on' }, [B]: { ok: false, error: 'no answer in time' } } }) });
+    };
+    await page.route('**/api/projector', partly);
+    await page.click('#nxallon');
+    await says('1 of 2 did not take it. ' + NB + ': no answer in time.');
+    assert.strictEqual(await text(page, '#nxprojmsg'), '1 of 2 did not take it. ' + NB + ': no answer in time.');
+    assert.strictEqual(await page.getAttribute('#nxprojmsg', 'class'), 'nx-padmsg nx-err');
+    await page.unroute('**/api/projector', partly);
+    taken();
+    // the 2 s read is made only while Control is shown
+    const reads = [];
+    const reading = (q) => { if (q.method() === 'GET' && /\/api\/(room|projectors)$/.test(q.url())) reads.push(q.url()); };
+    await page.click('#nxtab-play');
+    await pause(300);
+    page.on('request', reading);
+    await pause(5000);
+    page.off('request', reading);
+    assert.deepStrictEqual(reads, [], 'no read of Control while Play is shown');
+    await page.click('#nxtab-control');
+    await page.waitForSelector('#nxproj-' + B + ' .nx-chip');
 
     // -- a projector that does not answer is in Needs attention with Try again (faked) --
+    let silentWhy = 'no reply from 127.0.0.1';
     const silent = async (route) => {
       const res = await route.fetch();
       const d = await res.json();
-      d.projectors.forEach((p) => { if (p.id === B) p.status = { ok: false, checked: 1, error: 'no reply from 127.0.0.1' }; });
+      d.projectors.forEach((p) => { if (p.id === B) p.status = { ok: false, checked: 1, error: silentWhy }; });
       await route.fulfill({ response: res, json: d });
     };
+    const needB = '#nxneed-proj-' + B;
     await page.route('**/api/projectors', silent);
-    await page.waitForSelector('#nxneed-proj-' + B, { timeout: 10000 });
-    assert.strictEqual(await text(page, '#nxneed-proj-' + B + ' i'), 'No answer: no reply from 127.0.0.1.');
+    await page.waitForSelector(needB, { timeout: 10000 });
+    assert.strictEqual(await text(page, needB + ' i'), 'No answer: no reply from 127.0.0.1.');
     assert.strictEqual(await text(page, '#nxproj-' + B + ' .nx-chip'), 'Check');
     assert.strictEqual(await page.isDisabled('#nxproj-' + B + '-on'), true, 'a projector that does not answer takes no power command');
+    // Try again asks it again ({action: state}), on this row only
+    assert.strictEqual(await page.locator(needA + '-again').count(), 0, 'still no Try again for the one with a warning');
+    await page.click(needB + '-again');
+    await says(NB + ' answers: on.');
+    assert.deepStrictEqual(taken(), [['/api/projector', { id: B, action: 'state' }]]);
+    // an error of Try again is replaced when the node's own sentence for the row changes
+    const busy = (route) => route.fulfill({ status: 502, contentType: 'application/json', body: JSON.stringify({ error: 'the projector is busy' }) });
+    await expecting(['502'], async () => {
+      await page.route('**/api/projector', busy);
+      await page.click(needB + '-again');
+      await says('The projector is busy.');
+      await page.unroute('**/api/projector', busy);
+    });
+    assert.strictEqual(await text(page, needB + ' i'), 'The projector is busy.');
+    silentWhy = 'connection refused';
+    await shown(page, needB + ' i', 'No answer: connection refused.', 'the node\'s new sentence, not the old error');
+    taken();
     await page.unroute('**/api/projectors', silent);
     await page.waitForSelector('#nxneed-proj-' + B, { state: 'detached', timeout: 10000 });
     taken();
@@ -353,6 +438,23 @@ async function check(o) {
     assert.deepStrictEqual(await page.evaluate(sizes), [], 'Control at 820');
     await page.setViewportSize({ width: 390, height: 844 });
 
+    // -- the health not read (faked): Needs attention says so in place of "Checking...", and is read again --
+    await expecting(['500'], async () => {
+      const hp = await ctx.newPage();
+      require('./routes').patchUnroute(hp);
+      watch(hp, 'Control, no health');
+      const sick = (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
+      try {
+        await hp.route('**/api/health', sick);
+        await hp.goto(base + '/next.html#control');
+        await ready(hp);
+        await shown(hp, '#nxneedslist i', 'The health could not be read.', 'the health not read');
+        assert.strictEqual(await hp.getAttribute('#nxneedslist i', 'class'), 'nx-err');
+        await hp.unroute('**/api/health', sick);
+        await until(async () => (await hp.textContent('#nxneedslist')).indexOf('could not be read') < 0 || await hp.textContent('#nxneedslist'), 'the health read on the next try', 15000);
+      } finally { await hp.close().catch(() => {}); }
+    });
+
     // -- an Operator: every control, no Try again kept from it --
     const pairOf = async (role, name) => {
       const invite = await ctx.request.post(base + '/api/devices/invite', { data: { name, role }, headers: HEADERS });
@@ -375,8 +477,12 @@ async function check(o) {
         await ready(pg);
         assert.strictEqual((await (await c.request.get(base + '/api/status')).json()).reach, 'operator');
         await pg.waitForSelector('#nxpreset-' + QUIET);
-        await pg.waitForSelector(needA + '-again', { timeout: 15000 });
+        silentWhy = 'no reply from 127.0.0.1';
+        await pg.route('**/api/projectors', silent);
+        await pg.waitForSelector(needB + '-again', { timeout: 15000 });          // (Try again: B faked as not answering)
         assert.strictEqual(await pg.locator('#nx-control [aria-disabled="true"]').count(), 0, 'an Operator has every control');
+        await pg.unroute('**/api/projectors', silent);
+        await pg.waitForSelector(needB, { state: 'detached', timeout: 10000 });
         await pg.click('#nxproj-' + B + '-off');
         await says(NB + ': turning off. About a minute to cool.', 10000, pg);
         assert.deepStrictEqual(osent.splice(0), [['/api/projector', { id: B, action: 'off' }]]);
@@ -396,36 +502,169 @@ async function check(o) {
         await pg.waitForSelector('#nxpreset-' + SHOW);
         await pg.waitForSelector('#nxproj-' + A + ' .nx-chip');
         await pg.waitForSelector(needA, { timeout: 15000 });
-        assert.strictEqual(await pg.locator(needA + '-again').count(), 0, 'a Guest has no Try again: the node takes no state from a Guest');
-        assert.strictEqual(await pg.locator('#nx-control [aria-disabled="true"]').count(), 0, 'and every other control');
+        assert.strictEqual(await pg.locator('#nx-control [aria-disabled="true"]').count(), 0, 'a Guest with open controls has every control here');
+        // no Try again for a Guest, even for a projector that does not answer (faked): the node takes no state from a Guest
+        silentWhy = 'no reply from 127.0.0.1';
+        await pg.route('**/api/projectors', silent);
+        await pg.waitForSelector(needB, { timeout: 15000 });
+        assert.strictEqual(await pg.locator(needB + '-again').count(), 0, 'a Guest has no Try again');
+        await pg.unroute('**/api/projectors', silent);
+        await pg.waitForSelector(needB, { state: 'detached', timeout: 10000 });
         await shown(pg, '#nxproj-' + B + ' .nx-chip', 'Off', 'B reads off for the Guest');
         await pg.click('#nxpreset-' + SHOW);
         await says('Control show: started.', 10000, pg);
         assert.deepStrictEqual(gsent.splice(0), [['/api/room/scene', { scene: SHOW }]], 'a Guest applies a preset');
         await powered(4, '1', 'the Guest\'s preset switched B on');
         await shown(pg, '#nxproj-' + B + ' .nx-chip', 'On', 'B reads on for the Guest');
-        await pg.click('#nxproj-' + B + '-off');
-        await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
-        assert.strictEqual(await pg.textContent('#nxallaskwhat'), 'Turn off ' + NB + '?', 'the node asks a Guest first, and the page asks in place');
-        assert.strictEqual(await power(4), '1', 'nothing is switched before the answer');
-        await pause(600);
-        await pg.click('#nxallyes');
-        await says(NB + ': turning off. About a minute to cool.', 10000, pg);
+        await shown(pg, '#nxproj-' + A + ' .nx-chip', 'On', 'A reads on for the Guest');
+
+        // (The node carries out one switch-off of a Guest device in five minutes, policy.OFF_DEVICE: the questions
+        // below are answered Keep, or their confirmed request is answered by the test; the one real switch-off is last.)
+        const NOT_SENT = 'Not sent: answer the open question first.';
+        // a question that comes late does not replace the one open: its own row says it was not sent
+        let held = false;
+        const holdA = async (route) => {
+          const b = route.request().postDataJSON() || {};
+          if (b.id === A && !b.confirm && !held) { held = true; await pause(2500); }
+          await route.continue();
+        };
+        await expecting(['409'], async () => {
+          await pg.route('**/api/projector', holdA);
+          await pg.click('#nxproj-' + A + '-off');         // (its answer comes late)
+          await pg.click('#nxproj-' + B + '-off');
+          await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
+          assert.strictEqual(await pg.textContent('#nxallaskwhat'), 'Turn off ' + NB + '?');
+          await shown(pg, '#nxproj-' + A + ' i', NOT_SENT, 'the late question is not put');
+          assert.strictEqual(await pg.textContent('#nxallaskwhat'), 'Turn off ' + NB + '?', 'the open question stays');
+          assert.strictEqual(await pg.isVisible('#nxallask'), true);
+          assert.strictEqual(await pg.getAttribute('#nxproj-' + A + ' i', 'class'), 'nx-m nx-err');
+          await pg.unroute('**/api/projector', holdA);
+          await pg.click('#nxallkeep');
+          await pg.waitForSelector('#nxallask', { state: 'hidden', timeout: 5000 });
+          await says('Nothing was turned off.', 5000, pg);
+        });
+        assert.deepStrictEqual(gsent.splice(0).map((x) => x[1]), [{ id: A, action: 'off' }, { id: B, action: 'off' }]);
+        assert.strictEqual(await power(0) + await power(4), '11', 'nothing was switched');
+        // leaving Control with the question up: it ends, and nothing is sent
+        await expecting(['409'], async () => {
+          await pg.click('#nxproj-' + B + '-off');
+          await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
+          await pg.click('#nxtab-play');
+          assert.strictEqual(await pg.evaluate(() => document.getElementById('nxallask').hidden), true, 'the question ends when Control is left');
+          await pg.click('#nxtab-control');
+          await pg.waitForSelector('#nxproj-' + B + ' .nx-chip');
+          assert.strictEqual(await pg.isHidden('#nxallask'), true, 'and is not there when Control is shown again');
+          assert.strictEqual(await pg.isVisible('#nxall'), true);
+        });
+        assert.strictEqual(gsent.splice(0).length, 1, 'only the first request was sent');
+        // the node's question coming back after Control was left is not put out of sight
+        const slowB = async (route) => { if (!(route.request().postDataJSON() || {}).confirm) await pause(1500); await route.continue(); };
+        await expecting(['409'], async () => {
+          await pg.route('**/api/projector', slowB);
+          const answered = pg.waitForResponse((r) => /\/api\/projector$/.test(r.url()) && r.status() === 409, { timeout: 10000 });
+          await pg.click('#nxproj-' + B + '-off');
+          await pg.click('#nxtab-play');
+          await answered;
+          await pause(300);
+          assert.strictEqual(await pg.evaluate(() => document.getElementById('nxallask').hidden), true, 'no question while Control is not shown');
+          assert.notStrictEqual(await status(pg), 'Turn off ' + NB + '?');
+          await pg.unroute('**/api/projector', slowB);
+          await pg.click('#nxtab-control');
+          await pg.waitForSelector('#nxproj-' + B + ' .nx-chip');
+          assert.strictEqual(await pg.isHidden('#nxallask'), true, 'nor when Control is shown again');
+        });
+        assert.strictEqual(gsent.splice(0).length, 1);
+        // the confirmed request of the next two is answered by the test (see above): the page's part is what is held
+        const answerConfirmed = (reply) => (route) => {
+          if (!(route.request().postDataJSON() || {}).confirm) return route.continue();
+          return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reply) });
+        };
+        // a Guest's preset that switches projectors off: the node's question, said in the status line, with Cancel
+        const darkReply = answerConfirmed({ name: 'Control dark' });
+        await expecting(['409'], async () => {
+          await pg.route('**/api/room/scene', darkReply);
+          await pg.click('#nxpreset-' + DARK);
+          await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
+          await says('Apply Control dark?', 5000, pg);
+          assert.strictEqual(await pg.textContent('#nxallaskwhat'), 'Apply Control dark?');
+          assert.strictEqual(await pg.textContent('#nxallyes'), 'Apply');
+          assert.strictEqual(await pg.textContent('#nxallkeep'), 'Cancel', 'a preset\'s question keeps with Cancel, not Keep on');
+          await pause(600);
+          await pg.click('#nxallyes');
+          await says('Control dark: started.', 10000, pg);
+          await pg.unroute('**/api/room/scene', darkReply);
+        });
+        const darks = gsent.splice(0);
+        assert.strictEqual(darks.length, 2, 'two requests: ' + JSON.stringify(darks));
+        assert.deepStrictEqual(darks[0], ['/api/room/scene', { scene: DARK }]);
+        assert.deepStrictEqual(Object.keys(darks[1][1]).sort(), ['confirm', 'scene'], 'the second with the node\'s token');
+        // a Guest's All off: the page's own question, then the node's, answered with its token at once
+        const allReply = answerConfirmed({ results: { [A]: { ok: true, power: 'off' }, [B]: { ok: true, power: 'off' } } });
+        await expecting(['409'], async () => {
+          await pg.route('**/api/projector', allReply);
+          await pg.click('#nxalloff');
+          await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
+          assert.strictEqual(await pg.textContent('#nxallkeep'), 'Keep on');
+          await pause(600);
+          await pg.click('#nxallyes');
+          await says('All off: 2 projectors turning off.', 10000, pg);
+          await pg.unroute('**/api/projector', allReply);
+        });
+        const alls = gsent.splice(0);
+        assert.strictEqual(alls.length, 2, 'two requests: ' + JSON.stringify(alls));
+        assert.deepStrictEqual(alls[0], ['/api/projector', { id: 'all', action: 'off' }]);
+        assert.deepStrictEqual(Object.keys(alls[1][1]).sort(), ['action', 'confirm', 'id'], 'the second with the node\'s token');
+        assert.strictEqual(await power(0) + await power(4), '11', 'nothing was switched: the test answered the confirmed request');
+        // the one real switch-off, far from its question: the question is said in the status line and brought into view
+        await pg.setViewportSize({ width: 390, height: 520 });
+        await pause(300);
+        await pg.evaluate((id) => document.getElementById(id).scrollIntoView({ block: 'end' }), 'nxproj-' + B + '-off');
+        const inView = (id) => pg.evaluate((i) => { const m = document.getElementById('nxmain').getBoundingClientRect(), r = document.getElementById(i).getBoundingClientRect();
+          return r.top >= m.top - 1 && r.bottom <= m.bottom + 1; }, id);
+        assert.strictEqual(await inView('nxall'), false, 'All on and All off are out of view before the press');
+        await expecting(['409'], async () => {
+          await pg.click('#nxproj-' + B + '-off');
+          await pg.waitForSelector('#nxallask:not([hidden])', { timeout: 10000 });
+          await says('Turn off ' + NB + '?', 5000, pg);
+          await until(async () => await inView('nxallask') || 'out of view', 'the question is brought into view', 5000);
+          assert.strictEqual(await pg.textContent('#nxallaskwhat'), 'Turn off ' + NB + '?', 'the node asks a Guest first, and the page asks in place');
+          assert.strictEqual(await pg.textContent('#nxallkeep'), 'Keep on');
+          assert.strictEqual(await power(4), '1', 'nothing is switched before the answer');
+          await pause(600);
+          await pg.click('#nxallyes');
+          await says(NB + ': turning off. About a minute to cool.', 10000, pg);
+        });
+        await pg.setViewportSize({ width: 390, height: 844 });
         const offs = gsent.splice(0);
         assert.strictEqual(offs.length, 2, 'two requests: ' + JSON.stringify(offs));
         assert.deepStrictEqual(offs[0], ['/api/projector', { id: B, action: 'off' }]);
         assert.deepStrictEqual(Object.keys(offs[1][1]).sort(), ['action', 'confirm', 'id'], 'the second with the node\'s token');
         await powered(4, '0', 'the Guest switched B off');
         // the room locked for a show: the Guest watches, a tap says so and sends nothing
+        const LOCKED = 'The room is locked for a show: you can watch.';
         assert.strictEqual((await post('/api/guests', { locked: true })).status, 200);
         await pg.waitForSelector('#nxpreset-' + SHOW + '[aria-disabled="true"]', { timeout: 10000 });
         await pg.click('#nxpreset-' + DARK, { force: true });     // (aria-disabled: it takes the tap, to say why)
-        await says('The room is locked for a show: you can watch.', 5000, pg);
+        await says(LOCKED, 5000, pg);
+        assert.strictEqual(await text(pg, '#nxpresetmsg'), LOCKED);
         await pg.click('#nxproj-' + A + '-off', { force: true });
-        await says('The room is locked for a show: you can watch.', 5000, pg);
+        await says(LOCKED, 5000, pg);
+        assert.strictEqual(await text(pg, '#nxproj-' + A + ' i'), LOCKED);
+        await pg.click('#nxallon', { force: true });
+        await shown(pg, '#nxprojmsg', LOCKED, 'All on says why');
         assert.deepStrictEqual(gsent, [], 'a watching device sends nothing');
-        assert.strictEqual(await text(pg, '#nxproj-' + A + ' i'), 'The room is locked for a show: you can watch.');
+        // a refusal for the role goes after a while, the lock still on ...
+        const roleLines = async () => [await text(pg, '#nxproj-' + A + ' i'), await text(pg, '#nxpresetmsg'), await text(pg, '#nxprojmsg')];
+        await until(async () => (await roleLines()).indexOf(LOCKED) < 0 || await roleLines(), 'the refusals go after a while', 9000);
+        // ... and at once when its reason is gone (well before that while)
+        await pg.click('#nxproj-' + A + '-off', { force: true });
+        await shown(pg, '#nxproj-' + A + ' i', LOCKED, 'the refusal again');
+        await pg.click('#nxpreset-' + DARK, { force: true });
+        await shown(pg, '#nxpresetmsg', LOCKED, 'the preset\'s refusal again');
         assert.strictEqual((await post('/api/guests', { locked: false })).status, 200);
+        await until(async () => (await roleLines()).indexOf(LOCKED) < 0 || await roleLines(), 'the refusals go when the lock is lifted', 3500);
+        assert.notStrictEqual(await text(pg, '#nxproj-' + A + ' i'), '', 'the projector\'s state line is back');
+        assert.deepStrictEqual(gsent, [], 'and nothing was sent');
       } finally { await c.close().catch(() => {}); }
     }
 

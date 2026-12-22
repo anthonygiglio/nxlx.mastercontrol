@@ -758,11 +758,13 @@ every role has it. While the choice is kept the node's address opens the new pan
   it comes from and whether it is on the network; the pads that hold it). An Owner and an Operator have all of it; a
   Guest with open controls has Play now for clips, stills and shaders only; a watching device reads.
 - **Control** (`#nxctl`, D161): running the room with what the node has. Needs attention (`#nxneedslist`, an
-  attention edge while it holds anything; "Checking..." before the node has said, then "Nothing needs attention."): the
-  node's own sentences from `GET /api/health` for power, temperature, the player, a helper not running, storage, a
-  projector's warning and, for an Owner, OSC open to every address; and every projector that does not answer ("No
-  answer: ..." from `GET /api/projectors`), with Try again (`POST /api/projector {id, action: state}`) for an Operator
-  and an Owner. Presets (`#nxpresets`, two columns): the Room's scenes from `GET /api/room`, each with what it does in
+  attention edge while it holds anything; "Checking..." before the node has said, "The health could not be read." when
+  it could not be read, asked again every 10 seconds, then "Nothing needs attention."): the node's own sentences from
+  `GET /api/health` for power, temperature, the player, a helper not running, storage, a projector's warning and, for
+  an Owner, OSC open to every address; and every projector that does not answer ("No answer: ..." from `GET
+  /api/projectors`), that row with Try again (`POST /api/projector {id, action: state}`) for an Operator and an Owner
+  (a projector that answers with a warning has none). What Try again said stays only while its row is there with the
+  sentence it was pressed on. The sentences wrap: this part grows and shrinks with what the node says. Presets (`#nxpresets`, two columns): the Room's scenes from `GET /api/room`, each with what it does in
   the node's terms ("Main wall on, HDMI 1 · plays pad A1"), the last applied pressed (the Room's job), applied on a tap
   with `POST /api/room/scene {scene}`; how the node says it went in the line under them (`#nxpresetmsg`). They are made
   and changed in Setup, not here. Projectors (`#nxprojs`): a row each, the name, a line with the power, the input and a
@@ -771,12 +773,16 @@ every role has it. While the choice is kept the node's address opens the new pan
   the projector has, up to 30 seconds). All on and All off (`#nxall`; `{id: all}`) say under them (`#nxprojmsg`) how
   many took it, and the first that did not. All off asks in place (`#nxallask`, the height of the two buttons): the
   confirming Turn off first, the question, then Keep on where All off was, so a double tap keeps; Turn off takes no tap
-  for its first 500 ms; 20 seconds, then "Nothing was turned off."; Escape is Keep. A press shows at once ("Turning
-  on..."); a refusal stays at its control and in the status line until the control is pressed again or the projector
-  itself changes. Both lists are read every 2 seconds while Control is in view, one read at a time. Roles follow the
-  node: an Owner and an Operator have all of it; a Guest with open controls applies presets and switches projectors
-  (the node asks it again before a switch-off, policy.GuestControls: the page asks the question above and sends the
-  second request with the node's token), has no Try again, and is not given a preset that plays a stream, an NDI source
+  for its first 500 ms; 20 seconds, then "Nothing was turned off."; Escape is Keep; leaving Control ends it. A press
+  shows at once ("Turning on..."); the node's refusal stays at its control and in the status line until the control is
+  pressed again or the projector itself changes. A refusal for the device's role (it watches, the room is locked,
+  remote support) goes after 5 seconds, and at once when its reason no longer holds. Both lists are read every 2
+  seconds while Control is in view, one read at a time. Roles follow the node: an Owner and an Operator have all of it;
+  a Guest with open controls applies presets and switches projectors (the node asks it again before a switch-off,
+  policy.GuestControls: the page asks the question above, "Turn off X?" with Keep on, or "Apply X?" with Cancel for a
+  preset, says it in the status line, brings it into view, and sends the second request with the node's token; such a
+  question is not put while Control is not shown, and one that comes while another is open is not put: its row says
+  "Not sent: answer the open question first."), has no Try again, and is not given a preset that plays a stream, an NDI source
   or a render cue (policy._scene: it says so, "Ask an operator to start it."); a watching device reads, and a tap says
   why. Through remote support nothing is switched off (D99): Off, All off and a preset that switches projectors off are
   not given, and say why. Room off: "Presets are off on this node."; Projector control off: "Projector control is off on

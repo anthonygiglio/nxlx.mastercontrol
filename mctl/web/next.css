@@ -318,7 +318,8 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx-ctl { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .nx-ctlpart { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .nx-needs.nx-some { border-color: var(--nx-attention); }
-.nx-needs .nx-n i, .nx-projs .nx-n i { height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (Needs attention's sentences wrap: that part grows with what the node says, D161; a projector's line is one line) */
+.nx-projs .nx-n i { height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-projs .nx-n i.nx-m { height: 16px; }
 .nx-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .nx-presets > .nx-note { grid-column: 1 / -1; }
