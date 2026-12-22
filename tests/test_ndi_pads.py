@@ -476,7 +476,10 @@ s = Settings(sys.argv[1])
 s.load()
 pad = s.data["pads"]["banks"][0]["pads"][0]
 out = {"schema": s.data["schema"], "pad": pad, "file": pad["file"], "ndi": s.data.get("ndi")}
-out["checked"] = boxcare.check_pads(s.data["pads"], None)["banks"][0]["pads"][:2]
+# (that release imports 12 pads a bank and refuses any other number; a bank has 16 since D156, so it is shown the
+# first 12 here. What this test asks is what it makes of the pad, which is among them. D156 says what it refuses.)
+twelve = {"banks": [dict(b, pads=b["pads"][:12]) for b in s.data["pads"]["banks"]]}
+out["checked"] = boxcare.check_pads(twelve, None)["banks"][0]["pads"][:2]
 import inspect
 from pvj.api import Api
 out["play_reads"] = "pad is empty" in inspect.getsource(Api.play)

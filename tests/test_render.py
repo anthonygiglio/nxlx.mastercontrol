@@ -592,7 +592,10 @@ s = Settings(sys.argv[1])
 s.load()
 pad = s.data["pads"]["banks"][0]["pads"][0]
 out = {"schema": s.data["schema"], "file": pad["file"], "ndi": Api.pad_ndi(pad), "shader": Api.pad_shader(pad)}
-out["checked"] = boxcare.check_pads(s.data["pads"], None)["banks"][0]["pads"][0]
+# (that release imports 12 pads a bank and refuses any other number; a bank has 16 since D156, so it is shown the
+# first 12 here. What this test asks is what it makes of the pad, which is among them. D156 says what it refuses.)
+twelve = {"banks": [dict(b, pads=b["pads"][:12]) for b in s.data["pads"]["banks"]]}
+out["checked"] = boxcare.check_pads(twelve, None)["banks"][0]["pads"][0]
 s.data["mix"] = {"transition": "dip", "duration": 2.0}
 s.save()
 print(json.dumps(out))

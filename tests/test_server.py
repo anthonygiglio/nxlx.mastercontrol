@@ -342,7 +342,7 @@ class ServerTest(ServerBase):
         token, _ = self.pair()
         self.assertEqual(self.call("POST", "/api/pads", {"bank": 0, "index": 1, "label": "Tunnel", "file": "b.mov"},
                                    token=token)[0], 200)
-        for body in ({"bank": 9, "index": 0}, {"bank": 0, "index": 12}, {"bank": 0, "index": 0, "file": "../x.mp4"},
+        for body in ({"bank": 9, "index": 0}, {"bank": 0, "index": 16}, {"bank": 0, "index": 0, "file": "../x.mp4"},
                      {"bank": 0, "index": 0, "label": "x" * 41}, {"bank": 0, "index": 0, "file": "x.exe"}):
             self.assertEqual(self.call("POST", "/api/pads", body, token=token)[0], 400, body)
         self.assertEqual(self.call("POST", "/api/play", {"pad": [0, 1]}, token=token)[0], 200)

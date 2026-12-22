@@ -38,6 +38,15 @@
   before), `tests/test_next_panel.py` (the page and its routes), `tests/ui/next-live.js` (run by
   `tests/ui/panel.test.js`, and alone), `tests/ui/next-frame.js` (Play is no longer a placeholder). CI's unit job
   fetches c998874 for the rollback test.
+- **Three older tests changed with the bank size.** `tests/test_server.py` asked that pad 13 be refused; it asks
+  that of pad 17. The rollback tests of D62 and D94 (`tests/test_ndi_pads.py`, `tests/test_render.py`) gave the
+  older release's import check the whole file; that check takes 12 pads a bank only, so it is given the first 12,
+  which hold the pad those tests are about. That an older release refuses a file of 16 is D156's stated cost, and
+  `tests/test_pads_sixteen.py` asserts it.
+- **Run on the development machine (WSL, Python 3, mpv, Chromium of Playwright):** the unit suite in CI's four parts,
+  side by side: 5,845 tests, about 13 minutes a part, three failures, the three tests above; those modules pass
+  whole after the change. `node tests/ui/panel.test.js` passed with both new-panel steps in it, before the
+  autostart limit and the three test changes; `tests/ui/next-live.js` and `next-frame.js` were run alone after.
 - **Not tested:** on a phone, a tablet, the FireTab launcher or in Safari or Firefox; on a node; over https; with a
   real finger (the holds are mouse presses and made-up pointer events in Chromium); with NDI sources, a render cue or
   a media drive on the node (the harness has none: Inputs was seen only as the node's "switch NDI on" sentence);
