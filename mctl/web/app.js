@@ -9479,6 +9479,18 @@
   }
   function start() { loadAll().then(function () { if (S.device) render(); else render(); loadTz(); }); }
 
+  // The page the new panel asked for (D162): a screen of an area ("shape/picture") or a page of Setup by its id.
+  function openVisit(id) {
+    if (id.indexOf('/') > 0) {
+      if (screenList().some(function (x) { return x.key === id; })) go(id);
+      else { S.tab = 'system'; S.sys = null; render(); }
+      return;
+    }
+    var row = sysRows().filter(function (x) { return x.id === id; })[0];
+    if (row && rowShown(row)) openSys(id, 'index');
+    else { S.tab = 'system'; S.sys = null; render(); }
+  }
+
   // A guest link carries its token in the URL fragment, which is never sent to the server in a request line.
   function boot() {
     // A scanned QR code carries a join code or the box's PIN in the address fragment (never sent to any server);
@@ -9491,6 +9503,11 @@
       try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage blocked: there was no choice to forget */ }
       history.replaceState(null, '', location.pathname);
     }
+    // A page of Setup the new panel does not have yet (D162): /#classic=<page> opens that page here for this visit,
+    // and the choice of panel is kept, so the node's address still opens the new panel. A page this device does not
+    // have opens the Setup index.
+    var visit = /^#classic=([a-z]+(?:\/[a-z]+)?)$/.exec(location.hash);
+    if (visit) history.replaceState(null, '', location.pathname);
     window.addEventListener('popstate', function (e) {     // the phone's back gesture: from a page of Setup to the index
       if (!S.device) return;
       var id = (e.state && e.state.sys) || null;
@@ -9504,10 +9521,10 @@
     var first = m ? api('POST', '/api/session', { token: m[1] }).then(function () { history.replaceState(null, '', location.pathname); }) : Promise.resolve();
     first.then(function () { return api('GET', '/api/status'); }).then(function (r) {
       if (r.ok) {
-        return nextPanelWanted().then(function (gone) {
+        return (visit ? Promise.resolve(false) : nextPanelWanted()).then(function (gone) {
           if (gone) return undefined;
           S.device = r.data.device; S.status = r.data;
-          return loadAll().then(render).then(loadTz);
+          return loadAll().then(render).then(function () { if (visit) openVisit(visit[1]); }).then(loadTz);
         });
       }
       return api('GET', '/api/hello').then(function (h2) { S.hello = h2.ok ? h2.data : {}; S.remote = !!(h2.ok && h2.data.remote); render(); });

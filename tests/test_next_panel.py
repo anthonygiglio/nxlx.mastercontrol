@@ -57,6 +57,10 @@ class NextFilesTest(unittest.TestCase):
         # and so has every screen that is not built yet (Play is built: D156 to D158; the Library: D159; Control: D161)
         self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 1)
         self.assertIn("location.hash === '#classic'", read("app.js"))
+        # a page of Setup that is not built here opens the classic page for one visit, and keeps the choice (D162)
+        self.assertNotRegex(text, r'href="/#classic=[^"]*" data-classic')
+        self.assertIn("var visit = /^#classic=([a-z]+(?:\\/[a-z]+)?)$/.exec(location.hash);", read("app.js"))
+        self.assertIn("(visit ? Promise.resolve(false) : nextPanelWanted())", read("app.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
         text = code(read("next.js"))
@@ -73,6 +77,12 @@ class NextFilesTest(unittest.TestCase):
         asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/]+)'", read("next.js")))
         asked |= {("POST", path) for path in re.findall(r"(?:act|itemPost)\('(/api/[a-z/]+)'", read("next.js"))}
         asked |= {("POST", path) for path in re.findall(r"ctlSend\([^,]+, '(/api/[a-z/]+)'", read("next.js"))}
+        asked |= {("POST", path) for path in re.findall(r"setSend\([^,]+, '(/api/[a-z/]+)'", read("next.js"))}
+        asked |= {("GET", path) for path in re.findall(r"setRead\('[a-z]+', '(/api/[a-z/]+)'", read("next.js"))}
+        module = ("POST", "/api/modules/scheduler")       # (one module's switch: the node names its routes /api/modules/*)
+        self.assertIn(module, asked)
+        self.assertIn(("POST", api_mod.Api.MODULE_ROUTE), {(m, p) for m, p in routes} | {("POST", "/api/modules/*")})
+        asked.discard(module)
         self.assertEqual(asked, {("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
                                  ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout"),
                                  # Play, Live: the pads, their sources, the transition (the volume is /api/control)
@@ -85,13 +95,24 @@ class NextFilesTest(unittest.TestCase):
                                  ("GET", "/api/effects/chain"), ("POST", "/api/effects/chain"),
                                  ("GET", "/api/strobe"), ("POST", "/api/strobe"), ("POST", "/api/strobe/hold"), ("POST", "/api/strobe/renew"),
                                  # Control (D161): the presets and the projectors, a preset applied, a projector switched or asked again
-                                 ("GET", "/api/room"), ("GET", "/api/projectors"), ("POST", "/api/room/scene"), ("POST", "/api/projector")})
+                                 ("GET", "/api/room"), ("GET", "/api/projectors"), ("POST", "/api/room/scene"), ("POST", "/api/projector"),
+                                 # Setup (D162): Startup, Schedule with the node's clock and zone, Updates, System
+                                 ("GET", "/api/modules"), ("GET", "/api/autostart"), ("POST", "/api/autostart"), ("POST", "/api/autostart/test"),
+                                 ("GET", "/api/schedule"), ("POST", "/api/schedule"), ("GET", "/api/system"), ("POST", "/api/system/clock"),
+                                 ("GET", "/api/timezone"), ("POST", "/api/timezone"), ("GET", "/api/system/update"), ("POST", "/api/system/update"),
+                                 ("POST", "/api/system/update/rollback"), ("POST", "/api/player/restart"),
+                                 ("POST", "/api/access/screen"), ("POST", "/api/logout")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
         named = set(re.findall(r"'(/api/[a-z/.]+)'", code(read("next.js"))))
         outside = {path for _, path in policy.OUTSIDE}
-        self.assertEqual(named - {path for _, path in routes} - outside, set())
+        self.assertEqual(named - {path for _, path in routes} - outside - {"/api/modules/scheduler"}, set())
+        for path in ("/api/system/reboot", "/api/system/poweroff"):          # (Restart the node and Power off, sent from one row maker)
+            self.assertIn(("POST", path), routes)
+            self.assertIn(path, named)
+        self.assertIn("/api/system/update/upload", named)       # (the server's own route, the file is the body)
+        self.assertEqual(policy.OUTSIDE[("POST", "/api/system/update/upload")], "full")
         self.assertIn("/api/media/delete", named)
         self.assertIn("/api/shaders/play", named)
         self.assertIn("/api/strobe/release", named)       # (sent with keepalive, so it reaches the node as the page goes)
@@ -149,7 +170,8 @@ class NextFilesTest(unittest.TestCase):
         # the pad is picked from menus; the one field to type in is a new name, which the node cannot know
         add = item[item.index('id="nxitemaddrow"'):item.index('id="nxitemedit"')]
         self.assertEqual(re.findall(r'<select[^>]* id="(\w+)"', add), ["nxitembank", "nxitempad"])
-        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxitemname"])
+        # (and in Setup: an old start script's name and a schedule entry's note, D162)
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxstpreset", "nxitemname", "nxscpreset", "nxsclabel"])
         for row in ("nxitemnamerow", "nxitemask"):
             self.assertRegex(item, r'id="%s"[^>]* hidden>' % row)
         # the delete question: the confirming Delete first, Keep last (where the opening Delete was), and two lines
@@ -203,6 +225,61 @@ class NextFilesTest(unittest.TestCase):
         from mctl import api as api_mod
         self.assertIn("off", api_mod.Api.PROJECTOR_REMOTE_DENY)
         self.assertIn("'off' && remote ? REMOTE_OFF", js)
+
+    def test_setup_has_basics_and_advanced_in_plain_view_and_its_pages(self):
+        text = read("next.html")
+        setup = text[text.index('id="nx-setup"'):text.index('</main>')]
+        rows = lambda part: re.findall(r'class="nx-row" role="listitem" id="nx(?:set|adv)-(\w+)"[^>]*>\s*<span class="nx-n"><b>([^<]+)</b>',
+                                       setup[setup.index('id="%s"' % part):])
+        basics = rows("nxbasics")[:8]
+        self.assertEqual([n for _, n in basics], ["Projectors", "Presets", "Schedule", "Users and access", "Startup", "Network", "Updates", "System"])
+        advanced = rows("nxadvanced")[:8]
+        self.assertEqual([n for _, n in advanced], ["Output and effects", "Mapping and graphics", "Inputs", "Controllers", "Audio and tempo",
+                                                    "Shaders and Auto", "Other nodes", "This node"])
+        self.assertNotIn("<details", setup)            # Advanced is not hidden or folded
+        self.assertNotIn("aria-expanded", setup)
+        # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
+        built = re.findall(r'<button type="button" class="nx-row" role="listitem" id="nxset-(\w+)" data-page="(\w+)">', setup)
+        self.assertEqual(built, [("schedule", "schedule"), ("startup", "startup"), ("updates", "updates"), ("system", "system")])
+        links = re.findall(r'<a class="nx-row" role="listitem" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
+        self.assertEqual(len(links), 12)
+        self.assertEqual({c for _, c in links}, {"Classic"})
+        for page, _ in links:          # each names a classic page (or a screen of an area) that exists
+            if "/" in page:
+                self.assertIn("'%s'" % page.split("/")[1], read("app.js"))
+            else:
+                self.assertRegex(read("app.js"), r"\{ id: '%s'," % page)
+        for p in ("startup", "schedule", "updates", "system"):
+            self.assertRegex(setup, r'<div class="nx-pg" id="nxpg-%s" hidden>' % p)
+        # Startup: Cancel and Save at the top, then the line kept for what they say; the options in a box that keeps its
+        # room; the values the node knows (clips, pads, seconds) are menus
+        st = setup[setup.index('id="nxpg-startup"'):setup.index('id="nxpg-schedule"')]
+        order = [st.index('id="%s"' % k) for k in ("nxstcancel", "nxstsave", "nxstmsg", "nxstmode", "nxstopts", "nxsttry", "nxstlast")]
+        self.assertEqual(order, sorted(order))
+        self.assertEqual(re.findall(r'<select id="(\w+)"', st), ["nxstmode", "nxstfile", "nxstpad", "nxstseconds", "nxstshuffle", "nxstloop", "nxstdelay"])
+        self.assertRegex(read("next.css"), r"\.nx-opts \{[^}]*min-height: 188px;")
+        from mctl import autostart, scheduler
+        self.assertEqual(sorted(re.findall(r'<option value="(\w+)">', st[:st.index('id="nxstopts"')])), sorted(autostart.MODES))
+        js = read("next.js")
+        self.assertIn("if (mode === 'off') f = stOf({ mode: 'off', delay: 0 });", js)        # Nothing clears the rest
+        self.assertEqual(max(int(x) for x in re.search(r"var ST_DELAYS = \[([0-9, ]+)\]", js).group(1).split(",")), autostart.MAX_DELAY)
+        # Schedule: Add at the top, the entry popup with Cancel and Save side by side at its top, its actions the node's
+        sc = setup[setup.index('id="nxpg-schedule"'):setup.index('id="nxpg-updates"')]
+        self.assertLess(sc.index('id="nxscadd"'), sc.index('id="nxsclist"'))
+        sheet = text[text.index('id="nxscsheet"'):]
+        hd = sheet[:sheet.index("</div>")]
+        self.assertLess(hd.index('id="nxsccancel"'), hd.index('id="nxscsave"'))
+        actions = re.findall(r'<option value="(\w+)">', sheet[sheet.index('id="nxscaction"'):sheet.index("</select>")])
+        self.assertEqual(sorted(actions), sorted(scheduler.ACTIONS))
+        # a question in place: the confirming button first, Keep last; no answer is a no; the guard
+        self.assertIn("me.timer = setTimeout(function () { if (T.ask === me) setAskBack(q.no); }, ASK_MS);", js)
+        self.assertIn("if (!q || Date.now() - q.at < ASK_GUARD_MS) return;", js)
+        ask = js[js.index("function askRow(q)"):js.index("function actRow(o)")]
+        self.assertLess(ask.index("row.appendChild(yes);"), ask.index("row.appendChild(keep);"))
+        # Updates and System send what the node asks for
+        self.assertIn("{ source: source, version: b.version, confirm: 'update' }", js)
+        self.assertIn("{ version: prev.version, confirm: 'rollback' }", js)
+        self.assertIn("setSend(a[6], a[5], { confirm: a[6] }", js)
 
     def test_the_script_and_the_node_agree_on_what_a_still_is(self):
         from mctl import mediadrive

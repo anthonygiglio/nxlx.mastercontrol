@@ -346,3 +346,51 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   .nx-ctl > #nxneeds { grid-column: 1 / -1; }
   .nx .nx-preset { min-height: 96px; }
 }
+
+/* -- Setup (D162): Basics and Advanced in plain view. On a phone a page opens in the place of the lists; from 760 px
+      the lists stand on the left and the open page beside them. Every line of a page keeps its height whatever it
+      says, the options of a choice stand in a box that keeps the room of the most a choice has, and a question stands
+      in the row of the control that asked it -- */
+.nx-set { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-setlist, .nx-setpage, .nx-pg { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-set.nx-open .nx-setlist { display: none; }
+.nx-set:not(.nx-open) .nx-setpage { display: none; }
+.nx .nx-row.nx-na { opacity: .5; }
+.nx-pgtop { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; }
+.nx-pgtop .nx-et { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-pg h3.nx-cap { padding-top: 12px; }
+.nx-sl.nx-field span { width: 96px; }
+.nx-sl.nx-field input[type="text"], .nx-sl.nx-field input[type="time"] { flex: 1 1 auto; }
+.nx input[type="time"] {
+  min-height: 44px; min-width: 0; padding: 0 10px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
+  font: 500 16px/20px var(--nx-mono); color: var(--nx-text);
+}
+.nx input[type="time"]:disabled, .nx input[type="text"]:disabled { opacity: .5; }
+/* (Startup: a slideshow has the most options, four; a schedule entry's action needs one at most) */
+.nx-opts { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 188px; }
+.nx-opts.nx-opts1 { min-height: 44px; }
+.nx-opts .nx-note { min-height: 44px; }
+.nx-note.nx-warn, .nx-n i.nx-warn { color: var(--nx-attention); }
+.nx .nx-row.nx-act { gap: 8px; }
+.nx .nx-row.nx-act .nx-btn { flex: none; align-self: center; }
+.nx-act .nx-n i, .nx-act .nx-n b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-act .nx-n i { height: 20px; }
+.nx-act select { flex: 1 1 0; min-width: 0; }
+.nx-list .nx-ask { min-height: 56px; padding: 0 12px; border-top: 1px solid var(--nx-line); }
+.nx-list .nx-ask:first-child { border-top: 0; }
+.nx .nx-pair.nx-allrow .nx-seg { flex: 1 1 0; min-width: 0; align-self: center; }
+.nx .nx-pair .nx-btn.nx-pri:disabled { opacity: .5; }
+#nxsczonerow { flex-wrap: wrap; }
+#nxsczonerow .nx-n { flex: 1 1 100%; }
+#nxsczone { flex: 1 1 160px; }
+#nxscsheet .nx-hd .nx-et { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nxscsheet .nx-scroll { gap: 8px; }
+.nx .nx-seg#nxscdays button { min-width: 0; padding: 0 2px; }
+@container app (min-width: 760px) {
+  .nx-set { display: grid; grid-template-columns: 288px minmax(0, 1fr); column-gap: 24px; align-items: start; }
+  .nx-set.nx-open .nx-setlist { display: flex; }
+  .nx-set:not(.nx-open) .nx-setpage { display: flex; }
+  .nx .nx-pgtop #nxsetback { display: none; }
+  .nx-setpage { max-width: 640px; }
+}
+@container app (min-width: 1200px) { .nx-set { grid-template-columns: 360px minmax(0, 1fr); } }
