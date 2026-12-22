@@ -787,15 +787,21 @@ Setup:
   why. Through remote support nothing is switched off (D99): Off, All off and a preset that switches projectors off are
   not given, and say why. Room off: "Presets are off on this node."; Projector control off: "Projector control is off on
   this node."
-- **Setup** (`#nxset`, D162): Basics (`#nxbasics`: Projectors, Presets, Schedule, Users and access, Startup, Network,
+- **Setup** (`#nxset`, D162, D163): Basics (`#nxbasics`: Projectors, Presets, Schedule, Users and access, Startup, Network,
   Updates, System) and Advanced (`#nxadvanced`: Output and effects, Mapping and graphics, Inputs, Controllers, Audio and
   tempo, Shaders and Auto, Other nodes, This node), both in plain view, then Panel with `#nxclassic` "Classic panel".
-  Startup, Schedule, Updates and System (`#nxset-<page>`, Open) are pages here; every other row (Classic) is a link to
+  Every Basics row (`#nxset-<page>`, Open) is a page here (Projectors, Presets, Users and access and Network since D163); every Advanced row (Classic) is a link to
   `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an area, `shape/picture`; the
   index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
   360 from 1200) and the page beside them, at most 640 px. Under the title a line says what this role has there
-  (`#nxpgrole`). A row this device may not open is greyed and says why on a tap: Updates is the Owner's, Startup and
+  (`#nxpgrole`), for a role that has less than the Owner only; the note that this is a preview (`#nxsetnote`) is on the
+  lists only. The phone's back key closes the popup on top, then the page, back to the lists, and only then leaves the
+  panel (each is a step of this tab's history, with the address as it is); Back to Setup is the same step. Each new
+  page ends with one row to its classic page (`#nxpjmore`, `#nxpsmore`, `#nxacmore`, `#nxnetmore`) for what is rare
+  there, such as switching the feature on or off; a page of the classic panel opened from such a row has one line at
+  its top, "Opened from the new panel." with Back to the new panel (`#visitbar`, `#visitback`, `/next.html#setup`),
+  shown for that visit only. A row this device may not open is greyed and says why on a tap: Updates is the Owner's, Startup and
   Schedule an Operator's and the Owner's, System everyone's; a Classic row the classic panel would not open for this
   device (its role, remote support, a feature that is off) stays in place the same way and does not leave the panel.
   Every page keeps a line for what its controls say (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`); a refusal there
@@ -832,6 +838,37 @@ Setup:
     Log out (not for the Owner; `POST /api/logout`); what the node says of itself (`GET /api/system`), its health
     (`GET /api/health`), its addresses with Show the address on the display (the Owner's; `POST /api/access/screen`);
     and a row to the classic Health page for the heartbeat, the events and the notes from the room.
+  - **Projectors** (`#nxpg-projectors`, D163; `GET` and `POST /api/projectors`, `POST /api/projector`): Add a
+    projector at the top (the Owner's), All on and All off (asked in place; not through remote support), and a row for
+    each projector with what it says, which opens its controls (`#nxpjctl`, over the panel from the top, Close at the
+    top): Power (Switch off asked in place), Mute, Freeze, the input (a menu of the projector's own list, or Read
+    inputs), Picture and sound, Ask it again, its details; for Epson control Brightness, Light and Colour mode (not
+    through remote support); then the Owner's Test, Name the inputs (`#nxpjnames`), Edit and Remove (asked). Add and
+    Edit open `#nxpjform`: Name, Address, Port, Password (never shown again; Keep it or Remove it for a stored one),
+    Control (PJLink, PJLink and Epson, Epson only) and Test, Cancel and Save at the top. An Operator has the controls,
+    greyed set-up controls that say why, and a role line. Read every 3 seconds while in view.
+  - **Presets** (`#nxpg-presets`, D163; `GET` and `POST /api/room`, `GET /api/streams`): New preset and New group at
+    the top, then the presets and the groups, each with Edit and Remove (asked in place). A preset (`#nxpsform`): Name,
+    Guests (Allowed or Staff only), for each group and All projectors Power with Source, Picture and Sound, which keep
+    their room and are cleared and hidden when Power is Switch off, then what the node does, with only its own options
+    (a clip and its end, a pad from the pads that hold something, a stream). A group (`#nxgpform`): Name and each
+    projector In or Out. Cancel and Save at the top. A preset's MIDI control stays in the classic page.
+  - **Users and access** (`#nxpg-access`, D163; `GET /api/access`, `POST /api/access/code`, `/cancel`, `/screen`,
+    `/controller`, `GET /api/devices`, `POST /api/devices/invite`, `/revoke`, `POST /api/pin/show`, `/rotate`,
+    `/unlock`, `POST /api/guests`): Guest code and Operator code at the top with their time (15, 60 or 120 minutes; an
+    Operator makes guest codes only); each code in a slot that keeps its room, with its QR code and End (asked); a new
+    code while one is active asks first. Show a code on the display, the paired devices with Remove (asked), a device
+    link (a role menu, asked, shown until the page is left), the PIN (Show, 12 seconds as in the classic panel, Copy,
+    New PIN asked, Unblock; the Owner's), the guest controls (Open or Locked) and controller mode. Recovery codes, the
+    access sheet and logging out an Owner device stay in the classic page.
+  - **Network** (`#nxpg-network`, D163, the Owner's; `GET /api/network`, `POST /api/network/plan`, `/apply`,
+    `/confirm`, `/revert`, `/scan`): the action row at the top (Commands and Try, Try asked in place; while a change
+    waits, Go back now and Confirm in its place, read every second), the connections, then Connection (a menu), Mode
+    (the node's modes for a cable or for Wi-Fi) and Goes back, and under them only the fields of that mode:
+    the network from a scan menu or Another name, Security, Password, Hidden, Band, Address, Size (a menu), Router,
+    Name servers, in a box that keeps the room of the most that connection shows (4 for a cable, 10 for a Wi-Fi). The
+    node's own revert is kept as it is: a change goes back by itself unless confirmed, and through
+    remote support Confirm is greyed and says why (`support.REMOTE_DENY`).
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed

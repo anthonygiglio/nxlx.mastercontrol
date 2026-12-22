@@ -207,7 +207,8 @@ async function check(o) {
     assert.strictEqual(await page.locator('#nxpadsheet input[type="text"], #nxpadsheet textarea').count(), 0, 'nothing is typed in the selector');
     assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the selector is not wider than the panel');
     // the other kinds are asked of the node when opened: stills by their file type, inputs in the node's own words;
-    // the list stands at the same place on every kind (the preset row of Shaders keeps its room on the others)
+    // the list stands at the same place on every kind: the preset of Shaders stands in the row of a clip's ending, so no
+    // room is kept for it and nothing stands between the kinds and the message line (D163)
     const listTop = () => page.evaluate(() => Math.round(document.getElementById('nxpadlist').getBoundingClientRect().top));
     const tops = [['clips', await listTop()]];
     await page.click('#nxpadkinds [data-k="stills"]');
@@ -217,6 +218,12 @@ async function check(o) {
     await page.click('#nxpadkinds [data-k="shaders"]');
     await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0 && !/^Loading/.test(document.getElementById('nxpadlist').textContent));
     assert.strictEqual(await page.isVisible('#nxpadpresetrow'), true, 'a shader has the preset it starts with');
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('nxpadpresetrow').parentNode.id, document.getElementById('nxpadend').getClientRects().length]), ['nxpadrow', 0],
+      'the preset stands in the row of the ending, which a shader does not have');
+    {
+      const gap = await page.evaluate(() => Math.round(document.getElementById('nxpadmsg').getBoundingClientRect().top - document.getElementById('nxpadkinds').getBoundingClientRect().bottom));
+      assert(gap <= 12, 'no empty band between the kinds and the message line: ' + gap + ' px');
+    }
     tops.push(['shaders', await listTop()]);
     await page.click('#nxpadkinds [data-k="inputs"]');
     await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0 && !/^Looking/.test(document.getElementById('nxpadlist').textContent));

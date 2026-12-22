@@ -132,24 +132,24 @@
         <div class="nx-setlist" id="nxsetlist">
           <h2 class="nx-cap" id="nxbasicscap">Basics</h2>
           <div class="nx-rows" id="nxbasics" role="list" aria-labelledby="nxbasicscap">
-            <a class="nx-row" role="listitem" id="nxset-projectors" href="/#classic=projectors" data-visit>
-              <span class="nx-n"><b>Projectors</b><i>Add, test, name the inputs, picture</i></span><span class="nx-chev">Classic</span>
-            </a>
-            <a class="nx-row" role="listitem" id="nxset-presets" href="/#classic=room" data-visit>
-              <span class="nx-n"><b>Presets</b><i>Projector groups and scenes</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-projectors" data-page="projectors">
+              <span class="nx-n"><b>Projectors</b><i id="nxsetline-projectors">Add, test, name the inputs, picture</i></span><span class="nx-chev">Open</span>
+            </button>
+            <button type="button" class="nx-row" role="listitem" id="nxset-presets" data-page="presets">
+              <span class="nx-n"><b>Presets</b><i id="nxsetline-presets">Presets and projector groups</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" role="listitem" id="nxset-schedule" data-page="schedule">
               <span class="nx-n"><b>Schedule</b><i id="nxsetline-schedule">What happens at set times</i></span><span class="nx-chev">Open</span>
             </button>
-            <a class="nx-row" role="listitem" id="nxset-access" href="/#classic=access" data-visit>
-              <span class="nx-n"><b>Users and access</b><i>Devices, codes, guests, the PIN</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-access" data-page="access">
+              <span class="nx-n"><b>Users and access</b><i id="nxsetline-access">Devices, codes, guests, the PIN</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" role="listitem" id="nxset-startup" data-page="startup">
               <span class="nx-n"><b>Startup</b><i id="nxsetline-startup">What plays at power-up</i></span><span class="nx-chev">Open</span>
             </button>
-            <a class="nx-row" role="listitem" id="nxset-network" href="/#classic=network" data-visit>
-              <span class="nx-n"><b>Network</b><i>Wired and Wi-Fi</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" role="listitem" id="nxset-network" data-page="network">
+              <span class="nx-n"><b>Network</b><i id="nxsetline-network">Cable and Wi-Fi</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" role="listitem" id="nxset-updates" data-page="updates">
               <span class="nx-n"><b>Updates</b><i id="nxsetline-updates">Install an update, or go back</i></span><span class="nx-chev">Open</span>
             </button>
@@ -191,6 +191,7 @@
               <span class="nx-chev">Open</span>
             </a>
           </div>
+          <p class="nx-note" id="nxsetnote">This is a preview of the new panel. A row marked Classic opens that page in the classic panel.</p>
         </div>
         <div class="nx-setpage" id="nxsetpage">
           <p class="nx-note nx-pick" id="nxsetnone">Choose a page.</p>
@@ -282,6 +283,119 @@
             <p class="nx-note">An update is two files: nxlx-N.N.N.tar.gz and its .sig. Put both in a folder named nxlx-update on a USB stick, or upload both here. Only updates signed with your key install.</p>
           </div>
 
+          <!-- Projectors: add, test, edit and remove (POST /api/projectors), each projector's controls (POST /api/projector) -->
+          <div class="nx-pg" id="nxpg-projectors" hidden>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn nx-pri" id="nxpjadd">Add a projector</button>
+            </div>
+            <div class="nx-padmsg" id="nxpjmsg" role="status" aria-live="polite"></div>
+            <div class="nx-rows nx-list" id="nxpjall"></div>
+            <h3 class="nx-cap">Projectors</h3>
+            <div class="nx-rows nx-list" id="nxpjlist"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxpjmore" href="/#classic=projectors" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Projector control on or off</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Presets: what a preset does to each projector group and to the node, and the groups (GET and POST /api/room) -->
+          <div class="nx-pg" id="nxpg-presets" hidden>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn nx-pri" id="nxpsadd">New preset</button>
+              <button type="button" class="nx-btn" id="nxgpadd">New group</button>
+            </div>
+            <div class="nx-padmsg" id="nxpsmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Presets</h3>
+            <div class="nx-rows nx-list" id="nxpslist"></div>
+            <h3 class="nx-cap">Projector groups</h3>
+            <div class="nx-rows nx-list" id="nxgplist"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxpsmore" href="/#classic=room" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>A MIDI control for a preset, presets on or off</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Users and access: codes, the room screen, paired devices, links, the PIN, guest controls, codes from a
+               controller (GET /api/access, GET /api/devices) -->
+          <div class="nx-pg" id="nxpg-access" hidden>
+            <div class="nx-actop" id="nxactop"></div>
+            <label class="nx-sl nx-field" for="nxacmins"><span>Works for</span><select id="nxacmins">
+              <option value="15">15 minutes</option>
+              <option value="60" selected>1 hour</option>
+              <option value="120">2 hours</option>
+            </select></label>
+            <div class="nx-padmsg" id="nxacmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Active codes</h3>
+            <div class="nx-rows nx-list" id="nxaccodes"></div>
+            <h3 class="nx-cap">On the room screen</h3>
+            <div class="nx-rows nx-list" id="nxacscreen"></div>
+            <h3 class="nx-cap">Paired devices</h3>
+            <div class="nx-rows nx-list" id="nxacdevices"></div>
+            <h3 class="nx-cap">A link that does not expire</h3>
+            <div class="nx-rows nx-list" id="nxaclink"></div>
+            <h3 class="nx-cap">PIN</h3>
+            <div class="nx-rows nx-list" id="nxacpin"></div>
+            <h3 class="nx-cap">Guest controls</h3>
+            <div class="nx-rows nx-list" id="nxacguests"></div>
+            <h3 class="nx-cap">A code from a controller</h3>
+            <div class="nx-rows nx-list" id="nxacctl"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxacmore" href="/#classic=access" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Recovery codes, the access sheet, log out an owner device</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Network: the connections, a change tried and gone back by itself unless confirmed (GET /api/network,
+               POST /api/network/apply, /confirm, /revert, /plan, /scan) -->
+          <div class="nx-pg" id="nxpg-network" hidden>
+            <div class="nx-actop" id="nxnettop"></div>
+            <div class="nx-padmsg" id="nxnetmsg" role="status" aria-live="polite"></div>
+            <p class="nx-note nx-two" id="nxnetnote"></p>
+            <h3 class="nx-cap">Connections</h3>
+            <div class="nx-rows nx-list" id="nxnetports"></div>
+            <h3 class="nx-cap">Change</h3>
+            <label class="nx-sl nx-field" id="nxnetifacerow" for="nxnetiface"><span>Connection</span><select id="nxnetiface"></select></label>
+            <label class="nx-sl nx-field" for="nxnetmode"><span>Mode</span><select id="nxnetmode"></select></label>
+            <label class="nx-sl nx-field" for="nxnetsecs"><span>Goes back</span><select id="nxnetsecs">
+              <option value="30">After 30 seconds</option>
+              <option value="60">After 1 minute</option>
+              <option value="120">After 2 minutes</option>
+              <option value="300">After 5 minutes</option>
+            </select></label>
+            <div class="nx-opts" id="nxnetopts">
+              <label class="nx-sl nx-field" id="nxnetpickrow" for="nxnetpick" hidden><span>Network</span><select id="nxnetpick"></select></label>
+              <div class="nx-sl nx-field" id="nxnetscanrow" hidden><span></span><button type="button" class="nx-btn nx-grow" id="nxnetscan">Find networks</button></div>
+              <label class="nx-sl nx-field" id="nxnetssidrow" for="nxnetssid" hidden><span id="nxnetssidname">Name</span><input type="text" id="nxnetssid" maxlength="32" autocomplete="off" spellcheck="false"></label>
+              <label class="nx-sl nx-field" id="nxnetsecrow" for="nxnetsec" hidden><span>Security</span><select id="nxnetsec">
+                <option value="wpa-psk">WPA2 or WPA2/WPA3</option>
+                <option value="sae">WPA3 only</option>
+                <option value="open">Open</option>
+              </select></label>
+              <label class="nx-sl nx-field" id="nxnetpassrow" for="nxnetpass" hidden><span>Password</span><input type="password" id="nxnetpass" maxlength="63" autocomplete="new-password"></label>
+              <div class="nx-sl nx-field" id="nxnethiddenrow" hidden><span>Hidden</span><div class="nx-seg nx-wide" id="nxnethidden" role="group" aria-label="Hidden network">
+                <button type="button" data-v="false" aria-pressed="true">No</button>
+                <button type="button" data-v="true" aria-pressed="false">Yes</button>
+              </div></div>
+              <label class="nx-sl nx-field" id="nxnetbandrow" for="nxnetband" hidden><span>Band</span><select id="nxnetband">
+                <option value="bg">2.4 GHz</option>
+                <option value="a">5 GHz</option>
+              </select></label>
+              <label class="nx-sl nx-field" id="nxnetaddrrow" for="nxnetaddr" hidden><span>Address</span><input type="text" id="nxnetaddr" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false"></label>
+              <label class="nx-sl nx-field" id="nxnetprefixrow" for="nxnetprefix" hidden><span>Size</span><select id="nxnetprefix"></select></label>
+              <label class="nx-sl nx-field" id="nxnetgwrow" for="nxnetgw" hidden><span>Router</span><input type="text" id="nxnetgw" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+              <label class="nx-sl nx-field" id="nxnetdnsrow" for="nxnetdns" hidden><span>Name servers</span><input type="text" id="nxnetdns" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
+            </div>
+            <pre class="nx-plan" id="nxnetplan" hidden></pre>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxnetmore" href="/#classic=network" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Network control on or off</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
           <!-- System: this node, this device, its health, restart and power -->
           <div class="nx-pg" id="nxpg-system" hidden>
             <div class="nx-padmsg" id="nxsymsg" role="status" aria-live="polite"></div>
@@ -303,7 +417,6 @@
           </div>
         </div>
       </div>
-      <p class="nx-note">This is a preview of the new panel. A row marked Classic opens that page in the classic panel.</p>
     </section>
   </main>
   <footer class="nx-foot" id="nxfoot">
@@ -331,6 +444,7 @@
       <button type="button" class="nx-btn nx-pri" id="nxpadsave" disabled>Save</button>
     </div>
     <div class="nx-hd nx-padrow" id="nxpadrow">
+      <label class="nx-sl" id="nxpadpresetrow" for="nxpadpreset" hidden><span>Preset</span><select id="nxpadpreset"></select></label>
       <div class="nx-seg" id="nxpadend" role="group" aria-label="At the end of the clip">
         <button type="button" data-e="loop" aria-pressed="true">Loop</button>
         <button type="button" data-e="stop" aria-pressed="false">Once</button>
@@ -349,7 +463,6 @@
       <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
       <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
     </div>
-    <label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset"><span>Preset</span><select id="nxpadpreset"></select></label>
     <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
   </div>
@@ -470,6 +583,94 @@
         <label class="nx-sl nx-field" id="nxscpresetrow" for="nxscpreset" hidden><span>Script name</span><input type="text" id="nxscpreset" maxlength="40" autocomplete="off" spellcheck="false"></label>
       </div>
       <label class="nx-sl nx-field" for="nxsclabel"><span>Note</span><input type="text" id="nxsclabel" maxlength="40" autocomplete="off" placeholder="Optional"></label>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxpjctl" role="dialog" aria-modal="true" aria-labelledby="nxpjctlhead" hidden>
+    <div class="nx-hd">
+      <div class="nx-n"><h2 class="nx-et" id="nxpjctlhead">Projector</h2><i id="nxpjctlline"></i></div>
+      <button type="button" class="nx-btn" id="nxpjctlclose">Close</button>
+    </div>
+    <div class="nx-padmsg" id="nxpjctlmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <div class="nx-rows nx-list" id="nxpjctlrows"></div>
+      <h3 class="nx-cap" id="nxpjpiccap">Picture, Epson control</h3>
+      <div class="nx-rows nx-list" id="nxpjpic"></div>
+      <h3 class="nx-cap">Set up</h3>
+      <div class="nx-rows nx-list" id="nxpjset"></div>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxpjform" role="dialog" aria-modal="true" aria-labelledby="nxpjformhead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxpjcancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxpjformhead">Add a projector</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxpjsave">Add</button>
+    </div>
+    <div class="nx-padmsg" id="nxpjformmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <label class="nx-sl nx-field" for="nxpjname"><span>Name</span><input type="text" id="nxpjname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
+      <label class="nx-sl nx-field" for="nxpjhost"><span>Address</span><input type="text" id="nxpjhost" maxlength="253" autocomplete="off" spellcheck="false" placeholder="192.168.1.50"></label>
+      <label class="nx-sl nx-field" for="nxpjport"><span>Port</span><input type="text" id="nxpjport" maxlength="5" inputmode="numeric" autocomplete="off" spellcheck="false"></label>
+      <label class="nx-sl nx-field" for="nxpjpw"><span>Password</span><input type="password" id="nxpjpw" maxlength="32" autocomplete="new-password" placeholder="Only if it asks"></label>
+      <div class="nx-sl nx-field" id="nxpjpwrow"><span>Stored</span><div class="nx-seg nx-wide" id="nxpjpwkeep" role="group" aria-label="The stored password">
+        <button type="button" data-v="keep" aria-pressed="true">Keep it</button>
+        <button type="button" data-v="clear" aria-pressed="false">Remove it</button>
+      </div></div>
+      <label class="nx-sl nx-field" for="nxpjproto"><span>Control</span><select id="nxpjproto">
+        <option value="pjlink">PJLink</option>
+        <option value="both">PJLink and Epson</option>
+        <option value="epson">Epson only</option>
+      </select></label>
+      <div class="nx-hd nx-allrow">
+        <span class="nx-n"><b>Test</b><i>Asks it over PJLink and Epson control</i></span>
+        <button type="button" class="nx-btn" id="nxpjtest">Test</button>
+      </div>
+      <p class="nx-note nx-three" id="nxpjfound" role="status" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxpjnames" role="dialog" aria-modal="true" aria-labelledby="nxpjnameshead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxpjnamescancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxpjnameshead">Name the inputs</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxpjnamessave">Save</button>
+    </div>
+    <div class="nx-padmsg" id="nxpjnamesmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll"><div class="nx-rows nx-list" id="nxpjnameslist"></div></div>
+  </div>
+  <div class="nx-sheet" id="nxpsform" role="dialog" aria-modal="true" aria-labelledby="nxpsformhead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxpscancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxpsformhead">New preset</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxpssave">Save</button>
+    </div>
+    <div class="nx-padmsg" id="nxpsformmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <label class="nx-sl nx-field" for="nxpsname"><span>Name</span><input type="text" id="nxpsname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Movie night"></label>
+      <div class="nx-sl nx-field"><span>Guests</span><div class="nx-seg nx-wide" id="nxpsguests" role="group" aria-label="Guests">
+        <button type="button" data-v="false" aria-pressed="true">Allowed</button>
+        <button type="button" data-v="true" aria-pressed="false">Staff only</button>
+      </div></div>
+      <div class="nx-psgroups" id="nxpsgroups"></div>
+      <h3 class="nx-cap">The node</h3>
+      <label class="nx-sl nx-field" for="nxpsbox"><span>Does</span><select id="nxpsbox"></select></label>
+      <div class="nx-opts nx-opts2" id="nxpsboxopts">
+        <label class="nx-sl nx-field" id="nxpsfilerow" for="nxpsfile" hidden><span>Clip</span><select id="nxpsfile"></select></label>
+        <label class="nx-sl nx-field" id="nxpslooprow" for="nxpsloop" hidden><span>At the end</span><select id="nxpsloop"><option value="true">Loop</option><option value="false">Once</option></select></label>
+        <label class="nx-sl nx-field" id="nxpspadrow" for="nxpspad" hidden><span>Pad</span><select id="nxpspad"></select></label>
+        <label class="nx-sl nx-field" id="nxpsstreamrow" for="nxpsstream" hidden><span>Stream</span><select id="nxpsstream"></select></label>
+      </div>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxgpform" role="dialog" aria-modal="true" aria-labelledby="nxgpformhead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxgpcancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxgpformhead">New group</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxgpsave">Save</button>
+    </div>
+    <div class="nx-padmsg" id="nxgpformmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <label class="nx-sl nx-field" for="nxgpname"><span>Name</span><input type="text" id="nxgpname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
+      <h3 class="nx-cap" id="nxgpmemcap">Projectors in it</h3>
+      <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
     </div>
   </div>
 </div>

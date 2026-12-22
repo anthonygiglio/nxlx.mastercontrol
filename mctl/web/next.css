@@ -241,7 +241,12 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx-q b { height: 18px; font: 600 14px/18px var(--nx-sans); }
 .nx-q i { height: 16px; font: 500 12px/16px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
 .nx .nx-hd .nx-btn.nx-keep { min-width: 96px; }
-.nx-sl.nx-off { visibility: hidden; }      /* (the preset row off Shaders: its room is kept, so the list does not move) */
+.nx-sl.nx-off { visibility: hidden; }      /* (a choice that does not apply now: its room is kept, so nothing moves) */
+/* (the preset of a shader stands in the row of a clip's ending, which a shader does not have: no room is kept for it) */
+#nxpadpresetrow { flex: 1 1 auto; min-width: 0; }
+#nxpadpresetrow span { width: auto; }
+/* (a popup's message line: the room of its one line, and no more between the header and what follows) */
+.nx-sheet > .nx-padmsg { margin: -4px 0; }
 .nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-padmsg.nx-err { color: var(--nx-problem); }
 .nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
@@ -328,7 +333,8 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); text-align: left; color: var(--nx-text);
 }
 .nx-preset b { display: block; font: 600 16px/20px var(--nx-sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nx-preset small { display: block; height: 20px; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (what a preset does: two lines are kept for it on every tile, so a long one is not cut short on a phone and no tile grows) */
+.nx-preset small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; height: 40px; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow: hidden; overflow-wrap: anywhere; }
 .nx .nx-preset:active, .nx .nx-preset.nx-busy { background: var(--nx-pressed); }
 .nx .nx-preset[aria-pressed="true"] { background: var(--nx-pressed); outline: 2px solid var(--nx-area); outline-offset: -2px; }
 .nx .nx-preset.nx-na, .nx .nx-btn.nx-na, .nx .nx-seg button.nx-na { opacity: .5; }
@@ -358,6 +364,8 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx .nx-row.nx-na { opacity: .5; }
 .nx-pgtop { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; }
 .nx-pgtop .nx-et { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (a role line under a page's title only while something is withheld: it keeps no room when it is empty) */
+.nx-setpage > #nxpgrole:empty { display: none; }
 .nx-pg h3.nx-cap { padding-top: 12px; }
 .nx-sl.nx-field span { width: 96px; }
 .nx-sl.nx-field input[type="text"], .nx-sl.nx-field input[type="time"] { flex: 1 1 auto; }
@@ -394,3 +402,30 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
   .nx-setpage { max-width: 640px; }
 }
 @container app (min-width: 1200px) { .nx-set { grid-template-columns: 360px minmax(0, 1fr); } }
+/* -- Projectors, Presets, Users and access, Network (D163): the same rows, popups and questions as the other pages -- */
+.nx-opts.nx-opts2 { min-height: 92px; }
+.nx-opts.nx-opts3 { min-height: 140px; }
+.nx-opts.nx-optswifi { min-height: 478px; }   /* (the network's fields keep the room of the most a connection has: 4 for a cable, the 188 above, 10 for Wi-Fi) */
+.nx-note.nx-two { min-height: 40px; }
+.nx-note.nx-three { min-height: 60px; }
+.nx .nx-row.nx-noterow { min-height: 72px; align-items: flex-start; }
+.nx .nx-row.nx-code, .nx .nx-ask.nx-code { min-height: 112px; }
+.nx-codev { font: 600 20px/20px var(--nx-mono) !important; color: var(--nx-text) !important; letter-spacing: .08em; }
+.nx-qr { flex: none; width: 96px; height: 96px; border-radius: 3px; }
+.nx-qr.nx-off { visibility: hidden; }
+.nx-pinv { font: 600 16px/20px var(--nx-mono) !important; color: var(--nx-text) !important; letter-spacing: .12em; }
+.nx-act .nx-seg { flex: none; }
+.nx .nx-act .nx-seg button { min-width: 56px; }
+.nx-act .nx-sl.nx-grow { flex: 1 1 auto; }
+.nx-act > select { flex: 1 1 0; min-width: 0; }
+.nx-plan { font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 12px; border: 1px solid var(--nx-line); border-radius: 3px; background: var(--nx-raised); }
+.nx-sl.nx-field input[type="password"] { flex: 1 1 auto; }
+.nx input[type="password"] {
+  min-height: 44px; min-width: 0; padding: 0 10px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
+  font: 500 16px/20px var(--nx-mono); color: var(--nx-text);
+}
+.nx input[type="password"]:disabled { opacity: .5; }
+.nx-psgroups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+#nxpjctl .nx-hd .nx-n i, #nxpjctl .nx-hd .nx-et { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nxpjform .nx-hd .nx-et, #nxpjnames .nx-hd .nx-et, #nxpsform .nx-hd .nx-et, #nxgpform .nx-hd .nx-et { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-ask.nx-tall { padding-top: 6px; padding-bottom: 6px; }   /* (in the place of a row of tall buttons: the same height) */
