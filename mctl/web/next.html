@@ -64,6 +64,7 @@
       <div class="nx-mode" id="nxm-live">
         <div class="nx-hd"><span class="nx-cap" id="nxpadscap">Pads</span><div class="nx-seg" id="nxbank" role="group" aria-label="Bank"></div></div>
         <div class="nx-pads" id="nxpads"></div>
+        <p id="nxpadhow" hidden>Hold the pad, or open its context menu, to choose its source.</p>
       </div>
       <div class="nx-mode" id="nxm-list" hidden><p class="nx-note">Playlist comes in a later piece of the new panel.</p></div>
       <div class="nx-mode" id="nxm-auto" hidden><p class="nx-note">Auto comes in a later piece of the new panel.</p></div>
@@ -131,7 +132,7 @@
       <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
       <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
     </div>
-    <label class="nx-sl" id="nxpadpresetrow" for="nxpadpreset" hidden><span>Preset</span><select id="nxpadpreset"></select></label>
+    <label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset"><span>Preset</span><select id="nxpadpreset"></select></label>
     <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
   </div>

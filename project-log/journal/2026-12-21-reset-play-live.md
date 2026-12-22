@@ -5,7 +5,7 @@
 - Third piece of the panel reset (build order step 3), on the frame of D155: Play's Live page in `mctl/web/next.html`,
   `next.js` and `next.css`. The classic panel's files are not changed.
 - **16 pads a bank (D156).** `settings.PADS_PER_BANK` is 16. A file with 12 a bank is filled up at load by
-  `settings.fit_pads`: the 12 keep their places, pads 13 to 16 start empty, the file from before is the `.bak`, and
+  `settings.fit_pads`: the 12 keep their places, pads 13 to 16 start empty, the file from before is the `.bak` until the next save, and
   the schema stays 14. `POST /api/pads` and `POST /api/play` take every pad the bank has (they took 0 to 11). An
   imported settings file may have 12 pads a bank or 16 (`boxcare.check_pads`).
 - **Put back to the release before:** run, not assumed. `tests/test_pads_sixteen.py` reads c998874 from git, starts its

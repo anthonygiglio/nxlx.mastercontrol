@@ -39,7 +39,7 @@
 
   function $(id) { return document.getElementById(id); }
   var root = $('nx');
-  var S = { status: null, device: null, health: null, failures: 0, away: false, tab: 'play', msg: '', leaving: false };
+  var S = { status: null, device: null, health: null, failures: 0, away: false, tab: 'play', msg: '', leaving: false, changed: 0 };
 
   // el('i', 'nx-m', 'text', { href: ... }): an element with a class, its words and its attributes
   function el(tag, cls, text, attrs) {
@@ -67,9 +67,14 @@
     S.leaving = true;
     location.replace('/');
   }
+  // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
+  // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
+  var asked = 0;
   function api(method, path, body) {
     var opts = { method: method, credentials: 'same-origin', headers: {} };
+    asked++;
     if (method === 'POST') {
+      S.changed = asked;
       opts.headers['Content-Type'] = 'application/json';
       opts.headers['X-MCTL-Request'] = '1';
       opts.body = JSON.stringify(body || {});
@@ -179,9 +184,13 @@
     if (document.visibilityState === 'hidden' || S.leaving) return Promise.resolve();
     if (polling) { pollAgain = true; return Promise.resolve(); }
     polling = true;
+    var mine = asked + 1;                  // the number api() gives this request
     return api('GET', '/api/status').then(function (r) {
       polling = false;
       if (pollAgain) { pollAgain = false; setTimeout(poll, 0); }
+      // asked for before the last change was sent: it may say what was before the change (a Transition that was
+      // just changed would come back for one poll). The poll after the change's answer, or the next one, says it.
+      if (mine < S.changed) return;
       if (!r.ok) {
         // before the first answer the node's refusal is said (a node that is starting, an address it does not take):
         // the line must not stay on "Connecting". Not paired is on its way to the classic panel; no connection has its own words.
@@ -193,6 +202,7 @@
       S.device = r.data.device || null;
       draw();
       if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); }
+      else if (P.failed) loadPads();       // the pads could not be read: asked again at every poll until they are
     });
   }
   function askHealth() {
@@ -672,7 +682,8 @@
   var IMAGE = /\.(png|jpe?g|bmp|gif)$/i;       // the node's stills (mediadrive.IMAGE_EXTENSIONS)
   var NDI_PAD_GUEST = 'This pad plays an NDI source. Ask an operator to start it.';
   var RENDER_PAD_GUEST = 'This pad cues a render node. Ask an operator to start it.';
-  var P = { banks: [], ndi: {}, render: {}, bank: 0, sheet: null };
+  var PADS_UNREAD = 'Pads could not be read. Trying again.';
+  var P = { banks: [], ndi: {}, render: {}, bank: 0, sheet: null, holding: null, failed: false };
   function padsGot(d) { P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {}; if (P.bank >= P.banks.length) P.bank = 0; }
   function padShader(pad) { return !pad.file && typeof pad.shader === 'string' && pad.shader ? pad.shader : ''; }
   function padNdi(pad) { return !pad.file && !padShader(pad) && typeof pad.ndi === 'string' && /^[0-9a-f]{12}$/.test(pad.ndi) ? pad.ndi : ''; }
@@ -703,18 +714,30 @@
   // A tap and a hold on one button. The hold must last HOLD_MS with the finger where it went down: a move of more
   // than 10 px, a finger that leaves or a press the browser takes away (a scroll, a call) ends it and does nothing.
   // After a hold the press's own click is swallowed, so a hold never plays the pad as well. Space and Enter are held
-  // the same way; let go sooner and it is a tap.
+  // the same way; let go sooner and it is a tap. A key held down repeats: the repeats start nothing, and the key
+  // that opened the selector is passed to it, which takes no press of that key until it is let go (D158). The
+  // context menu of a pad (a right click, the menu key, Shift+F10, a screen reader's own command) opens the selector
+  // too, without a hold, and the browser's menu does not open. While a hold is under way the grid is not drawn
+  // again (P.holding): a pad taken away under the finger would end the hold.
   function press(btn, tap, held) {
-    var timer = null, fired = false, x = 0, y = 0;
+    var timer = null, fired = false, x = 0, y = 0, key = null;
     function off() {
       if (timer) { clearTimeout(timer); timer = null; }
       btn.classList.remove('nx-arm');
+      if (P.holding === btn) { P.holding = null; setTimeout(drawPads, 0); }       // (after the press's own click)
     }
-    function start() {
+    function start(k) {
       if (timer) return;
       fired = false;
+      key = k || null;
+      P.holding = btn;
       btn.classList.add('nx-arm');
-      timer = setTimeout(function () { timer = null; fired = true; btn.classList.remove('nx-arm'); if (btn.isConnected) held(); }, HOLD_MS);
+      timer = setTimeout(function () {
+        timer = null; fired = true; btn.classList.remove('nx-arm');
+        if (P.holding === btn) P.holding = null;
+        if (btn.isConnected) held(key);
+        drawPads();
+      }, HOLD_MS);
     }
     btn.addEventListener('pointerdown', function (e) { if (e.button) return; x = e.clientX; y = e.clientY; start(); });
     btn.addEventListener('pointermove', function (e) { if (timer && (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10)) off(); });
@@ -722,7 +745,7 @@
     btn.addEventListener('keydown', function (e) {
       if (e.key !== ' ' && e.key !== 'Enter') return;
       e.preventDefault();
-      if (!e.repeat) start();
+      if (!e.repeat) start(e.key);
     });
     btn.addEventListener('keyup', function (e) {
       if (e.key !== ' ' && e.key !== 'Enter') return;
@@ -736,7 +759,12 @@
       if (fired) { fired = false; e.preventDefault(); return; }
       tap();
     });
-    btn.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    btn.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+      if (P.sheet) return;                 // a long press that has already opened it (a touch screen sends both)
+      off();
+      if (btn.isConnected) held(null);
+    });
   }
 
   function padTap(b, i, btn) {
@@ -753,18 +781,23 @@
       return cue && !cue.show ? 'Pad ' + id + ': cue sent to ' + padRenderName(cue) + '.' : 'Pad ' + id + ': ' + name + (how && !src && !cue ? ' (' + how + ')' : '') + '.';
     }).then(function () { btn.classList.remove('nx-busy'); });
   }
-  function padHold(b, i, btn) {
+  function padHold(b, i, btn, key) {
     var r = reach();
     if (r === 'watch') return say(guestsLocked() ? LOCKED : WATCH_ONLY, true);
     if (!mayAssign()) return say(r === 'guest' ? 'Guests play pads. An Operator assigns them.' : 'An Operator at the node assigns pads.');
-    padSheetOpen(b, i, btn);
+    padSheetOpen(b, i, btn, key);
   }
   function drawPads() {
     var pl = (S.status && S.status.player) || {}, r = reach(), box = $('nxpads'), seg = $('nxbank');
     var bank = P.banks[P.bank] || { pads: [] }, pads = Array.isArray(bank.pads) ? bank.pads : [];
-    setText($('nxpadscap'), mayAssign() ? 'Pads · hold to assign' : 'Pads');
+    // (the caption's line is always there: a failed read is said on it, and asked again at the next poll)
+    setText($('nxpadscap'), P.failed ? PADS_UNREAD : mayAssign() ? 'Pads · hold to assign' : 'Pads');
     var key = JSON.stringify([P.bank, P.banks, P.ndi, P.render, r]);
     if (box.getAttribute('data-key') !== key) {
+      // new pads or a new role while a pad is held or its selector is open: drawn when the hold ends or the selector
+      // closes, so the pad under the finger and the one being edited stay where they are
+      if (P.holding || P.sheet) return;
+      var at = document.activeElement, focused = at && at.parentNode === box ? at.getAttribute('data-pad') : null;
       box.setAttribute('data-key', key);
       seg.textContent = '';
       P.banks.forEach(function (bk, b) {
@@ -780,9 +813,11 @@
         btn.appendChild(el('span', 'nx-k', id, { 'aria-hidden': 'true' }));
         btn.appendChild(el('b', null, empty ? 'Empty' : name, { 'aria-hidden': 'true' }));
         btn.setAttribute('data-says', 'Pad ' + id + ', ' + (empty ? 'empty' : padKind(pad).toLowerCase() + ' ' + name));
-        press(btn, function () { padTap(P.bank, i, btn); }, function () { padHold(P.bank, i, btn); });
+        if (mayAssign()) btn.setAttribute('aria-describedby', 'nxpadhow');
+        press(btn, function () { padTap(P.bank, i, btn); }, function (k) { padHold(P.bank, i, btn, k); });
         box.appendChild(btn);
       });
+      if (focused !== null && box.children[focused]) box.children[focused].focus({ preventScroll: true });    // the cursor stays on its pad
     }
     pads.forEach(function (pad, i) {       // the pad that plays: an outline in the live colour, and nothing that moves
       var btn = box.children[i];
@@ -805,7 +840,9 @@
     padsAsked = true;
     return api('GET', '/api/pads').then(function (r) {
       padsAsked = false;
-      if (r.ok) { padsGot(r.data); drawPads(); }
+      if (r.ok) { P.failed = false; padsGot(r.data); }
+      else if (r.status !== 401) P.failed = true;     // (401: on its way to the classic panel)
+      drawPads();
     });
   }
 
@@ -864,6 +901,7 @@
     setText($('nxpadhead'), 'Pad ' + id);
     setText($('nxpadholds'), padEmpty(pad) ? 'Empty' : cue ? 'Cues ' + padRenderName(cue) + '. A render cue is edited in the classic panel.' : 'Plays ' + padName(pad));
     $('nxpadsave').disabled = !sheetChanged() || s.busy;
+    $('nxpadcancel').disabled = s.busy;        // a save or a clear on its way is not left: its answer is drawn
     $('nxpadrow').hidden = s.asking;
     $('nxpadask').hidden = !s.asking;
     setText($('nxpadaskq'), 'Clear pad ' + id + '?');
@@ -879,7 +917,7 @@
     // the preset a shader starts with: its own start, or one of its presets (D73)
     var prow = $('nxpadpresetrow'), psel = $('nxpadpreset'), picked = s.kind === 'shaders' && s.pick && s.pick.kind === 'shaders' && Array.isArray(rows) ? rows.filter(function (x) { return x.id === s.pick.id; })[0] : null;
     var presets = picked ? picked.presets : [];
-    prow.hidden = s.kind !== 'shaders';
+    prow.classList.toggle('nx-off', s.kind !== 'shaders');      // its room is kept on every kind: the list does not move
     psel.textContent = '';
     psel.appendChild(el('option', null, 'Its own start', { value: '' }));
     presets.forEach(function (name) { psel.appendChild(el('option', null, String(name), { value: String(name) })); });
@@ -916,11 +954,11 @@
     else if (key === 'ndi') api('GET', '/api/ndi').then(got);
     else api('GET', '/api/media').then(got);
   }
-  function padSheetOpen(b, i, from) {
+  function padSheetOpen(b, i, from, key) {
     var pad = ((P.banks[b] || {}).pads || [])[i];
     if (!pad || P.sheet) return;
     var was = pickOf(pad);
-    P.sheet = { bank: b, index: i, from: from, kind: was ? was.kind : 'clips', pick: was, ending: pad.ending === 'stop' || pad.ending === 'hold' ? pad.ending : 'loop',
+    P.sheet = { bank: b, index: i, from: from, swallow: key || null, kind: was ? was.kind : 'clips', pick: was, ending: pad.ending === 'stop' || pad.ending === 'hold' ? pad.ending : 'loop',
       preset: String(pad.preset || ''), asking: false, busy: false, media: null, shaders: null, ndi: null };
     sheetSay('');
     drawSheet();
@@ -930,7 +968,7 @@
   }
   function padSheetClose() {
     var s = P.sheet;
-    if (!s) return;
+    if (!s || s.busy) return;              // Cancel and Escape wait for the answer of a save or a clear
     P.sheet = null;
     $('nxpadsheet').hidden = true;
     $('nxpadlist').textContent = '';
@@ -946,10 +984,15 @@
     var slow = setTimeout(function () { sheetSay(WAITING); }, 1500);
     api('POST', '/api/pads', body).then(function (r) {
       clearTimeout(slow);
-      if (P.sheet !== s) return;
       s.busy = false;
-      if (!r.ok) { sheetSay(r.data.error || 'The pad could not be saved', true); drawSheet(); return; }
-      padsGot(r.data);
+      if (r.ok && Array.isArray(r.data.banks)) padsGot(r.data);      // the node's answer is the banks: the pad is drawn from it now
+      if (P.sheet !== s) { drawPads(); return; }
+      if (!r.ok) {                         // the selector stays open with the node's words, and Save is offered again
+        sheetSay(r.data.error || 'The pad could not be saved', true);
+        drawSheet();
+        if (!$('nxpadsave').disabled) $('nxpadsave').focus({ preventScroll: true });
+        return;
+      }
       padSheetClose();
       say(said);
     });
@@ -986,6 +1029,17 @@
   });
   $('nxpadpreset').addEventListener('change', function () { if (!P.sheet) return; P.sheet.preset = $('nxpadpreset').value; drawSheet(); });
   sheetKeys($('nxpadsheet'), padSheetClose);
+  // The key whose hold opened the selector is still down, and it repeats: Enter would press Cancel at its first
+  // repeat, and Space at its release. That key does nothing in the selector until it has been let go once.
+  document.addEventListener('keydown', function (e) {
+    var s = P.sheet;
+    if (s && s.swallow && e.key === s.swallow) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('keyup', function (e) {
+    var s = P.sheet;
+    if (s && s.swallow && e.key === s.swallow) { e.preventDefault(); e.stopPropagation(); s.swallow = null; }
+  }, true);
+  window.addEventListener('blur', function () { if (P.sheet) P.sheet.swallow = null; });      // a key let go elsewhere
 
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).

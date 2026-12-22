@@ -198,6 +198,29 @@ class SixteenTest(ServerBase):
                 boxcare.check_pads(odd, None)
             self.assertEqual(str(caught.exception), "a bank has 16 pads (12 in a file from an older version)")
 
+    def test_an_export_has_twelve_pads_a_bank_while_the_new_ones_are_empty_and_sixteen_once_one_is_used(self):
+        """A backup from a node with 16 a bank that uses none of pads 13 to 16 is one the release before imports; it
+        comes back here with every pad where it was. Once one of them holds something, the banks are written whole."""
+        self.assertEqual(self.call("POST", "/api/pads", {"bank": 0, "index": 11, "label": "Last", "file": "a.mp4", "ending": "hold"}, token=self.full)[0], 200)
+        self.assertEqual(self.call("POST", "/api/pads", {"bank": 2, "index": 13, "label": "", "file": "", "ending": "stop"}, token=self.full)[0], 200)
+        st, out, _ = self.call("POST", "/api/system/settings/export", {}, token=self.full)
+        self.assertEqual(st, 200, out)
+        banks = out["file"]["settings"]["pads"]["banks"]
+        self.assertEqual([len(b["pads"]) for b in banks], [12, 12, 12], "an empty pad with an ending is still empty")
+        self.assertEqual(banks[0]["pads"][11], {"label": "Last", "file": "a.mp4", "ending": "hold"})
+        self.assertEqual([len(b["pads"]) for b in self.settings.data["pads"]["banks"]], [16, 16, 16], "the node keeps 16")
+        clean, _notes, _pw = self.api.boxcare.check_file(json.dumps(out["file"]).encode())
+        self.assertEqual([len(b["pads"]) for b in clean["pads"]["banks"]], [16, 16, 16], "and an import here fills them up")
+        self.assertEqual(clean["pads"]["banks"][0]["pads"][11], {"label": "Last", "file": "a.mp4", "ending": "hold"})
+        for pad in ({"label": "Fifteen", "file": "b.mov", "ending": "loop"}, {"label": "Only a label", "file": ""}):
+            self.assertEqual(self.call("POST", "/api/pads", dict(pad, bank=1, index=14), token=self.full)[0], 200)
+            banks = self.call("POST", "/api/system/settings/export", {}, token=self.full)[1]["file"]["settings"]["pads"]["banks"]
+            self.assertEqual([len(b["pads"]) for b in banks], [16, 16, 16], pad)
+            self.assertEqual(banks[1]["pads"][14]["label"], pad["label"])
+        # (a hand-edited file with more than 16 a bank is written as it is)
+        long = {"banks": [{"name": "A", "pads": [dict(EMPTY) for _ in range(20)]}]}
+        self.assertIs(boxcare.pads_for_export(long), long)
+
     def test_every_controller_still_counts_twelve_pads_a_bank(self):
         """No mapping moved: what a controller's number 13 played before D156 it plays now (pad 1 of bank B). MIDI, DMX,
         a Room scene and the autostart do not reach pads 13 to 16 until their layouts are drawn again; OSC passes the
@@ -252,6 +275,10 @@ class RollbackTest(unittest.TestCase):
         old_file(path)
         s = Settings(path)
         s.load()
+        # the backup this code writes while pads 13 to 16 are empty: 12 a bank (boxcare.pads_for_export)
+        twelve = os.path.join(tmp, "export-pads.json")
+        with open(twelve, "w") as f:
+            json.dump(boxcare.pads_for_export(s.data["pads"]), f)
         s.data["pads"]["banks"][0]["pads"][13] = {"label": "Fourteen", "file": "b.mov", "ending": "stop"}
         s.save()
         old = os.path.join(tmp, "before")
@@ -305,13 +332,16 @@ class Old(ServerBase):
             SEEN["import"] = "taken"
         except ValueError as e:
             SEEN["import"] = str(e)
+        with open(os.environ["TWELVE"]) as f:
+            back = boxcare.check_pads(json.load(f), None)
+        SEEN["import twelve"] = [[len(b["pads"]) for b in back["banks"]], back["banks"][0]["pads"][0]["label"], back["banks"][0]["pads"][11]["label"]]
 
 
 result = unittest.TextTestRunner(stream=sys.stderr).run(unittest.defaultTestLoader.loadTestsFromTestCase(Old))
 print(json.dumps({"ok": result.wasSuccessful(), "seen": SEEN}))
 '''
         run = subprocess.run([sys.executable, "-c", script], cwd=old, capture_output=True, text=True, timeout=120,
-                             env=dict(os.environ, PYTHONPATH=old, SIXTEEN=path))
+                             env=dict(os.environ, PYTHONPATH=old, SIXTEEN=path, TWELVE=twelve))
         self.assertEqual(run.returncode, 0, run.stderr[-3000:])
         out = json.loads(run.stdout.strip().split("\n")[-1])
         self.assertTrue(out["ok"], run.stderr[-3000:])
@@ -328,7 +358,8 @@ print(json.dumps({"ok": result.wasSuccessful(), "seen": SEEN}))
         self.assertEqual(seen["kept"], ["First", "Two", "Last", {"label": "Fourteen", "file": "b.mov", "ending": "stop"}, 16],
                          "a save by the release before keeps pads 13 to 16 as they were")
         self.assertEqual(seen["autostart"], ["no such pad", False], "a pad of the fourth row set to start at power-up: said, not a crash")
-        self.assertEqual(seen["import"], "a bank has 12 pads", "it refuses a backup file made after D156; said in D156")
+        self.assertEqual(seen["import"], "a bank has 12 pads", "it refuses a backup file made after D156 that uses pad 14; said in D156")
+        self.assertEqual(seen["import twelve"], [[12, 12, 12], "First", "Last"], "and imports one made while pads 13 to 16 were empty")
 
 
 if __name__ == "__main__":

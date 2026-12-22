@@ -111,6 +111,11 @@ class NextFilesTest(unittest.TestCase):
         self.assertIsNotNone(endings)
         self.assertEqual(re.findall(r'data-e="(\w+)"', sheet), re.findall(r'"(\w+)"', endings.group(1)))
         self.assertRegex(sheet, r'id="nxpadask"[^>]* hidden>')
+        # the preset row keeps its room on every kind (made invisible, never taken out), and the pads' description of
+        # the ways to the selector is in the page and shown nowhere
+        self.assertRegex(sheet, r'<label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset">')
+        self.assertRegex(read("next.css"), r"\.nx-sl\.nx-off \{ visibility: hidden; \}")
+        self.assertRegex(play, r'<p id="nxpadhow" hidden>Hold the pad, or open its context menu, to choose its source\.</p>')
 
     def test_the_script_and_the_node_agree_on_what_a_still_is(self):
         from mctl import mediadrive

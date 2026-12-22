@@ -239,6 +239,32 @@ def check_pads(v, care):
     return {"banks": out}
 
 
+OLD_PADS_PER_BANK = 12      # a bank before D156, and all that a release from before imports
+
+
+def _pad_empty(pad):
+    """A pad that holds nothing to play and no label (its ending, which only a clip uses, does not count)."""
+    return isinstance(pad, dict) and all(pad.get(k) in (None, "") for k in ("label", "file", "shader", "preset", "ndi", "render"))
+
+
+def pads_for_export(pads):
+    """The pads section as an export writes it. Where pads 13 to 16 are empty in every bank, each bank is written with
+    its first 12, so a file from a node with 16 a bank and none of the new pads in use is one that a release from
+    before D156 imports (it takes 12 a bank only); an import here fills them up again (check_pads). Where any of them
+    holds something the banks are written whole, and only a node with 16 a bank imports the file. Changes nothing in
+    place."""
+    banks = pads.get("banks") if isinstance(pads, dict) else None
+    if not isinstance(banks, list) or not banks:
+        return pads
+    for bank in banks:
+        held = bank.get("pads") if isinstance(bank, dict) else None
+        if not isinstance(held, list) or len(held) != PADS_PER_BANK or not all(_pad_empty(p) for p in held[OLD_PADS_PER_BANK:]):
+            return pads
+    out = dict(pads)
+    out["banks"] = [dict(bank, pads=bank["pads"][:OLD_PADS_PER_BANK]) for bank in banks]
+    return out
+
+
 def check_modules(v, care):
     """Only switches for modules this box knows; one that is not built or does not run on this board is left off
     (a stored "on" would otherwise count, whatever the board), and so is one whose requirement is off."""
@@ -702,6 +728,8 @@ class BoxCare:
             # (D82 took the feedback switch and its targets out of an export asked for by a support session. Since D84
             # a session that reaches this route has the Owner's role and reads and changes them on their own route, so
             # the export holds them for it as for the Owner. A diagnostics file still never does: it leaves the box.)
+        if "pads" in out:
+            out["pads"] = pads_for_export(out["pads"])      # 12 a bank while pads 13 to 16 are empty: an older release takes it (D156)
         if "recovery" in out:
             out["recovery"] = {"usb": self.api.auth.usb_enabled()}      # the switch only: the code hashes stay on the box (D81)
         out["projectors"] = [dict({"id": p["id"], "name": p["name"], "host": p["host"], "port": p["port"],

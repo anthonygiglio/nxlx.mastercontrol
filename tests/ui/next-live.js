@@ -94,9 +94,9 @@ async function check(o) {
   const sheetShut = () => page.waitForSelector('#nxpadsheet', { state: 'hidden', timeout: 5000 });
   const ready = (pg) => pg.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxpads .nx-pad').length > 0 && document.getElementById('nxnowstate').textContent !== '', null, { timeout: 10000 });
 
-  // What this file changes on the node, put back at the end: bank C's pads 1, 2, 14 and 16, the transition, the volume.
+  // What this file changes on the node, put back at the end: bank C's pads 1, 2, 3, 14 and 16, the transition, the volume.
   const before = { pads: (await get('/api/pads')).banks, mix: (await get('/api/status')).mix, volume: (await get('/api/status')).player.volume };
-  const BANK = 2, MINE = [0, 1, 13, 15];
+  const BANK = 2, MINE = [0, 1, 2, 13, 15];
   let guestId = null, wasLocked = null;
   try {
     assert.strictEqual(before.pads.length, 3, 'the node has three banks');
@@ -206,18 +206,26 @@ async function check(o) {
       'Clips lists the clips of the node, chosen from the list and never typed');
     assert.strictEqual(await page.locator('#nxpadsheet input[type="text"], #nxpadsheet textarea').count(), 0, 'nothing is typed in the selector');
     assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the selector is not wider than the panel');
-    // the other kinds are asked of the node when opened: stills by their file type, inputs in the node's own words
+    // the other kinds are asked of the node when opened: stills by their file type, inputs in the node's own words;
+    // the list stands at the same place on every kind (the preset row of Shaders keeps its room on the others)
+    const listTop = () => page.evaluate(() => Math.round(document.getElementById('nxpadlist').getBoundingClientRect().top));
+    const tops = [['clips', await listTop()]];
     await page.click('#nxpadkinds [data-k="stills"]');
+    tops.push(['stills', await listTop()]);
     await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0);
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxpadlist button.nx-row i')).map((i) => i.textContent)), files.filter((f) => /\.(png|jpe?g|bmp|gif)$/i.test(f)));
     await page.click('#nxpadkinds [data-k="shaders"]');
     await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0 && !/^Loading/.test(document.getElementById('nxpadlist').textContent));
     assert.strictEqual(await page.isVisible('#nxpadpresetrow'), true, 'a shader has the preset it starts with');
+    tops.push(['shaders', await listTop()]);
     await page.click('#nxpadkinds [data-k="inputs"]');
     await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0 && !/^Looking/.test(document.getElementById('nxpadlist').textContent));
     assert((await page.textContent('#nxpadlist')).length > 10, 'Inputs says what the node says: ' + await page.textContent('#nxpadlist'));
+    tops.push(['inputs', await listTop()]);
     await page.click('#nxpadkinds [data-k="clips"]');
     assert.strictEqual(await page.isVisible('#nxpadpresetrow'), false);
+    tops.push(['clips', await listTop()]);
+    assert.strictEqual(new Set(tops.map((t) => t[1])).size, 1, 'the list does not move from one kind to another: ' + JSON.stringify(tops));
     // choose a clip, Once, and Save: one POST /api/pads in the form the classic editor sends
     await page.click('#nxpadlist button.nx-row[data-id="tunnel.mkv"]');
     assert.strictEqual(await page.getAttribute('#nxpadlist button.nx-row[data-id="tunnel.mkv"]', 'aria-pressed'), 'true');
@@ -272,6 +280,78 @@ async function check(o) {
     assert.deepStrictEqual(sent, [], 'Cancel and Escape write nothing');
     assert.deepStrictEqual((await get('/api/pads')).banks[BANK].pads[1], { label: 'tunnel', file: 'tunnel.mkv', ending: 'stop' });
 
+    // -- a key held down repeats, as a real keyboard's does (each keyboard.down of a key that is down is a repeat):
+    //    the repeats press nothing in the selector, nor does the key's release; once let go, the key works again --
+    await page.evaluate(() => { window.nxRepeats = 0; window.addEventListener('keydown', (e) => { if (e.repeat) window.nxRepeats++; }, true); });
+    for (const key of ['Space', 'Enter']) {
+      await page.focus('#nxpad-1');
+      await page.keyboard.down(key);
+      await sheetOpen();
+      for (let n = 0; n < 12; n++) { await page.keyboard.down(key); await pause(33); }
+      await page.keyboard.up(key);
+      await pause(200);
+      assert.strictEqual(await page.isVisible('#nxpadsheet'), true, key + ' held, repeating and let go leaves the selector open');
+      assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxpadcancel', key + ': the cursor is still on Cancel');
+      await page.keyboard.press(key);
+      await sheetShut();
+    }
+    assert(await page.evaluate(() => window.nxRepeats) >= 24, 'the keys repeated: ' + await page.evaluate(() => window.nxRepeats));
+    assert.deepStrictEqual(sent, [], 'a held, repeating key plays nothing and writes nothing');
+
+    // -- the context menu of a pad opens the selector without a hold (a right click, the menu key, Shift+F10, a
+    //    screen reader), and the browser's menu does not open; the pad's description says so --
+    assert.strictEqual(await page.getAttribute('#nxpad-1', 'aria-describedby'), 'nxpadhow');
+    assert.strictEqual(await page.textContent('#nxpadhow'), 'Hold the pad, or open its context menu, to choose its source.');
+    assert.strictEqual(await page.isVisible('#nxpadhow'), false, 'the description is no control on the page');
+    await page.evaluate(() => { window.nxMenus = []; document.addEventListener('contextmenu', (e) => window.nxMenus.push(e.defaultPrevented)); });
+    await page.click('#nxpad-1', { button: 'right' });
+    await sheetOpen();
+    assert.strictEqual(await page.textContent('#nxpadhead'), 'Pad C2');
+    await page.click('#nxpadcancel');
+    await sheetShut();
+    assert.strictEqual(await page.evaluate(() => document.getElementById('nxpad-1').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))), false,
+      'a context menu asked for by the keyboard or a screen reader is taken');
+    await sheetOpen();
+    await page.click('#nxpadcancel');
+    await sheetShut();
+    assert.deepStrictEqual(await page.evaluate(() => window.nxMenus), [true, true], 'the browser\'s menu is not opened');
+    assert.deepStrictEqual(sent, [], 'the context menu plays nothing');
+
+    // -- new pads from the node while a pad is held and while its selector is open are drawn after it closes, and a
+    //    pad that has the cursor keeps it when the grid is drawn again --
+    await page.evaluate(() => { document.getElementById('nxpad-1').nxOld = true; });
+    const fresh = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));       // the page asks for the pads again
+    const padsGet = () => page.waitForResponse((q) => /\/api\/pads$/.test(q.url()) && q.request().method() === 'GET', { timeout: 5000 });
+    {
+      const b = await page.locator('#nxpad-1').boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      assert.strictEqual(await post('/api/pads', { bank: BANK, index: 2, label: 'Three', file: 'intro.mkv', ending: 'loop' }), 200);
+      const got = padsGet();
+      await fresh();
+      await got;
+      await pause(600);
+      await page.mouse.up();
+    }
+    await sheetOpen().catch(() => { throw new Error('new pads during a hold should not end it'); });
+    await pause(1200);                     // a poll or more while it is open
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('nxpad-1').nxOld === true, document.querySelector('#nxpad-2 b').textContent]), [true, 'Empty'],
+      'the grid is not drawn again while the selector is open');
+    await page.click('#nxpadcancel');
+    await sheetShut();
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('nxpad-1').nxOld === true, document.querySelector('#nxpad-2 b').textContent, document.activeElement.id]),
+      [false, 'Three', 'nxpad-1'], 'drawn when it closes, with the cursor back on the pad');
+    await page.focus('#nxpad-5');
+    assert.strictEqual(await post('/api/pads', { bank: BANK, index: 2, label: '', file: '', ending: 'loop' }), 200);
+    {
+      const got = padsGet();
+      await fresh();
+      await got;
+    }
+    await page.waitForFunction(() => document.querySelector('#nxpad-2 b').textContent === 'Empty', null, { timeout: 5000 });
+    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxpad-5', 'the cursor stays on pad 6 when the grid is drawn again');
+    assert.deepStrictEqual(sent, [], 'none of it sent anything');
+
     // -- Clear pad asks first, in place --
     await press('#nxpad-1', 700);
     await sheetOpen();
@@ -301,8 +381,24 @@ async function check(o) {
     await page.waitForFunction(() => document.getElementById('nxpadmsg').textContent === 'Invalid file name', null, { timeout: 5000 });
     assert.strictEqual(await page.isVisible('#nxpadsheet'), true);
     await page.unroute('**/api/pads', refuse);
-    await page.click('#nxpadcancel');
+    // a save on its way is not left: Cancel waits and Escape does nothing; its answer is drawn on the pad at once
+    let letGo = null;
+    const gate = new Promise((done) => { letGo = done; });
+    const slow = async (route) => { if (route.request().method() !== 'POST') return route.continue(); await gate; return route.continue(); };
+    await page.route('**/api/pads', slow);
+    await page.click('#nxpadsave');
+    await page.waitForFunction(() => document.getElementById('nxpadcancel').disabled && document.getElementById('nxpadsave').disabled, null, { timeout: 3000 })
+      .catch(() => { throw new Error('Cancel is not offered while a save is on its way'); });
+    await page.dispatchEvent('#nxpadsheet', 'keydown', { key: 'Escape' });
+    await page.click('#nxpadcancel', { force: true });
+    await pause(200);
+    assert.strictEqual(await page.isVisible('#nxpadsheet'), true, 'Escape and Cancel wait for the answer');
+    letGo();
     await sheetShut();
+    await says('Pad C2 now plays intro.');
+    assert.deepStrictEqual((await page.evaluate(padsShown))[1].slice(0, 3), ['C2', 'Clip', 'intro'], 'the pad is drawn from the answer');
+    await page.unroute('**/api/pads', slow);
+    assert.strictEqual(await post('/api/pads', { bank: BANK, index: 1, label: '', file: '', ending: 'loop' }), 200);
     sent.length = 0;
 
     // -- pads 13 to 16: assigned and played as the others --
@@ -343,10 +439,36 @@ async function check(o) {
     assert(!/beat/i.test(await page.textContent('#nxmorebox')), 'no Beat sync');
     assert.strictEqual(await page.textContent('#nxtransx'), 'Crossfade 1 s', 'Crossfade says its time');
     assert.strictEqual(await page.getAttribute('#nxtranscut', 'aria-pressed'), 'true');
+    // a status asked for before the change and answered after it (held here) says the Transition from before: it is
+    // left out, so Crossfade, once lit, stays lit
+    let staleOut = null, staleGo = null;
+    const staleAsked = new Promise((done) => { staleOut = done; }), staleGate = new Promise((done) => { staleGo = done; });
+    let holdOne = true;
+    const stale = async (route) => {
+      if (!holdOne || route.request().method() !== 'GET') return route.continue();
+      holdOne = false;
+      const answer = await route.fetch();
+      staleOut();
+      await staleGate;
+      return route.fulfill({ response: answer });
+    };
+    await page.route('**/api/status', stale);
+    await staleAsked;
     await page.click('#nxtransx');
     await says('Transition: Crossfade 1 s.');
     assert.deepStrictEqual(sent.splice(0), [['/api/mix', { transition: 'crossfade', duration: 1 }]]);
     await page.waitForFunction(() => document.getElementById('nxtransx').getAttribute('aria-pressed') === 'true' && document.getElementById('nxtranscut').getAttribute('aria-pressed') === 'false', null, { timeout: 5000 });
+    await page.evaluate(() => {
+      window.nxLit = [];       // (every draw sets it: what matters is that it is never false)
+      new MutationObserver(() => window.nxLit.push(document.getElementById('nxtransx').getAttribute('aria-pressed'))).observe(document.getElementById('nxtransx'), { attributes: true, attributeFilter: ['aria-pressed'] });
+    });
+    const staleDone = page.waitForResponse((q) => /\/api\/status$/.test(q.url()), { timeout: 5000 });
+    staleGo();
+    await staleDone;
+    await pause(1500);
+    await page.unroute('**/api/status', stale);
+    const lit = await page.evaluate(() => window.nxLit);
+    assert(lit.length > 0 && lit.every((v) => v === 'true'), 'an older status did not put the Transition back for a poll: ' + JSON.stringify(lit));
     await page.selectOption('#nxtranstime', '2');
     await says('Transition: Crossfade 2 s.');
     assert.deepStrictEqual(sent.splice(0), [['/api/mix', { transition: 'crossfade', duration: 2 }]]);
@@ -398,6 +520,24 @@ async function check(o) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
 
+    // -- pads the node does not give: said on the caption's line, which is always there, and asked again at the next poll --
+    {
+      const fp = await ctx.newPage();
+      watch(fp, 'Pads not read');
+      const fail = (route) => route.request().method() === 'GET' ? route.fulfill({ status: 503, json: { error: 'the node is starting' } }) : route.continue();
+      await fp.route('**/api/pads', fail);
+      await fp.goto(base + '/next.html#play');
+      await fp.waitForFunction(() => document.getElementById('nxpadscap').textContent === 'Pads could not be read. Trying again.', null, { timeout: 10000 })
+        .catch(async () => { throw new Error('a failed read of the pads is said: ' + JSON.stringify(await fp.textContent('#nxpadscap'))); });
+      assert.strictEqual(await fp.locator('#nxpads .nx-pad').count(), 0);
+      assert.deepStrictEqual(await fp.evaluate(() => { const c = document.getElementById('nxpadscap').getBoundingClientRect(), b = document.getElementById('nxbank').parentNode.getBoundingClientRect(); return [Math.round(c.height), c.top >= b.top && c.bottom <= b.bottom]; }),
+        [16, true], 'the words keep to the caption\'s one line');
+      await fp.unroute('**/api/pads', fail);
+      await fp.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16 && document.getElementById('nxpadscap').textContent === 'Pads · hold to assign', null, { timeout: 3000 })
+        .catch(() => { throw new Error('the pads are asked for again at the next poll'); });
+      await fp.close();
+    }
+
     // -- a Guest, a real one: plays a pad, assigns none, by the panel and by the node --
     wasLocked = (await get('/api/status')).guest_controls.locked === true;
     if (wasLocked) assert.strictEqual(await post('/api/guests', { locked: false }), 200);
@@ -417,6 +557,7 @@ async function check(o) {
       assert.strictEqual((await (await gctx.request.get(base + '/api/status')).json()).reach, 'guest', 'the node says this device is a Guest');
       await gp.click('#nxbank button[data-bank="2"]');
       assert.strictEqual(await gp.textContent('#nxpadscap'), 'Pads', 'a Guest is not told to hold');
+      assert.strictEqual(await gp.getAttribute('#nxpad-0', 'aria-describedby'), null, 'nor told of the context menu');
       await gp.click('#nxmore');
       assert.deepStrictEqual(await gp.evaluate(() => ['nxtranscut', 'nxtransx', 'nxtransmore', 'nxtranstime', 'nxvol'].map((id) => document.getElementById(id).disabled)), [true, true, true, true, true],
         'the transition and the volume are not a Guest\'s');
