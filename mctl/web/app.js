@@ -3180,7 +3180,37 @@
       group('top', ''),
       SYS_GROUPS.map(function (g) { return group(g[0], g[1]); }),
       fold('notbuilt', 'Not built yet', optional.filter(function (m) { return m.status === 'planned'; })),
-      fold('notonboard', 'Not on this board', optional.filter(function (m) { return m.status === 'ready' && !m.supported; })));
+      fold('notonboard', 'Not on this board', optional.filter(function (m) { return m.status === 'ready' && !m.supported; })),
+      newPanelCard());
+  }
+  // The new panel, as a preview (D155): a second page of this node (next.html) with the frame of the panel that is
+  // being built. The choice is this browser's own (localStorage), so no node and no other device is moved by it:
+  // while it is "next" the node's address opens the new panel (boot), and the new panel's "Classic panel" comes back
+  // here by /#classic, which forgets it.
+  var PANEL_KEY = 'mctl.panel';
+  function newPanelCard() {
+    return h('div', { class: 'card', id: 'newpanelcard' }, h('h2', { text: 'New panel (preview)' }),
+      h('div', { class: 'hint', text: 'A first look at the panel that is being built: its four tabs, the node button and the transport strip. This browser then opens it every time; its Setup has the way back to this panel.' }),
+      h('div', { class: 'row' }, h('button', { class: 'btn grow', id: 'newpanel', text: 'New panel (preview)', onclick: function () {
+        try { localStorage.setItem(PANEL_KEY, 'next'); } catch (e) { /* storage blocked: opened for this visit only */ }
+        location.assign('/next.html');
+      } })));
+  }
+  // Does this browser want the new panel, and does this node have it? Resolves true when the page is on its way
+  // there. Asked once, when the panel starts on a paired device. A node whose release has no such page (one put back
+  // to an older release) answers 404, and the classic panel opens as always.
+  function nextPanelWanted() {
+    var want = false;
+    try { want = localStorage.getItem(PANEL_KEY) === 'next'; } catch (e) { want = false; }
+    if (!want) return Promise.resolve(false);
+    // (the question has 2.5 seconds: a request that hangs must not leave this panel undrawn)
+    var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); });
+    var asked = fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r; }, function () { return null; });
+    return Promise.race([asked, late]).then(function (r) {
+      if (!r || !r.ok) return false;
+      location.replace('/next.html');
+      return true;
+    });
   }
 
   // -- the page shell --
@@ -9456,6 +9486,11 @@
     var scanned = /^#(code|pin)=([0-9]{4,6})$/.exec(location.hash);
     if (scanned) { S.scanned = { kind: scanned[1], value: scanned[2] }; history.replaceState(null, '', location.pathname); }
     if (history.state && history.state.sys) history.replaceState(null, '');   // a reload starts on Live, like every other reload
+    // Back from the new panel (D155): its "Classic panel" links here with #classic, and this browser's choice is forgotten
+    if (location.hash === '#classic') {
+      try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage blocked: there was no choice to forget */ }
+      history.replaceState(null, '', location.pathname);
+    }
     window.addEventListener('popstate', function (e) {     // the phone's back gesture: from a page of Setup to the index
       if (!S.device) return;
       var id = (e.state && e.state.sys) || null;
@@ -9468,7 +9503,13 @@
     var m = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash);
     var first = m ? api('POST', '/api/session', { token: m[1] }).then(function () { history.replaceState(null, '', location.pathname); }) : Promise.resolve();
     first.then(function () { return api('GET', '/api/status'); }).then(function (r) {
-      if (r.ok) { S.device = r.data.device; S.status = r.data; return loadAll().then(render).then(loadTz); }
+      if (r.ok) {
+        return nextPanelWanted().then(function (gone) {
+          if (gone) return undefined;
+          S.device = r.data.device; S.status = r.data;
+          return loadAll().then(render).then(loadTz);
+        });
+      }
       return api('GET', '/api/hello').then(function (h2) { S.hello = h2.ok ? h2.data : {}; S.remote = !!(h2.ok && h2.data.remote); render(); });
     });
     setInterval(poll, 1000);

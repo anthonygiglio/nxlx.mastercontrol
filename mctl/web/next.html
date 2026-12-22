@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The new panel, as a preview beside the classic one (D155): the frame only. The place bar with the node button,
+     the status line, four tabs and the transport strip. The classic panel (index.html) stays the default; this page
+     is opened from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#121214">
+<meta name="application-name" content="NXLX">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="NXLX">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>nxlx.mastercontrol</title>
+<script src="/load.js"></script>
+<link rel="icon" type="image/png" href="/favicon.ico">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/theme.css">
+<link rel="stylesheet" href="/next.css">
+</head>
+<body>
+<div class="nx" id="nx" data-area="play">
+  <header class="nx-place" id="nxplace">
+    <h1 id="nxname">Play</h1>
+    <button type="button" class="nx-node" id="nxnode" aria-haspopup="dialog" aria-expanded="false" aria-controls="nxnodes">This node</button>
+  </header>
+  <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
+  <main class="nx-main" id="nxmain">
+    <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
+      <p class="nx-note">Play comes in the next piece of the new panel: pads, the Now panel and the transition.</p>
+      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+    </section>
+    <section class="nx-screen" id="nx-library" role="tabpanel" aria-labelledby="nxtab-library" tabindex="-1" hidden>
+      <p class="nx-note">Library comes in a later piece of the new panel: clips, stills, inputs and shaders.</p>
+      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+    </section>
+    <section class="nx-screen" id="nx-control" role="tabpanel" aria-labelledby="nxtab-control" tabindex="-1" hidden>
+      <p class="nx-note">Control comes in a later piece of the new panel: presets and projectors.</p>
+      <a class="nx-btn" href="/#classic" data-classic>Classic panel</a>
+    </section>
+    <section class="nx-screen" id="nx-setup" role="tabpanel" aria-labelledby="nxtab-setup" tabindex="-1" hidden>
+      <h2 class="nx-cap">Panel</h2>
+      <div class="nx-rows">
+        <a class="nx-row" id="nxclassic" href="/#classic" data-classic>
+          <span class="nx-n"><b>Classic panel</b><i>Go back to the panel this node had before. This browser then opens it every time.</i></span>
+          <span class="nx-chev">Open</span>
+        </a>
+      </div>
+      <p class="nx-note">This is a preview of the new panel. Every Setup page is still in the classic panel.</p>
+    </section>
+  </main>
+  <footer class="nx-foot" id="nxfoot">
+    <div class="nx-strip" id="nxstrip" role="group" aria-label="Transport">
+      <button type="button" class="nx-hold" id="nxstop" disabled><span class="nx-l">Stop</span><small>HOLD</small></button>
+      <button type="button" class="nx-hold nx-tap" id="nxpause" disabled><span class="nx-l" id="nxpausel">Pause</span></button>
+      <button type="button" class="nx-hold nx-tap" id="nxfade" disabled><span class="nx-l" id="nxfadel">Fade out</span><small>2 S</small></button>
+      <button type="button" class="nx-hold nx-blk" id="nxblack" aria-pressed="false" disabled><span class="nx-l">Blackout</span><small id="nxblacks">HOLD</small></button>
+    </div>
+    <div class="nx-tabs" id="nxtabs" role="tablist" aria-label="Screens">
+      <button type="button" role="tab" id="nxtab-play" data-tab="play" aria-selected="true" aria-controls="nx-play">Play</button>
+      <button type="button" role="tab" id="nxtab-library" data-tab="library" aria-selected="false" aria-controls="nx-library" tabindex="-1">Library</button>
+      <button type="button" role="tab" id="nxtab-control" data-tab="control" aria-selected="false" aria-controls="nx-control" tabindex="-1">Control</button>
+      <button type="button" role="tab" id="nxtab-setup" data-tab="setup" aria-selected="false" aria-controls="nx-setup" tabindex="-1">Setup</button>
+    </div>
+  </footer>
+  <div class="nx-sheet" id="nxnodes" role="dialog" aria-modal="true" aria-labelledby="nxnodeshead" hidden>
+    <div class="nx-hd"><h2 class="nx-et" id="nxnodeshead">Nodes</h2><button type="button" class="nx-btn" id="nxnodesclose">Close</button></div>
+    <div class="nx-scroll" id="nxnodesbody"></div>
+  </div>
+</div>
+<noscript>nxlx.mastercontrol needs JavaScript. The classic panel is at the node&#39;s address.</noscript>
+<script src="/next.js" data-gives="mctlNext"></script>
+</body>
+</html>

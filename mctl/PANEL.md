@@ -34,6 +34,7 @@ Keep it true: a change to a screen changes its section here in the same pull req
 15. Routes and the role each needs
 16. Now (2026-11-07): what is on and what needs you
 17. Graphics (D129): text and logos on the screen
+18. The new panel (preview, D155)
 
 ## 1. Who
 
@@ -650,3 +651,34 @@ during its fade out fades in from the level the fade out had reached, on both ki
 and the Owner's (`tests/test_roles.py`); `GET /api/status` gives every role `graphics_on`. OSC: `/mctl/graphic/N`, `/text`, `/send`
 and `/mctl/graphic/hide` (mctl/OSC.md). The browser test is `tests/ui/panel.test.js` (the Graphics step, the row, the menus) and the
 page is in the list of `tests/ui/signal-pages.js`.
+
+## 18. The new panel (preview, D155)
+
+A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.css`), built beside this panel piece by
+piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
+`#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
+every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
+`/#classic`, which forgets the choice. What it has so far is the frame:
+
+- **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
+  Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
+  node's name and OK or CHECK (`GET /api/health`, `overall`; CHECK at once while the player is not running).
+- **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
+  colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
+- **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
+  in the address (`#play`). Play, Library and Control say that the screen comes later, each with a link to this panel.
+  Setup has the row `#nxclassic` "Classic panel".
+- **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
+  `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
+  out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
+  and "ON" while it is on). A tap on a hold button says "Hold Stop to stop." or the like in the status line. Operator
+  and up have all four; a Guest with open controls Stop and Blackout; a watching device none.
+- **Nodes list** (`#nxnodes`, a dialog over the whole panel from the top; the node button, Close, Escape): This node
+  (`#nxnodehere`: its address, board and temperature, what plays, the node's own sentences for a CHECK), then, for an
+  Operator and an Owner not on remote support, Other nodes on this network (`#nxnodeslist`, `GET /api/nodes`, Look
+  again). A row opens that node as this panel's list does (a link in a new tab, or signed in by a ticket, D132), under
+  the same checks of its id, port and address. One node at a time: no groups, no All nodes.
+
+Widths, asked of the panel (`app`): the column is at most 480 px under 600, 720 from 600, 960 from 1200; the bars span
+the panel. Under 380 the strip is 13 px with smaller gaps. The page is as tall as the window and only the open screen
+scrolls. Held by `tests/test_next_panel.py` and `tests/ui/next-frame.js`.
