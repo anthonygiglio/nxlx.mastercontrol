@@ -14,13 +14,19 @@
 // panel from the top, with what the node says of the file under its controls; Play now plays it (POST /api/play
 // {file}) and the row says Live; Add to a pad writes the pad picked from two menus (POST /api/pads); Add sends a file
 // (POST /api/media/upload) and the list has it; Rename stands in the place of Rename and Delete, and a name the node
-// refuses is said at the control with the item open; Delete asks in place and Keep deletes nothing; a refusal (403)
-// of a delete is said at the control; a Guest (a real one) plays a clip and is offered no Add, no pad, no Rename and
-// no Delete, and the node refuses the Guest's delete; at 820 and 1440 nothing is wider than the window; and none of it
-// breaks the page's policy.
+// refuses is said at the control with the item open; Delete asks in place, naming the file and what the delete breaks,
+// in a row that a long name does not grow, and Keep deletes nothing; a double tap on Delete deletes nothing (Keep is
+// where the opening Delete was, and the confirming Delete takes no tap for 500 ms); a refusal (403) of a delete is said
+// at the control, ends the question and gives the cursor back; Escape closes the item wherever the cursor is; a
+// Refresh asked while the lists are read is made after, and a read that never answers is given up; several files
+// added say how many failed; with the page's clock, the question ends at 20 s even with another request out; a Guest
+// (a real one) plays a clip and is offered no Add, no pad, no Rename and no Delete, and the node refuses the Guest's
+// delete; at 820 and 1440 nothing is wider than the window; and none of it breaks the page's policy, nor prints a
+// refusal that its step does not expect.
 //
 // Deletes: the only file this test deletes is the one it added itself (nxlib-*.mkv in the harness's own temporary
-// media folder); the refused delete is answered by the test, not by the node. No other node or device is contacted.
+// media folder); the refused deletes, the long name, the uploads of several files and the held Play are answered by
+// the test, not by the node. No other node or device is contacted.
 'use strict';
 
 const assert = require('assert');
@@ -65,12 +71,22 @@ function itemShown() {
 async function check(o) {
   const { browser, base, cookies } = o;
   const problems = [];
-  // 403: the refused delete this test answers itself; 409: NDI input is off on the harness (Inputs says so in the
-  // node's words) and the name that is taken; 422: the node cannot read the made-up file it was given; 503: a player
-  // that has not started yet, when this file runs alone.
-  const expected = /status of (403|409|422|503)/;
+  // A refusal the browser prints is a problem unless the step under way expects that very one, as "status path".
+  // Always: 409 /api/ndi (NDI input is off on the harness: every read of the lists asks, and Inputs says so in the
+  // node's words). Each step names its own with expecting(); the next step's expecting() takes them back.
+  const ALWAYS = ['409 /api/ndi'];
+  let allowed = new Set(ALWAYS);
+  const expecting = (...refused) => { allowed = new Set(ALWAYS.concat(refused)); };
+  const refusal = (m) => {
+    const s = /status of (\d{3})/.exec(m.text()), u = (m.location() || {}).url;
+    return s && u ? s[1] + ' ' + new URL(u).pathname : null;
+  };
   const watch = (pg, who) => {
-    pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
+    pg.on('console', (m) => {
+      if (!['error', 'warning'].includes(m.type())) return;
+      const r = refusal(m);
+      if (!r || !allowed.has(r)) problems.push(who + ': ' + m.text() + (r ? ' (' + r + ')' : ''));
+    });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
   };
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -99,6 +115,13 @@ async function check(o) {
     await (pg || page).waitForSelector('#nxitem:not([hidden])', { timeout: 5000 });
   };
   const shut = (pg) => (pg || page).waitForSelector('#nxitem', { state: 'hidden', timeout: 5000 });
+  const rect = (id, pg) => (pg || page).evaluate((i) => { const r = document.getElementById(i).getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }, id);
+  const focused = (pg) => (pg || page).evaluate(() => document.activeElement.id || document.activeElement.tagName);
+  // the question of a delete: its two lines, each with its full text in its title, and whether each is cut
+  const askWords = (pg) => (pg || page).evaluate(() => Array.from(document.querySelectorAll('#nxitemaskq > *')).map((e) => ({ text: e.textContent, title: e.title, cut: e.scrollWidth > e.clientWidth, lines: Math.round(e.getBoundingClientRect().height) })));
+  const until = async (what, test, ms) => { const end = Date.now() + (ms || 8000); while (!test()) { if (Date.now() > end) throw new Error(what); await pause(50); } };
+  const holding = async (file) => (await get('/api/pads')).banks.reduce((n, b) => n + (b.pads || []).filter((p) => p && p.file && p.file.split('/').pop() === file).length, 0);
+  const breaks = (playing, n) => [playing ? 'Playing now' : '', n ? n + (n === 1 ? ' pad holds it' : ' pads hold it') : '', 'Cannot be undone'].filter(Boolean).join('. ') + '.';
   const listHas = (name, yes) => page.waitForFunction(([n, y]) => Array.from(document.querySelectorAll('#nxliblist .nx-row b')).some((b) => b.textContent === n) === y, [name, yes], { timeout: 8000 })
     .catch(() => { throw new Error('the list should ' + (yes ? '' : 'not ') + 'have ' + name); });
 
@@ -227,6 +250,7 @@ async function check(o) {
     assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'Add moves nothing above the list');
 
     // -- Rename: in the place of Rename and Delete; a name that is taken is said at the control --
+    expecting('422 /api/media/info', '409 /api/media/rename');      // the made-up clip cannot be read; the name is taken
     await open('nxlib-test');
     await page.waitForFunction(() => Array.from(document.querySelectorAll('#nxitemfacts .nx-fact')).some((r) => r.children[0].textContent === 'Details' && r.children[1].textContent !== 'Reading...'), null, { timeout: 8000 })
       .catch(() => { throw new Error('a file the node cannot read says so in its details'); });
@@ -250,25 +274,61 @@ async function check(o) {
     await listHas('nxlib-renamed', true);
     assert(!(await files()).includes(MINE) && (await files()).includes(RENAMED), 'the node renamed it');
 
-    // -- Delete: asks in place; Keep deletes nothing; a refusal is said at the control; Delete deletes this file only --
+    // -- Delete: asks in place, naming the file; Keep deletes nothing; a refusal is said at the control and ends the
+    //    question; Delete deletes this file only --
+    expecting('422 /api/media/info', '403 /api/media/delete');      // the made-up clip; the deletes this test refuses
     await open('nxlib-renamed');
+    const opener = await rect('nxitemdelete'), editBox = await rect('nxitemedit');
     await page.click('#nxitemdelete');
     it = await page.evaluate(itemShown);
     assert.deepStrictEqual([it.asking, it.edit, it.tops.asking], [true, false, editTop], 'the question stands where Rename and Delete were');
-    assert.strictEqual(await page.textContent('#nxitemaskq'), 'Delete nxlib-renamed? This cannot be undone.');
-    assert.strictEqual(await page.evaluate(() => document.activeElement.id), 'nxitemkeep', 'the cursor is on Keep');
+    assert.deepStrictEqual(await rect('nxitemask'), editBox, 'and takes no more room than they did');
+    assert.deepStrictEqual((await askWords()).map((w) => w.text), ['Delete ' + RENAMED + '?', 'Cannot be undone.'], 'the question names the file with its type');
+    assert.strictEqual(await focused(), 'nxitemkeep', 'the cursor is on Keep');
+    // Keep stands where the opening Delete was; the confirming Delete is clear of that place
+    const keepBox = await rect('nxitemkeep'), yesBox = await rect('nxitemdelyes');
+    assert(keepBox[0] + keepBox[2] === opener[0] + opener[2] && keepBox[0] < opener[0] + opener[2] - 40, 'Keep is where the opening Delete was: ' + JSON.stringify([keepBox, opener]));
+    assert(yesBox[0] + yesBox[2] <= opener[0], 'the confirming Delete is not where the opening Delete was: ' + JSON.stringify([yesBox, opener]));
     await page.click('#nxitemkeep');
     await itemSays('Nothing was deleted.');
     assert((await files()).includes(RENAMED), 'Keep deletes nothing');
-    const refuse = (route) => route.fulfill({ status: 403, json: { error: 'operator access needed' } });
+    const deletes = [];
+    const refuse = (route) => { deletes.push(route.request().postDataJSON()); return route.fulfill({ status: 403, json: { error: 'operator access needed' } }); };
     await page.route('**/api/media/delete', refuse);
+    // a double tap on Delete (two taps 150 ms apart at one spot) sends no delete, wherever on Delete it lands
+    for (const x of [opener[0] + opener[2] - 20, opener[0] + Math.round(opener[2] / 2), opener[0] + 10]) {
+      const y = opener[1] + Math.round(opener[3] / 2);
+      await page.mouse.click(x, y);
+      await pause(150);
+      await page.mouse.click(x, y);
+      await pause(700);
+      assert.deepStrictEqual(deletes, [], 'a double tap at ' + x + ' sends no delete');
+      if ((await page.evaluate(itemShown)).asking) await page.click('#nxitemkeep');
+      assert.strictEqual((await page.evaluate(itemShown)).asking, false);
+    }
+    // the confirming Delete takes no tap in its first 500 ms
     await page.click('#nxitemdelete');
     await page.click('#nxitemdelyes');
+    await pause(300);
+    assert.deepStrictEqual([deletes, (await page.evaluate(itemShown)).asking], [[], true], 'a tap on the confirming Delete as soon as it shows deletes nothing');
+    await pause(300);
+    await page.click('#nxitemdelyes');
     await itemSays('Operator access needed');
-    assert.strictEqual((await page.evaluate(itemShown)).open, true, 'a refused delete keeps the item open with the words');
+    assert.deepStrictEqual(deletes, [{ name: RENAMED }], 'after half a second the confirming Delete sends the delete');
+    it = await page.evaluate(itemShown);
+    assert.deepStrictEqual([it.open, it.asking, it.edit], [true, false, true], 'a refused delete keeps the item open with the words, and the question ends');
+    assert.strictEqual(await focused(), 'nxitemdelete', 'the cursor is back on Delete');
     await page.unroute('**/api/media/delete', refuse);
     assert((await files()).includes(RENAMED), 'the refused delete deleted nothing');
+    // Escape closes the item wherever the cursor is
+    await page.evaluate(() => document.activeElement.blur());
+    await page.keyboard.press('Escape');
+    await shut();
+    // the question is asked again before the delete
+    await open('nxlib-renamed');
     sent.length = 0;
+    await page.click('#nxitemdelete');
+    await pause(600);
     await page.click('#nxitemdelyes');
     await says('nxlib-renamed deleted.');
     await shut();
@@ -276,6 +336,120 @@ async function check(o) {
     assert.deepStrictEqual(sent.filter((s) => /delete/.test(s[0])), [['/api/media/delete', { name: RENAMED }]], 'the one delete is of the file this test added');
     assert(!(await files()).includes(RENAMED));
     assert((await files()).includes('intro.mkv') && (await files()).includes('tunnel.mkv'), 'the node\'s own clips are there');
+
+    // -- the question says what a delete breaks: the clip that plays, and the pads that hold it (Keep each time) --
+    expecting();
+    for (const [name, file] of [['intro', 'intro.mkv'], ['tunnel', 'tunnel.mkv']]) {
+      const playing = String((await get('/api/status')).player.path || '').split('/').pop() === file, n = await holding(file);
+      if (file === 'intro.mkv') assert(playing, 'intro still plays');
+      else assert(n >= 1, 'tunnel is on C14');
+      await open(name);
+      await page.click('#nxitemdelete');
+      const w = await askWords();
+      assert.deepStrictEqual(w.map((x) => x.text), ['Delete ' + file + '?', breaks(playing, n)], 'the question of ' + name + ' says what the delete breaks');
+      assert.deepStrictEqual(w.map((x) => x.title), w.map((x) => x.text), 'each line has its words in its title');
+      await page.click('#nxitemkeep');
+      await page.click('#nxitemclose');
+      await shut();
+    }
+
+    // -- a long name: the question stays one row, its lines cut with an ellipsis, the full words in their titles --
+    expecting('404 /api/media/info', '422 /api/media/info');        // the node has no such file to read
+    const LONG = ('nxlib-a-long-name-for-the-friday-night-show-take-two-of-three').slice(0, 52) + '.mkv';
+    assert.strictEqual(LONG.length, 56);
+    const longList = async (route) => {
+      const got = await route.fetch(), j = await got.json();
+      if (Array.isArray(j.details)) j.details.push({ name: LONG, size: 1000 });
+      if (Array.isArray(j.files)) j.files.push(LONG);
+      return route.fulfill({ response: got, json: j });
+    };
+    await page.route('**/api/media', longList);
+    await page.click('#nxlibrefresh');
+    await listHas(LONG.slice(0, -4), true);
+    await open(LONG.slice(0, -4));
+    const before5 = { edit: await rect('nxitemedit'), msg: await rect('nxitemmsg'), facts: await rect('nxitemfacts') };
+    await page.click('#nxitemdelete');
+    assert.deepStrictEqual({ edit: await rect('nxitemask'), msg: await rect('nxitemmsg'), facts: await rect('nxitemfacts') }, before5, 'a long name grows no row and moves nothing under it');
+    const lw = await askWords();
+    assert.strictEqual(lw[0].title, 'Delete ' + LONG + '?', 'the full name is in the title');
+    assert.deepStrictEqual(lw.map((x) => [x.cut || x.text.length < 30, x.lines]), [[true, 18], [true, 16]], 'each line is one line, the long one cut: ' + JSON.stringify(lw));
+    await page.click('#nxitemkeep');
+    await page.click('#nxitemclose');
+    await shut();
+    await page.unroute('**/api/media', longList);
+
+    // -- a Refresh asked for while the lists are being read is not lost: the lists are read again after --
+    expecting();
+    let reads = 0;
+    const slowList = async (route) => { reads++; await pause(800); return route.continue(); };
+    await page.route('**/api/media', slowList);
+    await page.click('#nxlibrefresh');
+    await pause(100);
+    await page.click('#nxlibrefresh');
+    await until('the second Refresh reads the files again (reads: ' + reads + ')', () => reads >= 2, 5000).catch((e) => { throw new Error(e.message + ', reads: ' + reads); });
+    await pause(1500);
+    assert.strictEqual(reads, 2, 'two Refreshes, two reads');
+    await page.unroute('**/api/media', slowList);
+    await listHas(LONG.slice(0, -4), false);
+
+    // -- Add of several files: how many were added and how many failed, with the first reason, on the kept line --
+    expecting('409 /api/media/upload');       // the test refuses two of the three, and answers the third itself
+    const ups = [];
+    const upload = (route) => {
+      const n = new URL(route.request().url()).searchParams.get('name');
+      ups.push(n);
+      return n === 'nxlib-a.mkv' ? route.fulfill({ status: 200, json: { ok: true } }) : route.fulfill({ status: 409, json: { error: 'a file with that name already exists' } });
+    };
+    await page.route('**/api/media/upload*', upload);
+    const [many] = await Promise.all([page.waitForEvent('filechooser'), page.click('#nxlibadd')]);
+    await many.setFiles(['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv'].map((name) => ({ name, mimeType: 'video/x-matroska', buffer: Buffer.from('x') })));
+    const manyWords = '1 of 3 added, 2 failed. nxlib-b.mkv: a file with that name already exists';
+    await says(manyWords);
+    assert.strictEqual(await page.textContent('#nxlibmsg'), manyWords, 'the line under Add says it too');
+    assert.deepStrictEqual(ups, ['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv']);
+    assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'the words take no more room');
+    await page.unroute('**/api/media/upload*', upload);
+
+    // -- with the page's clock: the 20 s end of the question, a read of the lists that never answers, and focus after a
+    //    refused request --
+    expecting('409 /api/play');               // the Play this test holds and then refuses itself
+    const cp = await ctx.newPage();
+    try {
+      watch(cp, 'Library, clock');
+      await cp.clock.install();
+      let held = null, mediaReads = 0;
+      await cp.route('**/api/media', (route) => { mediaReads++; if (!held) { held = route; return undefined; } return route.continue(); });
+      await cp.goto(base + '/next.html#library');
+      await until('the first read of the files is asked', () => mediaReads === 1, 10000);
+      await cp.click('#nxlibrefresh');      // asked while the first read is out, and that one never answers
+      await cp.clock.fastForward(16000);
+      await until('a read that never answers ends, and the Refresh asked meanwhile is made (reads: ' + mediaReads + ')', () => mediaReads === 2, 5000)
+        .catch((e) => { throw new Error(e.message + ', reads: ' + mediaReads); });
+      await cp.waitForFunction(() => document.querySelectorAll('#nxliblist button.nx-row').length > 0, null, { timeout: 5000 });
+      await open('intro', cp);
+      await cp.click('#nxitemdelete');
+      await cp.clock.fastForward(20500);
+      await cp.waitForFunction(() => document.getElementById('nxitemask').hidden && document.getElementById('nxitemmsg').textContent === 'Nothing was deleted.', null, { timeout: 3000 })
+        .catch(() => { throw new Error('20 seconds after the question it ends, and says nothing was deleted'); });
+      // the 20 s end comes also while another request of the item is out
+      let playHeld = null;
+      await cp.route('**/api/play', (route) => { playHeld = route; return undefined; });
+      await cp.click('#nxitemdelete');
+      await cp.click('#nxitemplay');
+      await until('Play now is asked', () => !!playHeld, 5000);
+      await cp.clock.fastForward(20500);
+      await cp.waitForFunction(() => document.getElementById('nxitemask').hidden, null, { timeout: 3000 })
+        .catch(() => { throw new Error('the question ends at 20 s while Play now is on its way'); });
+      await playHeld.fulfill({ status: 409, json: { error: 'the player is busy' } });
+      await cp.waitForFunction(() => document.getElementById('nxitemmsg').textContent === 'The player is busy', null, { timeout: 3000 });
+      assert.strictEqual(await focused(cp), 'nxitemplay', 'after a refusal the cursor is back on the control that was pressed');
+      await cp.keyboard.press('Escape');
+      await shut(cp);
+      if (held) await held.abort().catch(() => {});
+    } finally {
+      await cp.close().catch(() => {});
+    }
+    expecting();
 
     // -- wider panels: nothing wider than the window; from 760 the kinds and the buttons are on one line --
     for (const [w, h] of [[820, 1180], [1440, 900], [320, 700]]) {

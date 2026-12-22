@@ -707,8 +707,12 @@ every role has it. While the choice is kept the node's address opens the new pan
   pads saying what they hold; `#nxitemadd` "Add to C3" or "Replace C3"; one `POST /api/pads`; not for a capture device),
   Rename and Delete (`#nxitemedit`; Rename for a clip or a still, Delete also for an added shader). Rename puts the new
   name in their place (`#nxitemnamerow`, the stem typed, the file's type kept; `POST /api/media/rename`); Delete puts
-  the question there (`#nxitemask`, Keep and Delete, 20 seconds, then "Nothing was deleted."; `POST /api/media/delete`
-  or `POST /api/shaders {action: delete}`). Under them a line for the node's answers (`#nxitemmsg`) and what the node
+  the question there (`#nxitemask`: the confirming Delete first, then the question in two lines cut to one row each, the
+  file named with its type and what the delete breaks, "Playing now" or how many pads hold it, then Keep, where the
+  opening Delete was; the confirming Delete takes no tap for its first 500 ms; 20 seconds, then "Nothing was
+  deleted."; a refusal ends the question; `POST /api/media/delete` or `POST /api/shaders {action: delete}`). Escape
+  closes the item wherever the cursor is, unless a request of it is on its way; after a refusal the cursor is back on
+  the control that was pressed. Under them a line for the node's answers (`#nxitemmsg`) and what the node
   says of the item (`#nxitemfacts`: for a file its name, size, folder and, from `POST /api/media/info`, picture, sound,
   length, format and notes; for a shader its problem, description, load, kind, presets, credit; for an NDI source where
   it comes from and whether it is on the network; the pads that hold it). An Owner and an Operator have all of it; a

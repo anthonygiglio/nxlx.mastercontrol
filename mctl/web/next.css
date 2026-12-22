@@ -234,7 +234,13 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, env(safe-area-inset-bot
 .nx .nx-btn:disabled { opacity: .5; }
 .nx-hd .nx-n i { overflow-wrap: anywhere; }
 .nx-padrow { min-height: 46px; }
-.nx-q { flex: 1 1 auto; min-width: 0; font: 600 14px/18px var(--nx-sans); }
+/* a delete question: two lines of their own height, each cut with an ellipsis, so a long name never grows the row;
+   the confirming Delete stands first and Keep last, where the opening Delete was, so a second tap there keeps */
+.nx-q { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.nx-q b, .nx-q i { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-q b { height: 18px; font: 600 14px/18px var(--nx-sans); }
+.nx-q i { height: 16px; font: 500 12px/16px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
+.nx .nx-hd .nx-btn.nx-keep { min-width: 96px; }
 .nx-sl.nx-off { visibility: hidden; }      /* (the preset row off Shaders: its room is kept, so the list does not move) */
 .nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-padmsg.nx-err { color: var(--nx-problem); }

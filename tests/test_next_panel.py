@@ -145,12 +145,20 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxitemname"])
         for row in ("nxitemnamerow", "nxitemask"):
             self.assertRegex(item, r'id="%s"[^>]* hidden>' % row)
+        # the delete question: the confirming Delete first, Keep last (where the opening Delete was), and two lines
+        ask = item[item.index('id="nxitemask"'):item.index('id="nxitemmsg"')]
+        order = [ask.index('id="%s"' % part) for part in ("nxitemdelyes", "nxitemaskwhat", "nxitemaskwhy", "nxitemkeep")]
+        self.assertEqual(order, sorted(order), "Keep stands where the opening Delete was, so a double tap keeps")
         # the first release is what the node does today: no playlists, no energy, no pictures of the files
         js = read("next.js")
         part = js[js.index("// ---- Library"):js.index("// ---- start")]
         for words in (lib + item, part):
             self.assertNotRegex(words, r"(?i)play next|playlist|energy|thumb")
         self.assertIn("var ASK_MS = 20000;", js)
+        self.assertIn("var ASK_GUARD_MS = 500;", js)
+        # a selector built from a key is escaped by the browser's own rule, never by hand
+        self.assertNotIn(".replace(/[\"\\\\]/g", part)
+        self.assertEqual(part.count("[data-key=\"' + CSS.escape("), 2)
 
     def test_the_library_adds_files_by_the_route_the_server_answers_and_the_types_the_node_takes(self):
         from mctl import mediadrive

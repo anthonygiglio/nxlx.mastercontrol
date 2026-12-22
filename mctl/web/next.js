@@ -77,8 +77,9 @@
   // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
   // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
   var asked = 0;
-  function api(method, path, body) {
-    var opts = { method: method, credentials: 'same-origin', headers: {} };
+  // ms, if given: a request the node has not answered in that time is given up, and is answered as a lost connection.
+  function api(method, path, body, ms) {
+    var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
     if (method === 'POST') {
       S.changed = asked;
@@ -86,8 +87,14 @@
       opts.headers['X-MCTL-Request'] = '1';
       opts.body = JSON.stringify(body || {});
     }
+    if (ms && typeof AbortController === 'function') {
+      var stop = new AbortController();
+      opts.signal = stop.signal;
+      late = setTimeout(function () { stop.abort(); }, ms);
+    }
     return fetch(path, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
+        clearTimeout(late);
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
@@ -96,6 +103,7 @@
         return { ok: r.ok, status: r.status, data: data || {} };
       });
     }, function () {
+      clearTimeout(late);
       S.failures++;
       if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); draw(); }
       return { ok: false, status: 0, data: { error: NO_NODE } };
@@ -183,6 +191,7 @@
     drawNow();
     drawPads();
     drawLib();
+    if (L.item) drawItem();                // (a delete question says what plays now)
   }
 
   // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
@@ -1065,7 +1074,7 @@
     stills: 'image/png,image/jpeg,image/bmp,image/gif,.png,.jpg,.jpeg,.bmp,.gif', shaders: '.fs' };
   var ONE = { clips: 'Clip', stills: 'Still', shaders: 'Shader', ndi: 'NDI', capture: 'Capture' };
   var ASK_MS = 20000;                       // a delete question waits this long, as in the classic panel (#336)
-  var L = { kind: 'clips', media: null, shaders: null, ndi: null, inputs: null, asked: false, item: null, adding: false };
+  var L = { kind: 'clips', media: null, shaders: null, ndi: null, inputs: null, asked: false, again: false, againSaid: '', item: null, adding: false };
   function megabytes(n) {
     return typeof n !== 'number' ? '' : n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : n >= 104858 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
   }
@@ -1080,18 +1089,24 @@
   function libBar(part) { $('nxlibbar').style.width = (Math.round(Math.max(0, Math.min(1, part)) * 1000) / 10) + '%'; }
 
   // Every list at once, so a kind is drawn at once when it is chosen. NDI is read only by those the node lets read it.
+  // A read asked for while one is out (a Refresh, the end of an Add) is made when that one ends, so it is never lost;
+  // each request is given up after LIB_MS, so a node that never answers cannot hold the lists for good.
+  var LIB_MS = 15000;
   function libLoad(said) {
-    if (!S.device || L.asked || S.leaving) return;
+    if (!S.device || S.leaving) return;
+    if (L.asked) { L.again = true; if (said) L.againSaid = said; return; }
     L.asked = true;
-    var asks = [api('GET', '/api/media').then(function (r) { L.media = r; }), api('GET', '/api/shaders').then(function (r) { L.shaders = r; }),
-      api('GET', '/api/inputs').then(function (r) { L.inputs = r; })];
-    if (canLive()) asks.push(api('GET', '/api/ndi').then(function (r) { L.ndi = r; }));
+    L.again = false;
+    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
+      api('GET', '/api/inputs', null, LIB_MS).then(function (r) { L.inputs = r; })];
+    if (canLive()) asks.push(api('GET', '/api/ndi', null, LIB_MS).then(function (r) { L.ndi = r; }));
     else L.ndi = null;
     Promise.all(asks).then(function () {
       L.asked = false;
       drawLib();
       if (L.item) drawItem();
       if (said) say(said);
+      if (L.again) { var next = L.againSaid; L.againSaid = ''; libLoad(next); }
     });
   }
   // The rows of a kind: [{key, kind, id, name, meta, raw, off}] and, between them, a sentence as {note}.
@@ -1188,7 +1203,7 @@
       row.addEventListener('click', function () { itemOpen(x, row); });
       list.appendChild(row);
     });
-    if (focused) { var back = list.querySelector('[data-key="' + focused.replace(/["\\]/g, '\\$&') + '"]'); if (back) back.focus({ preventScroll: true }); }
+    if (focused) { var back = list.querySelector('[data-key="' + CSS.escape(focused) + '"]'); if (back) back.focus({ preventScroll: true }); }
   }
   $('nxlibkinds').addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button[data-k]') : null;
@@ -1263,7 +1278,9 @@
     }, Promise.resolve()).then(function () {
       L.adding = false;
       libBar(0);
-      var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.') : added + ' of ' + files.length + ' added.' + (failed.length ? ' ' + failed[0] : '');
+      // several files: how many were added and how many failed, with the first reason, on the one kept line
+      var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.')
+        : added + ' of ' + files.length + ' added' + (failed.length ? ', ' + failed.length + ' failed. ' + failed[0] : '.');
       libSay(text, failed.length > 0);
       say(text, failed.length > 0);
       drawLib();
@@ -1382,7 +1399,14 @@
     setText($('nxitemext'), extOf(x.label || x.id));
     $('nxitemnamesave').disabled = $('nxitemnamecancel').disabled = $('nxitemname').disabled = busy;
     $('nxitemask').hidden = !it.asking;
-    setText($('nxitemaskq'), 'Delete ' + x.name + '? This cannot be undone.');
+    // the question names the file with its type and says, in its second line, what the delete breaks
+    var held = padsHolding(x).length, plays = libPlaying(x, (S.status && S.status.player) || {});
+    var what = 'Delete ' + (isFile(x) ? x.label : x.id) + '?';
+    var why = [plays ? 'Playing now' : '', held ? held + (held === 1 ? ' pad holds it' : ' pads hold it') : '', 'Cannot be undone'].filter(Boolean).join('. ') + '.';
+    setText($('nxitemaskwhat'), what);
+    $('nxitemaskwhat').title = what;
+    setText($('nxitemaskwhy'), why);
+    $('nxitemaskwhy').title = why;
     $('nxitemkeep').disabled = $('nxitemdelyes').disabled = busy;
     $('nxitemclose').disabled = busy;
     var facts = itemFacts(it), box = $('nxitemfacts'), fkey = JSON.stringify(facts);
@@ -1419,13 +1443,25 @@
     $('nxitemfacts').textContent = '';
     $('nxitemfacts').removeAttribute('data-key');
     drawLib();
-    var back = it.from && it.from.isConnected ? it.from : $('nxliblist').querySelector('[data-key="' + it.x.key.replace(/["\\]/g, '\\$&') + '"]');
+    var back = it.from && it.from.isConnected ? it.from : $('nxliblist').querySelector('[data-key="' + CSS.escape(it.x.key) + '"]');
     (back || $('nxlibkinds').querySelector('[aria-pressed="true"]')).focus({ preventScroll: true });
   }
-  // One request of the item at a time; the node's refusal stays in the item's line with the item open.
+  // The cursor to a control of the item: the one asked for if it can take it, the opening Delete for the two of the
+  // question (gone once it ends), or else the item's first control, so it never drops to the page behind.
+  function itemFocus(want) {
+    var sheet = $('nxitem');
+    function takes(e) { return !!e && sheet.contains(e) && !e.disabled && e.getClientRects().length > 0; }
+    if ((want === $('nxitemdelyes') || want === $('nxitemkeep')) && !takes(want)) want = $('nxitemdelete');
+    var to = takes(want) ? want : Array.prototype.filter.call(sheet.querySelectorAll('button, select, input'), takes)[0];
+    if (to) to.focus({ preventScroll: true });
+  }
+  // One request of the item at a time; the node's refusal stays in the item's line with the item open. A refusal or
+  // a failure also ends a delete question, so a delete is always asked again. When the request ends, the cursor goes
+  // back to the control that was pressed (it was disabled meanwhile).
   function itemPost(path, body, slowWords, done) {
     var it = L.item;
     if (!it || it.busy) return;
+    var pressed = document.activeElement;
     it.busy = true;
     itemSay('');
     drawItem();
@@ -1435,16 +1471,26 @@
       it.busy = false;
       if (L.item !== it) return;
       if (!r.ok) {
+        clearTimeout(it.timer);
+        it.asking = false;
         itemSay(r.data.error || 'Something went wrong', true);
         drawItem();
+        itemFocus(pressed);
         return;
       }
       done(r.data);
+      if (L.item === it) { drawItem(); itemFocus(pressed); }
       poll();
     });
   }
   $('nxitemclose').addEventListener('click', itemClose);
   sheetKeys($('nxitem'), itemClose);
+  // Escape closes the item wherever the cursor is (on the page behind too), unless a request of it is on its way
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || !L.item || L.item.busy || $('nxitem').hidden || $('nxitem').contains(e.target)) return;
+    e.preventDefault();
+    itemClose();
+  });
   $('nxitemplay').addEventListener('click', function () {
     var it = L.item;
     if (!it) return;
@@ -1498,29 +1544,35 @@
     if (e.key === 'Enter') { e.preventDefault(); renameSend(); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); renameBack(); }
   });
-  // Delete asks in place, in the row it stands in; no answer in 20 seconds is a no, and says so.
+  // Delete asks in place, in the row it stands in; no answer in 20 seconds is a no, and says so, even while another
+  // request of the item is on its way. The confirming Delete stands away from where the opening Delete was (Keep is
+  // there) and takes no tap for ASK_GUARD_MS, so a double tap on Delete cannot delete before the question is read.
+  var ASK_GUARD_MS = 500;
   function askBack(said) {
     var it = L.item;
     if (!it) return;
+    var had = $('nxitem').contains(document.activeElement) ? document.activeElement : null;
     clearTimeout(it.timer);
     it.asking = false;
     drawItem();
     if (said) itemSay(said);
-    $('nxitemdelete').focus({ preventScroll: true });
+    if (!it.busy) itemFocus($('nxitemdelete'));
+    else if (had && had.getClientRects().length === 0) itemFocus(null);       // (the question's own button is gone)
   }
   $('nxitemdelete').addEventListener('click', function () {
     var it = L.item;
-    if (!it) return;
+    if (!it || it.busy) return;
     it.asking = true;
+    it.askedAt = Date.now();
     drawItem();
     clearTimeout(it.timer);
-    it.timer = setTimeout(function () { if (L.item === it && it.asking && !it.busy) askBack('Nothing was deleted.'); }, ASK_MS);
+    it.timer = setTimeout(function () { if (L.item === it && it.asking) askBack('Nothing was deleted.'); }, ASK_MS);
     $('nxitemkeep').focus({ preventScroll: true });
   });
   $('nxitemkeep').addEventListener('click', function () { askBack('Nothing was deleted.'); });
   $('nxitemdelyes').addEventListener('click', function () {
     var it = L.item;
-    if (!it) return;
+    if (!it || !it.asking || it.busy || Date.now() - it.askedAt < ASK_GUARD_MS) return;
     clearTimeout(it.timer);
     var x = it.x, shader = x.kind === 'shaders';
     itemPost(shader ? '/api/shaders' : '/api/media/delete', shader ? { action: 'delete', id: x.id } : { name: x.id }, null, function (d) {
