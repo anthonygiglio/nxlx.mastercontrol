@@ -5,7 +5,8 @@
 //     status bar's room take the open area's colour, in every look (an iPhone showed Play's green over Control);
 //   * the primary button: filled with the text colour, never the area colour; an outline in the night look;
 //   * a panel left open that was served another build of the panel than the node serves now loads itself again, at a
-//     calm moment only: never while a popup is open, a finger is down, a field is typed in; it says so first.
+//     calm moment only: never while a popup is open, a finger is down, a field is typed in, a Setup page holds a typed
+//     field, a request is out or the wheel scrolls; it says so first, and loads only once the node serves its script.
 //
 //   check(o)    o.browser: a Playwright browser; o.base: the harness's address; o.cookies: the cookies of a device
 //               paired as Owner
@@ -51,7 +52,8 @@ async function check(o) {
   const get = (path) => ctx.request.get(base + path).then((r) => r.json());
   const ready = (pg) => pg.waitForFunction(() => window.mctlNext === true && document.getElementById('nxstatus').textContent !== 'Connecting to the node...', null, { timeout: 10000 });
   const before = { theme: (await get('/api/theme')).theme || { name: 'dark-stage', accent: null },
-    shaders: (await get('/api/modules')).modules.some((m) => m.id === 'shaders' && m.enabled) };
+    shaders: (await get('/api/modules')).modules.some((m) => m.id === 'shaders' && m.enabled),
+    network: (await get('/api/modules')).modules.some((m) => m.id === 'network' && m.enabled) };
   try {
     // -- the browser's bars and the primary button, in every look --
     for (const look of LOOKS) {
@@ -81,13 +83,25 @@ async function check(o) {
 
     // -- a new release of the panel: an open page loads itself again, at a calm moment only --
     if (!before.shaders) assert.strictEqual(await post('/api/modules/shaders', { enabled: true }), 200);
+    if (!before.network) assert.strictEqual(await post('/api/modules/network', { enabled: true }), 200);
     assert.strictEqual(await post('/api/play', { file: 'intro.mkv' }), 200);       // (the harness starts its player at the first play)
     assert.strictEqual(await post('/api/shaders/play', { id: 'nxlx-tide.fs' }), 200);
     const page = await ctx.newPage();
     require('./routes').patchUnroute(page);
     watch(page, 'release');
-    let fake = null, navs = 0;
+    let fake = null, navs = 0, script = 'serve', refused = [];
     page.on('request', (q) => { if (q.isNavigationRequest()) navs++; });
+    // (the panel's script asked for by the old page before it loads again: refused while script is 'refuse')
+    await page.route('**/next.js', (route) => {
+      if (script === 'refuse' && route.request().resourceType() === 'fetch') { refused.push(Date.now()); return route.abort(); }
+      return route.continue();
+    });
+    // (a POST /api/control held while hold.on, as a slow node holds it)
+    const held = { on: false, gate: null, free: null };
+    await page.route('**/api/control', async (route) => {
+      if (held.on) await held.gate;
+      return route.continue();
+    });
     // (only the first page is told of another build: the page loaded again is answered as the node answers)
     await page.route('**/api/status', async (route) => {
       const r = await route.fetch();
@@ -115,18 +129,38 @@ async function check(o) {
         await pause(250);
       }
     };
+    // The node names another build only while the state under test stands; it names its own again before that state
+    // ends, two statuses before the next step starts, so a slow step between two states is never a calm moment.
+    const statuses = (n) => new Promise((done) => {
+      let k = 0;
+      const on = (r) => { if (r.url().endsWith('/api/status') && ++k >= n) { page.off('response', on); done(); } };
+      page.on('response', on);
+    });
+    const newer = async (ms, what) => {
+      fake = served + '-new';
+      await quiet(ms, what);
+      fake = null;
+      await statuses(2);
+    };
+    const until = async (fn, what, ms) => {
+      const end = Date.now() + (ms || 10000);
+      for (;;) {
+        if (await fn()) return;
+        assert(Date.now() < end, what);
+        await pause(100);
+      }
+    };
     // a popup open: nothing
     await page.click('#nxnode');
     await page.waitForSelector('#nxnodes:not([hidden])');
-    fake = served + '-new';
-    await quiet(7000, 'the Nodes list open');
+    await newer(6000, 'the Nodes list open');
     await page.click('#nxnodesclose');
     await page.waitForSelector('#nxnodes', { state: 'hidden' });
     // a finger down on the page (here on the name of what plays): nothing for as long as it stays
     const nb = await page.locator('#nxnowname').boundingBox();
     await page.mouse.move(nb.x + 4, nb.y + 4);
     await page.mouse.down();
-    await quiet(7000, 'a finger down');
+    await newer(6000, 'a finger down');
     await page.mouse.up();
     // a name being typed (Controls, Save as preset): nothing while the field has the cursor
     await page.click('#nxmode [data-m="controls"]');
@@ -135,14 +169,59 @@ async function check(o) {
     await page.waitForSelector('#nxshname:visible', { timeout: 10000 });
     await page.focus('#nxshname');
     await page.keyboard.type('Rel');
-    await quiet(7000, 'a name being typed');
+    await newer(6000, 'a name being typed');
     await page.click('#nxshnamecancel');
     await page.waitForSelector('#nxshnamerow', { state: 'hidden' });
     await page.click('#nxmode [data-m="live"]');
+    // a Setup page open with a field typed in and then left (Network, a fixed address): nothing, as what was typed is
+    // not saved
+    await page.click('#nxtab-setup');
+    await page.click('#nxset-network');
+    await page.waitForSelector('#nxpg-network:not([hidden])');
+    await until(() => page.evaluate(() => Array.from(document.getElementById('nxnetiface').options).some((x) => x.value === 'eth0')), 'the connections are read');
+    await page.selectOption('#nxnetiface', 'eth0');
+    await page.selectOption('#nxnetmode', 'static');
+    await page.fill('#nxnetaddr', '192.168.0.77');
+    await page.fill('#nxnetgw', '192.168.0.1');
+    await page.evaluate(() => document.activeElement.blur());
+    assert.strictEqual(await page.evaluate(() => document.activeElement === document.body), true, 'no field has the cursor');
+    await newer(7000, 'a Setup page with a typed field');
+    assert.deepStrictEqual(await page.evaluate(() => [document.getElementById('nxnetaddr').value, document.getElementById('nxnetgw').value]), ['192.168.0.77', '192.168.0.1'], 'what was typed is still there');
+    await page.click('#nxsetback');
+    await page.waitForSelector('#nxpg-network', { state: 'hidden' });
+    // (Setup's own list is not a page: a calm moment there is calm)
+    await until(() => page.evaluate(() => window.mctlRelease.calm()), 'Setup\'s list is calm when nothing is done', 15000);
+    await page.click('#nxtab-play');
+    // a request out (a slow Pause): nothing until it is answered
+    held.gate = new Promise((done) => { held.free = done; });
+    held.on = true;
+    await page.click('#nxpause');
+    await newer(6000, 'a request out');
+    held.on = false;
+    held.free();
+    await until(async () => (await page.textContent('#nxstatus')) !== 'Waiting for the node...', 'the request is answered');
+    // scrolling with the wheel, without a press: nothing while it goes on
+    const mb = await page.locator('#nxmain').boundingBox();
+    await page.mouse.move(mb.x + mb.width / 2, mb.y + mb.height / 2);
+    fake = served + '-new';
+    for (let end = Date.now() + 7000, k = 0; Date.now() < end; k++) {
+      await page.mouse.wheel(0, k % 2 ? -120 : 120);
+      assert.strictEqual(loads, 1, 'scrolling: the page was loaded again');
+      assert.notStrictEqual(await page.textContent('#nxstatus'), NEW_RELEASE, 'scrolling: the new release is said');
+      await pause(400);
+    }
     assert.strictEqual(await old(), true, 'still the old page');
-    // calm: the line says it first, and a press after it holds it off again
+    // calm: the line says it first; a node that does not serve the panel's script yet is tried again later, never
+    // fast, and nothing is said again for it
+    script = 'refuse';
     await page.waitForFunction((t) => document.getElementById('nxstatus').textContent === t, NEW_RELEASE, { timeout: 15000 });
     assert.strictEqual(loads, 1, 'said before it is done');
+    await until(async () => refused.length >= 2, 'the script is asked for again', 20000);
+    assert.strictEqual(loads, 1, 'the script not served: not loaded');
+    assert(refused[1] - refused[0] >= 2400, 'the tries are spaced: ' + (refused[1] - refused[0]) + ' ms');
+    assert.strictEqual(await page.textContent('#nxstatus'), NEW_RELEASE, 'nothing more is said');
+    script = 'serve';
+    // a press after the line holds it off again
     await page.mouse.move(nb.x + 4, nb.y + 4);
     await page.mouse.down();
     await pause(4000);
@@ -156,11 +235,15 @@ async function check(o) {
     assert.strictEqual(loads, 2, 'once');
     await page.unroute('**/api/status');
     await page.close();
-    assert.deepStrictEqual(problems, [], 'no errors in the console');
+    // (the browser's own line for each script refused on purpose above, and nothing else)
+    const refusedSaid = problems.filter((p) => p === 'release: Failed to load resource: net::ERR_FAILED');
+    assert(refusedSaid.length <= refused.length, 'one line a refused script at most: ' + JSON.stringify(refusedSaid));
+    assert.deepStrictEqual(problems.filter((p) => !refusedSaid.includes(p)), [], 'no errors in the console');
   } finally {
     await post('/api/theme', { name: before.theme.name, accent: before.theme.accent || null }).catch(() => {});
     await post('/api/control', { action: 'stop' }).catch(() => {});
     if (!before.shaders) await post('/api/modules/shaders', { enabled: false }).catch(() => {});
+    if (!before.network) await post('/api/modules/network', { enabled: false }).catch(() => {});
     await ctx.close();
   }
 }

@@ -106,9 +106,14 @@
   // ms, if given: a request the node has not answered in that time is given up, and is answered as a lost connection.
   // keep: a POST that changes nothing a read shows (the Strobe's hold and its renewals, five a second), so the reads
   // asked before it are still drawn.
+  // NET.out: the requests out now, but the status poll's (a new release waits for none to be out, D168)
+  var NET = { out: 0 };
   function api(method, path, body, ms, keep) {
     var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
+    var counted = !(method === 'GET' && path === '/api/status'), done = false;
+    var back = function () { if (counted && !done) { done = true; NET.out--; } };
+    if (counted) NET.out++;
     if (method === 'POST') {
       if (!keep) S.changed = asked;
       opts.headers['Content-Type'] = 'application/json';
@@ -123,6 +128,7 @@
     return fetch(path, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         clearTimeout(late);
+        back();
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
@@ -132,6 +138,7 @@
       });
     }, function () {
       clearTimeout(late);
+      back();
       S.failures++;
       if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); draw(); }
       return { ok: false, status: 0, data: { error: NO_NODE } };
@@ -265,20 +272,27 @@
   // The node says which files of the panel it serves now (the status's "build"); this page was served with the
   // build in its head. A page left open (the launcher's WebView, a web app on a Home Screen) never loads its files
   // again by itself, so when the two differ it loads itself again, at a calm moment only: no popup, More or question
-  // open, nothing held or pressed in the last seconds, no field being typed in, no file being added, no Startup change
-  // waiting to be saved. It says so on the status line first and loads RELOAD_SAY_MS later, if it is still calm.
+  // open, no Setup page open, nothing held, pressed or scrolled in the last seconds, no field being typed in, no
+  // request out and no press still working, no file being added, no Startup change waiting to be saved. It says so on
+  // the status line first and loads RELOAD_SAY_MS later, if it is still calm and the node serves the panel's script.
   var PAGE_BUILD = (function () { var m = document.querySelector('meta[name="nxlx-build"]'), b = m ? m.getAttribute('content') : ''; return /^[\w.+-]{1,80}$/.test(b) && b !== '__BUILD__' ? b : ''; })();
   var RELOAD_SAY_MS = 2500, CALM_MS = 3000;
   var NEW_RELEASE = 'The node has a new release of the panel. Loading it...';
-  var U = { said: 0, touched: 0, down: {} };
+  var U = { said: 0, touched: 0, down: {}, checking: false };
   function touched(e) {
     U.touched = Date.now();
-    if (e.type === 'pointerdown') U.down[e.pointerId] = true;
-    else if (e.type === 'keydown') U.down['k' + e.key] = true;
-    else if (e.type === 'keyup') delete U.down['k' + e.key];
-    else delete U.down[e.pointerId];
+    var t = e.type, i;
+    if (t === 'pointerdown') U.down[e.pointerId] = true;
+    else if (t === 'pointerup' || t === 'pointercancel') delete U.down[e.pointerId];
+    else if (t === 'keydown') U.down['k' + e.key] = true;
+    else if (t === 'keyup') delete U.down['k' + e.key];
+    // (a finger that scrolls ends its pointer with pointercancel: the touches are counted on their own)
+    else if (t === 'touchstart') { for (i = 0; i < e.changedTouches.length; i++) U.down['t' + e.changedTouches[i].identifier] = true; }
+    else if (t === 'touchend' || t === 'touchcancel') { for (i = 0; i < e.changedTouches.length; i++) delete U.down['t' + e.changedTouches[i].identifier]; }
   }
-  ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'keyup'].forEach(function (t) { document.addEventListener(t, touched, true); });
+  ['pointerdown', 'pointerup', 'pointercancel', 'keydown', 'keyup', 'wheel', 'scroll', 'touchstart', 'touchmove', 'touchend', 'touchcancel'].forEach(function (t) {
+    document.addEventListener(t, touched, { capture: true, passive: true });
+  });
   window.addEventListener('blur', function () { U.down = {}; });
   function shown(e) { return !!e && e.getClientRects().length > 0; }
   function typing() {
@@ -294,17 +308,30 @@
     if ($('nxmore').getAttribute('aria-expanded') === 'true') return false;
     if (Array.prototype.some.call(document.querySelectorAll('.nx-ask'), shown)) return false;
     if (typing() || L.adding || SB.held || SB.down) return false;
+    // a Setup page open (its form may hold what was typed and not saved), a request out, a press still working
+    if (T.page || NET.out > 0 || Object.keys(T.busy).length || Object.keys(C.busy).length) return false;
     var st = $('nxstsave');
     return !(st && shown(st) && !st.disabled);
   }
-  function release() {
+  function newBuild() {
     var b = S.status && S.status.build;
-    if (!PAGE_BUILD || typeof b !== 'string' || !b || b === PAGE_BUILD) { U.said = 0; return; }
+    return !!PAGE_BUILD && typeof b === 'string' && !!b && b !== PAGE_BUILD;
+  }
+  function release() {
+    if (!newBuild()) { U.said = 0; return; }
+    if (U.checking) return;
     if (!calm()) { U.said = 0; return; }
     if (!U.said || S.msg !== NEW_RELEASE) { U.said = Date.now(); say(NEW_RELEASE); return; }
     if (Date.now() - U.said < RELOAD_SAY_MS) return;
-    S.leaving = true;
-    location.reload();
+    // the node must serve the panel's script now (a node in the middle of its update may not): if it does not, the
+    // page stays as it is and tries again at a later calm moment, RELOAD_SAY_MS after this one at the soonest
+    U.checking = true;
+    var got = function (ok) {
+      U.checking = false;
+      if (ok && newBuild() && calm()) { S.leaving = true; location.reload(); return; }
+      U.said = Date.now();
+    };
+    fetch('/next.js', { cache: 'no-store', credentials: 'same-origin' }).then(function (r) { got(r.ok); }, function () { got(false); });
   }
   window.mctlRelease = { page: PAGE_BUILD, calm: calm };      // (for the browser test)
 

@@ -622,8 +622,10 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
    line is laid over the top of the list under it while it is said, on the popup's own colour, so it is read whole and
    nothing moves) */
 .nx-msgroom { flex: none; position: relative; height: 16px; min-width: 0; }
-#nxfxmsg { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: auto; min-height: 16px; padding-bottom: 4px; background: var(--nx-ground); white-space: normal; overflow-wrap: anywhere; }
-#nxfxmsg:empty { padding-bottom: 0; }
+/* (two lines at most over the list, so its first row stays in sight; the whole sentence is the line's title) */
+#nxfxmsg { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: auto; min-height: 16px; border-bottom: 4px solid var(--nx-ground); background: var(--nx-ground); white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+#nxfxmsg:empty { border-bottom-width: 0; }
 
 /* -- Wide frames in landscape (D164: from 760 px, a Fire tablet or an iPad on its side, a laptop). "Landscape" is a
       window at least 4 wide for 3 tall, not the orientation: an upright tablet whose keyboard takes the lower half

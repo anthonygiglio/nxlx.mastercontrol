@@ -154,16 +154,24 @@ async function check(o) {
     const fxBand = () => page.evaluate(() => Math.round(document.getElementById('nxfxlist').getBoundingClientRect().top - document.querySelector('#nxfxsheet > .nx-hd').getBoundingClientRect().bottom));
     assert((await fxBand()) <= 16, 'the band under the popup\'s header is the message line: ' + await fxBand() + ' px');
     {
-      // a sentence longer than the line is read whole over the top of the list, and the list does not move
+      // a sentence longer than the line is laid over the top of the list on two lines at most, so the list's first
+      // row stays in sight, and the list does not move
       const top = await page.evaluate(() => document.getElementById('nxfxlist').getBoundingClientRect().top);
       const said = await page.evaluate(() => {
         const m = document.getElementById('nxfxmsg'), was = m.textContent;
-        m.textContent = 'The node could not put this FX on, as nothing is on the screen now: play a clip, a still or a shader first, then try again.';
-        const r = { lines: Math.round(m.getBoundingClientRect().height / 16), cut: m.scrollHeight > m.clientHeight + 1, top: document.getElementById('nxfxlist').getBoundingClientRect().top };
+        const row = document.querySelector('#nxfxlist [data-id]');
+        m.textContent = 'The node could not put this FX on, as nothing is on the screen now: play a clip, a still or a shader first, then try again. The FX stays in its slot and comes on when there is something to put it on.';
+        const b = m.getBoundingClientRect(), rb = row ? row.getBoundingClientRect() : null;
+        const r = { long: b.height };
+        r.rowSeen = rb ? Math.round(rb.bottom - b.bottom) : null;
+        r.rowHeight = rb ? Math.round(rb.height) : null;
+        r.top = document.getElementById('nxfxlist').getBoundingClientRect().top;
         m.textContent = was;
         return r;
       });
-      assert(said.lines >= 2 && !said.cut, 'a long sentence is read whole: ' + JSON.stringify(said));
+      assert(said.long <= 36.5, 'a long sentence takes two lines at most: ' + JSON.stringify(said));
+      assert(said.long > 20, 'a long sentence takes two lines: ' + JSON.stringify(said));
+      assert(said.rowSeen === null || said.rowSeen >= said.rowHeight / 2, 'the first row of the list stays in sight: ' + JSON.stringify(said));
       assert.strictEqual(said.top, top, 'the list does not move for it');
     }
     await pause(200);

@@ -673,10 +673,14 @@ Setup:
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
   and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never
   loads its files again by itself, loads itself again when the two differ, at a calm moment only: no popup, More or
-  question open, no finger or key down and nothing pressed for 3 s, no field or menu with the cursor, no file being
-  added and no Startup change waiting to be saved. The status line says "The node has a new release of the panel.
-  Loading it..." first, and the page loads 2.5 s later if it is still calm; anything in between waits for the next
-  calm moment. The open tab is kept (it is in the address).
+  question open, no Setup page open (its form may hold what was typed; Setup's own list is not a page), no finger or
+  key down and nothing pressed, scrolled or touched for 3 s (the wheel, a scroll and the touches count, as a finger
+  that scrolls ends its pointer), no field or menu with the cursor, no request out but the status's own and no press
+  still working (`T.busy`, `C.busy`), no file being added and no Startup change waiting to be saved. The status line
+  says "The node has a new release of the panel. Loading it..." first, and 2.5 s later, if it is still calm, the page
+  asks for `/next.js` (`no-store`) and loads only if the node serves it; if not, nothing more is said and it tries
+  again at a later calm moment, 2.5 s after at the soonest. Anything in between waits for the next calm moment. The
+  open tab is kept (it is in the address).
 - **The browser's bars**: the page's `theme-color` is set to the place bar's colour at each change of area, and the
   page under the panel (which the panel covers whole) has that colour too, so Safari on an iPhone and Chrome on Android
   colour the room of the status bar with the open area's colour in every look (an iPhone kept Play's colour over
@@ -746,7 +750,8 @@ Setup:
   and said at its control. A refusal is said in the slot's line for five seconds and in the status line.
 - **A slot's popup** (`#nxfxsheet`, over the whole panel from the top; Close, Escape; under the header only the
   message line's one line, `#nxfxmsg`, whose sentence, when it is longer, is laid over the top of the list on the
-  popup's colour while it is said, so it is read whole and the list does not move): an empty slot opens on the list
+  popup's colour while it is said, on two lines at most so the list's first row stays in sight, the whole sentence
+  in the line's title, and the list does not move): an empty slot opens on the list
   of the node's FX (`#nxfxlist`, from its library; the Strobe's own filter left out; one that flashes only where the node
   allows it; one the node cannot use shown and not offered); a slot with an FX opens on On and Off (`#nxfxonoff`), Mix
   (`#nxfxmix`, 0 to 100%), Speed for one that moves and its own controls by type (`#nxfxctls`), then Change FX
