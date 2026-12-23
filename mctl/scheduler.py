@@ -173,7 +173,7 @@ class Scheduler:
             if action == "play":
                 self.api.play({"file": entry["file"], "loop": entry.get("loop", True)}, None, "schedule")
             elif action == "stop":
-                self.api.control({"action": "stop"}, None, "schedule")
+                self.api.control({"action": "stop", "fx": "off"}, None, "schedule")     # unattended: a clean screen, FX off too (D165)
             elif action == "preset":
                 self.api.play({"preset": entry["preset"]}, None, "schedule")
             elif action == "vibes":

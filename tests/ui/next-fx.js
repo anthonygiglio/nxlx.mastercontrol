@@ -239,7 +239,7 @@ async function check(o) {
       assert(kept, 'the node still has the FX after Stop');
       assert.deepStrictEqual([kept.id, kept.controls.amount, kept.values], [had.id, had.controls.amount, had.values], 'the same FX, Mix and values after Stop');
       assert.deepStrictEqual(await page.evaluate(slotsShown), [['1', 'Vignette', 'On']], 'the slot still shows the FX, on');
-      assert(/^Mix 40%/.test(await page.textContent('#nxfxslots .nx-m')), 'and its Mix');
+      await until(async () => { const t = await page.textContent('#nxfxslots .nx-m'); return /^Mix 40%/.test(t) || t; }, 'the slot still shows its Mix after Stop', 8000);
       // the next thing played comes up with it
       assert.strictEqual(await post('/api/play', { file: 'tunnel.mkv' }), 200);
       await until(async () => (await get('/api/status')).player.loaded === true || 'not yet', 'the next clip plays');

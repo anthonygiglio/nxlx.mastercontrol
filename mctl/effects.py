@@ -1427,8 +1427,8 @@ class Effects(S.Engine):
         return True, None
 
     def current(self):
-        """The effect that is on now, or None. The player is asked: Stop, a shader taken off the screen and a restart
-        of the player each take the effect off there, and the record here follows."""
+        """The effect that is on now, or None. The player is asked: a shader taken off the screen and a restart of the
+        player each take the effect off there, and the record here follows (the performer's Stop leaves it, D165)."""
         rec = self.on
         if rec is None:
             return None

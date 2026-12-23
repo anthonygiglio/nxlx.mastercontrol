@@ -418,7 +418,7 @@ Before: Shaders and Vibes on, nothing mapped, Effect detail on Automatic. Note t
 | E13 | With a pair on, restart the player (`sudo systemctl restart nxlx-player`) | Nothing on the screen; the Effects card says the player was restarted | |
 | E14 | With a pair on, move a control of the effect and a control of the shader in turn | Each follows; neither resets the other | Any hitch, and which control made it |
 | E15 | With Vibes running and an effect on: press a controller's effect Next three times quickly, and once more just as Vibes changes its shader | The effect goes three on, then one more: no press is lost, also at the change | Which effect was on before and after each burst |
-| E16 | Press a controller's effect Next and at once Stop on the panel, then play a clip | Nothing goes on over the clip; the Effects card says the effect "did not go on" because the screen was cleared | |
+| E16 | Press a controller's effect Next and at once Stop on the panel, then play a clip | The Next does not go on: the effect that was on before it stays over the clip (D165), and the Effects card says the Next "did not go on" because the screen was cleared | |
 
 What cannot be made on purpose: a pair the GPU refuses. If the Effects card ever says "the player refused ... over the shader", send the whole sentence and the two names.
 

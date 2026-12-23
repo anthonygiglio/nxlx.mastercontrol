@@ -339,7 +339,7 @@ class Player:
         self._effect = None         # the filter shader file
         self._effect_pid = None     # the mpv it was given to
         self.effect_serial = 0      # goes up each time an effect goes on or comes off; the effect's worker checks it
-        self.effect_ended = ""      # why the last one came off: "off", "stop", "cleared", "restart", "refused", "format"
+        self.effect_ended = ""      # why the last one came off: "off", "cleared", "restart", "refused", "format"
         self.effect_8bit = False    # 8-bit GPU buffers while an effect is on (the effects engine says: see _apply_fbo)
         # Goes up each time the screen is cleared (Stop, a shader taken off) and when the panel ends the player: the
         # moments after which an effect that was asked for before must not arrive. A change of what plays does not
@@ -875,8 +875,8 @@ class Player:
         self.ipc.request("mctl-source", source, "stop")
 
     def stop_source(self, source):
-        """Stop source `source` (2 to N): it is idle, and costs nothing again. Its effects come off with it, as an
-        effect comes off source 1 with Stop (D74, D106)."""
+        """Stop source `source` (2 to N): it is idle, and costs nothing again. Its effects come off with it (D106).
+        Source 1's Stop is another rule: the performer's leaves its FX on (D165, see `clear`)."""
         self._source_ok(source)
         self.ipc.request("mctl-source", source, "stop")
         self.chain_clear(source)

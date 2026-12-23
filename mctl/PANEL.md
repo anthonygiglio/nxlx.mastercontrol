@@ -902,7 +902,8 @@ Setup:
     remote support Confirm is greyed and says why (`support.REMOTE_DENY`).
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
-  played comes up with them, D165), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
+  played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
+  a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
   this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
   and "ON" while it is on). A tap on a hold button says "Hold Stop to stop." or the like in the status line. Operator

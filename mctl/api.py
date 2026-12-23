@@ -92,6 +92,10 @@ class ApiError(Exception):
         self.retry_after = retry_after
 
 
+# why the effect came off (GET /api/effects "last") after a Stop that clears the screen (D165)
+STOP_CLEARS = "a Stop that clears the screen took it off (a schedule entry, a room scene or a factory reset)"
+
+
 def bad(message):
     return ApiError(400, message)
 
@@ -2454,6 +2458,25 @@ class Api:
             self.settings.save()
         return self.get_streams({}, device, client)
 
+    def fx_off(self):
+        """Take every FX of source 1 off: the effect (slot 1) and, on the New renderer, the chain (slots 2 and up).
+        For a Stop that must leave a clean screen (D165). Returns what could not be done, in plain words (empty when
+        all went); each failure is also logged."""
+        problems = []
+        try:
+            self.effects.off(why=STOP_CLEARS if self.effects.current() is not None else None)
+        except Exception as e:
+            problems.append("the effect could not be taken off (%s)" % (getattr(e, "message", None) or e))
+        try:
+            native = getattr(self.player, "native_chains", None)      # (a player with no chains at all: nothing to take off)
+            if native is not None and native():
+                self.chains.off({"source": 1})
+        except Exception as e:
+            problems.append("the chain of source 1 could not be taken off (%s)" % (getattr(e, "message", None) or e))
+        for line in problems:
+            self.log("nxlx-web: Stop: %s" % line)
+        return problems
+
     def control(self, body, device, client):
         action = body.get("action")
         p = self.player
@@ -2530,13 +2553,20 @@ class Api:
                 raise bad("value must be true or false")
             self._player_call(p.loop if action == "loop" else p.mute, value)
         elif action == "stop":
+            # The performer's Stop (the panels, MIDI, OSC, DMX, sync) leaves the FX as they are (D165): the effect and
+            # source 1's chain, with their values and in their order. {"fx": "off"} is the Stop of an unattended
+            # caller (a schedule entry, a room scene, a factory reset): it gives a clean screen, the FX taken off too.
+            if "fx" in body and body["fx"] != "off":
+                raise bad('fx must be "off" (or left out: Stop then leaves the FX on)')
             self._stop_screen()
             self._stop_capture()
             self._stop_ndi()
             self._hold_speed(False)         # nothing live plays any more: the Mix speed is the player's again
             self.shaders.tidy()             # the text of a shader that was on does not stay in the runtime folder
-            # The FX stay as they are (D165): the effect and source 1's chain, with their values and in their order.
-            # Only the FX page (a slot's Off or Clear) or a controller's effect Off takes them off.
+            if body.get("fx") == "off":
+                problems = self.fx_off()
+                if problems:
+                    raise ApiError(503, "the screen was stopped, but " + "; ".join(problems))
         elif action == "seek_to":
             self._player_call(p.seek_to, number(body, "value", 0, 24 * 3600))
         elif action == "shuffle":
