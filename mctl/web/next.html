@@ -3,7 +3,8 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
      status line, four tabs and the transport strip), Play's Live page (the Now panel, banks of 16 pads and the
-     pad's source selector, D156 to D158), Play's FX page with its slot and Strobe popups (D160) and the Library with
+     pad's source selector, D156 to D158), Play's FX page with its slot and Strobe popups (D160), Play's Controls page with
+     its Audio-reactive popup (D167) and the Library with
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
      classic panel for one visit. The classic panel (index.html) stays the default; this page is opened
@@ -62,6 +63,7 @@
       <div class="nx-seg nx-wide" id="nxmode" role="group" aria-label="Pages of Play">
         <button type="button" data-m="live" aria-pressed="true">Live</button>
         <button type="button" data-m="fx" aria-pressed="false">FX</button>
+        <button type="button" data-m="controls" aria-pressed="false">Controls</button>
       </div>
       <div class="nx-mode" id="nxm-live">
         <div class="nx-hd"><span class="nx-cap" id="nxpadscap">Pads</span><div class="nx-seg" id="nxbank" role="group" aria-label="Bank"></div></div>
@@ -78,6 +80,26 @@
             <button type="button" class="nx-btn nx-set" id="nxstrobeset" aria-controls="nxstrobesheet" disabled>Settings</button>
           </div>
         </div>
+      </div>
+      <div class="nx-mode" id="nxm-controls" hidden>
+        <div class="nx-hd nx-shtop" id="nxshacts">
+          <button type="button" class="nx-btn" id="nxshreset" disabled>Reset</button>
+          <button type="button" class="nx-btn" id="nxshsaveas" disabled>Save as preset</button>
+          <button type="button" class="nx-btn nx-pri" id="nxshsave" disabled>Save</button>
+        </div>
+        <div class="nx-hd nx-shtop nx-ask" id="nxshask" role="group" aria-labelledby="nxshaskq" hidden>
+          <button type="button" class="nx-btn nx-pri" id="nxshsaveyes">Save</button>
+          <span class="nx-q" id="nxshaskq"><b id="nxshaskwhat">Save over the preset?</b><i id="nxshaskwhy">Its values are replaced.</i></span>
+          <button type="button" class="nx-btn nx-keep" id="nxshkeep">Keep</button>
+        </div>
+        <div class="nx-hd nx-shtop" id="nxshnamerow" hidden>
+          <button type="button" class="nx-btn" id="nxshnamecancel">Cancel</button>
+          <input type="text" id="nxshname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Preset name" aria-label="Name of the new preset">
+          <button type="button" class="nx-btn nx-pri" id="nxshnameok">Save</button>
+        </div>
+        <div class="nx-padmsg" id="nxshmsg" role="status" aria-live="polite"></div>
+        <label class="nx-sl" for="nxshpreset"><span>Preset</span><select id="nxshpreset" disabled><option value="">None</option></select><b class="nx-shchg" id="nxshchanged">Changed</b></label>
+        <div class="nx-rows" id="nxshrows"><div class="nx-row"><span class="nx-n"><b></b><i>Reading the controls...</i></span></div></div>
       </div>
     </section>
     <section class="nx-screen" id="nx-library" role="tabpanel" aria-labelledby="nxtab-library" tabindex="-1" hidden>
@@ -540,6 +562,25 @@
         <button type="button" data-w="add" aria-pressed="false">Colour added</button>
       </div>
       <label class="nx-sl" for="nxstrobecolour"><span>Colour</span><input type="color" id="nxstrobecolour" value="#ffffff"></label>
+    </div>
+  </div>
+  <div class="nx-sheet" id="nxshsound" role="dialog" aria-modal="true" aria-labelledby="nxshsoundhead" hidden>
+    <div class="nx-hd">
+      <div class="nx-n"><h2 class="nx-et" id="nxshsoundhead">Audio-reactive</h2><i id="nxshsoundname">A control</i></div>
+      <button type="button" class="nx-btn" id="nxshsoundclose">Close</button>
+    </div>
+    <div class="nx-padmsg" id="nxshsoundmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <div class="nx-seg nx-wide" id="nxshsoundonoff" role="group" aria-label="Audio-reactive on or off">
+        <button type="button" id="nxshsoundon" data-o="on" aria-pressed="false">On</button>
+        <button type="button" id="nxshsoundoff" data-o="off" aria-pressed="false">Off</button>
+      </div>
+      <p class="nx-note nx-three" id="nxshsoundnote"></p>
+      <label class="nx-sl" for="nxshsoundsrc"><span>Follows</span><select id="nxshsoundsrc"><option value="level">Level</option><option value="beat">Beat</option></select></label>
+      <label class="nx-sl" for="nxshsoundrest"><span>Rests at</span><input type="range" id="nxshsoundrest" min="0" max="1" step="0.01" value="0"><output id="nxshsoundrestout" for="nxshsoundrest">0%</output></label>
+      <label class="nx-sl" for="nxshsounddepth"><span>Depth</span><input type="range" id="nxshsounddepth" min="-1" max="1" step="0.01" value="0.5"><output id="nxshsounddepthout" for="nxshsounddepth">50%</output></label>
+      <label class="nx-sl" for="nxshsoundsmooth"><span>Smoothing</span><input type="range" id="nxshsoundsmooth" min="0.05" max="10" step="0.05" value="1.5"><output id="nxshsoundsmoothout" for="nxshsoundsmooth">1.5 s</output></label>
+      <p class="nx-note">One control at a time follows the sound on this node. On for another control moves it there.</p>
     </div>
   </div>
   <div class="nx-sheet" id="nxscsheet" role="dialog" aria-modal="true" aria-labelledby="nxscsheethead" hidden>

@@ -1125,6 +1125,9 @@ class Api:
             showing = self.shaders.on_screen()
             status["path"], status["shader"], status["vibes"] = None, (showing["id"][:-3] if showing else ""), self.vibes.running
             status["shader_preset"] = (showing.get("preset") if showing else None) or ""        # for the pad that started it (D73)
+            # the preset the values came from, kept through changes, and whether they were changed since (D167)
+            status["shader_from_preset"] = (showing.get("base", showing.get("preset")) if showing else None) or ""
+            status["shader_changed"] = bool(showing.get("changed")) if showing else False
             effect = self.effects.current()               # an effect over the shader (D74)
             if effect is not None:
                 status["effect"] = effect["id"][:-3]

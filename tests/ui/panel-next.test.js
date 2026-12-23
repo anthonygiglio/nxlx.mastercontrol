@@ -15,6 +15,7 @@ const CHECKS = [
   ['next-frame', 'new panel frame: the switch, the tabs, the node button, the strip'],
   ['next-live', 'new panel Play: the Now panel, 16 pads a bank, tap and hold, the source selector, a Guest'],
   ['next-fx', 'new panel Play, FX: the slots, the popup, Mix, Clear slot, the chain, the Strobe, a Guest'],
+  ['next-controls', 'new panel Play, Controls: each kind of control, the throttle, Save, presets, Reset, Audio-reactive, a Guest'],
   ['next-library', 'new panel Library: the kinds, Add, an item, Play now, Add to a pad, Rename, Delete, a Guest'],
   ['next-control', 'new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles'],
   ['next-setup-basics', 'new panel Setup: Basics and Advanced, Startup, Schedule, Updates, System, the questions, the roles'],

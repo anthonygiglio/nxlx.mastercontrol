@@ -1361,6 +1361,8 @@ class FromEverywhere(PadBase):
         self.tap(1)
         self.assertEqual(lights(), ["on", "active", "on"])
         self.assertEqual(self.api.status({}, None, "t")["player"]["shader_preset"], "Slow")
+        pl = self.api.status({}, None, "t")["player"]
+        self.assertEqual((pl["shader_from_preset"], pl["shader_changed"]), ("Slow", False))      # D167
         self.vibes.start()
         self.assertTrue(self.vibes.tick())
         self.assertEqual(lights(), ["on", "on", "on"], "a pad is lit as playing while Vibes shows a shader")
