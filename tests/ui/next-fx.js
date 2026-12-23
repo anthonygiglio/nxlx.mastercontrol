@@ -150,6 +150,30 @@ async function check(o) {
     assert.strictEqual(await page.textContent('#nxfxhead'), 'FX slot 1');
     assert.strictEqual(await page.textContent('#nxfxname'), 'Select an FX');
     assert.strictEqual(await page.isHidden('#nxfxset'), true, 'an empty slot opens on the list');
+    // between the header and the list only the message line's one line (a phone showed a band of about 55 px)
+    const fxBand = () => page.evaluate(() => Math.round(document.getElementById('nxfxlist').getBoundingClientRect().top - document.querySelector('#nxfxsheet > .nx-hd').getBoundingClientRect().bottom));
+    assert((await fxBand()) <= 16, 'the band under the popup\'s header is the message line: ' + await fxBand() + ' px');
+    {
+      // a sentence longer than the line is laid over the top of the list on two lines at most, so the list's first
+      // row stays in sight, and the list does not move
+      const top = await page.evaluate(() => document.getElementById('nxfxlist').getBoundingClientRect().top);
+      const said = await page.evaluate(() => {
+        const m = document.getElementById('nxfxmsg'), was = m.textContent;
+        const row = document.querySelector('#nxfxlist [data-id]');
+        m.textContent = 'The node could not put this FX on, as nothing is on the screen now: play a clip, a still or a shader first, then try again. The FX stays in its slot and comes on when there is something to put it on.';
+        const b = m.getBoundingClientRect(), rb = row ? row.getBoundingClientRect() : null;
+        const r = { long: b.height };
+        r.rowSeen = rb ? Math.round(rb.bottom - b.bottom) : null;
+        r.rowHeight = rb ? Math.round(rb.height) : null;
+        r.top = document.getElementById('nxfxlist').getBoundingClientRect().top;
+        m.textContent = was;
+        return r;
+      });
+      assert(said.long <= 36.5, 'a long sentence takes two lines at most: ' + JSON.stringify(said));
+      assert(said.long > 20, 'a long sentence takes two lines: ' + JSON.stringify(said));
+      assert(said.rowSeen === null || said.rowSeen >= said.rowHeight / 2, 'the first row of the list stays in sight: ' + JSON.stringify(said));
+      assert.strictEqual(said.top, top, 'the list does not move for it');
+    }
     await pause(200);
     assert.deepStrictEqual(taken(), [], 'a tap within half a second of the opening takes nothing');
     const list = await page.evaluate(() => Array.from(document.querySelectorAll('#nxfxlist [data-id]')).map((b) => b.getAttribute('data-id')));

@@ -291,17 +291,48 @@ class CacheTest(Base):
         self.clock.now += 10000
         self.assertIsNone(self.t.token(path))
         time.sleep(0.1)
-        self.assertEqual(len(self.mpv.calls), 1)
+        self.assertEqual(len(self.mpv.calls), 2, "a tenth of the way in, then from the start")
         self.t.stop()
         again = self.make()
         self.assertIsNone(again.token(path))
         time.sleep(0.1)
-        self.assertEqual(len(self.mpv.calls), 1, "nor after a restart")
+        self.assertEqual(len(self.mpv.calls), 2, "nor after a restart")
         self.mpv.ok = True
         with open(path, "ab") as f:
             f.write(b"more")
         self.assertIsNotNone(self.settle(again, path))
-        self.assertEqual(len(self.mpv.calls), 2)
+        self.assertEqual(len(self.mpv.calls), 3)
+
+    def test_a_clip_with_no_picture_at_a_tenth_is_tried_from_its_start(self):
+        """mpv ended well but wrote nothing (a seek past the end of a file that gets its length wrong), or ended
+        with its own error there: the second run has no --start, and its picture is kept."""
+        for i, first in enumerate(((True, None), (False, None), (True, fake_jpeg(427, 240)))):
+            calls = len(self.mpv.calls)
+            answers = [first, (True, fake_jpeg())]
+
+            def before(_path):
+                self.mpv.ok, self.mpv.out = answers.pop(0)
+            self.mpv.before = before
+            path = self.file("long%d.mp4" % i)
+            self.assertIsNotNone(self.settle(self.t, path), first)
+            runs = self.mpv.calls[calls:]
+            self.assertEqual(len(runs), 2, first)
+            self.assertIn("--start=10%", runs[0])
+            self.assertFalse(any(a.startswith("--start") for a in runs[1]), runs[1])
+            self.assertEqual(thumbs_mod.jpeg_size(self.t.read(path)[0]), (320, 180))
+        self.mpv.before = None
+        still = self.file("s.png")
+        self.mpv.out = None
+        calls = len(self.mpv.calls)
+        self.assertIsNone(self.settle(self.t, still))
+        self.assertEqual(len(self.mpv.calls) - calls, 1, "a still is tried once")
+
+    def test_a_timeout_at_a_tenth_is_passing_and_not_tried_from_the_start_at_once(self):
+        self.mpv.ok = "timeout"
+        path = self.file("slow.mp4")
+        self.assertIsNone(self.settle(self.t, path))
+        self.assertEqual(len(self.mpv.calls), 1)
+        self.assertNotIn(thumbs_mod.key_of(path, os.stat(path)), self.t._failed)
 
     def test_what_mpv_wrote_is_checked_and_a_bad_picture_is_kept_as_failed(self):
         cases = [(b"not a jpeg", "not a JPEG"), (fake_jpeg(640, 360), "too wide"), (fake_jpeg(200, 400), "too tall"),
@@ -444,7 +475,7 @@ class CacheTest(Base):
             t = self.make()
             self.assertEqual(key in t._failed, carried, body)
             t.stop()
-        self.assertGreaterEqual(thumbs_mod.FAILED_VERSION, 2)
+        self.assertGreaterEqual(thumbs_mod.FAILED_VERSION, 3)
 
     def test_stop_is_final(self):
         a, b = self.file("a.mp4"), self.file("b.mp4")
@@ -702,6 +733,9 @@ class CacheTest(Base):
             self.assertIn(flag, args)
         self.assertIn("--start=10%", args)
         self.assertNotIn("--start=10%", thumbs_mod.mpv_args("mpv", "/m/a.png", "/tmp/out"))
+        self.assertNotIn("--start=10%", thumbs_mod.mpv_args("mpv", "/m/a.mp4", "/tmp/out", start=False))
+        self.assertIn("--vf=lavfi=graph=[%s]:o=[threads=1]" % thumbs_mod.GRAPH, args)
+        self.assertIn("setsar=1", thumbs_mod.GRAPH)
 
 
 class RunTest(unittest.TestCase):
@@ -959,6 +993,50 @@ class RealMpvTest(unittest.TestCase):
         t.token(still)
         self.assertTrue(until(lambda: t.token(still) is not None, 120), "a still at the budget on %s" % said)
         self.assertEqual(thumbs_mod.jpeg_size(t.read(still)[0]), (320, 240))
+
+    def test_odd_sizes_anamorphic_interlaced_10_bit_and_long_clips(self):
+        """The image output writes a frame at its display size: an anamorphic clip (720 x 480 shown 16:9, 1440 x 1080
+        HDV) once came out wider than THUMB_SIDE and got no picture. Each gives one within the side, at its shape."""
+        cases = (("ana.mp4", "testsrc=size=720x480:rate=25,setsar=32/27", [], (320, 180)),
+                 ("tallana.mkv", "testsrc=size=480x720:rate=25,setsar=27/32", [], (180, 320)),
+                 ("hdv.mkv", "testsrc=size=1440x1080:rate=25,setsar=4/3", [], (320, 180)),
+                 ("scope.mp4", "testsrc=size=1920x800:rate=25", [], (320, 133)),
+                 ("nosar.mkv", "testsrc=size=720x480:rate=25,setsar=0", [], (320, 213)),
+                 ("tff.mkv", "testsrc=size=720x576:rate=25,setfield=tff", ["--ovcopts=flags=+ilme+ildct"], (320, 256)),
+                 ("ten.mkv", "testsrc=size=640x360:rate=25,format=yuv420p10le", [], (320, 180)))
+        made = []
+        for name, src, extra, want in cases:
+            path = self.gen(name, src, ["--length=2", "--o=" + os.path.join(self.tmp, name)] + extra)
+            if os.path.isfile(path):
+                made.append((path, want))
+        long_clip = self.gen("long.mp4", "testsrc=size=64x36:rate=1", ["--length=5400", "--o=" + os.path.join(self.tmp, "long.mp4")])
+        if os.path.isfile(long_clip):
+            made.append((long_clip, (320, 180)))                # 90 minutes: the seek to 9 minutes in
+        if len(made) < 4:
+            self.skipTest("this mpv cannot write test media: the odd clips did not run")
+        t = Thumbs(os.path.join(self.tmp, "thumbs"), rest=0)
+        self.addCleanup(t.stop)
+        for path, want in made:
+            t.token(path)
+            self.assertTrue(until(t.idle, 120))
+            self.assertIsNotNone(t.token(path), "a picture of %s" % os.path.basename(path))
+            size = thumbs_mod.jpeg_size(t.read(path)[0])
+            self.assertLessEqual(abs(size[0] - want[0]) + abs(size[1] - want[1]), 2, (os.path.basename(path), size))
+
+    def test_a_clip_whose_tenth_is_past_its_end_is_made_from_its_start(self):
+        """A run at 10% that ends with mpv's error and no picture (here forced with a start past the end) is made
+        from the start."""
+        clip = self.gen("short.mkv", "testsrc=size=640x360:rate=25", ["--length=2", "--o=" + os.path.join(self.tmp, "short.mkv")])
+        if not os.path.isfile(clip):
+            self.skipTest("this mpv cannot write test media")
+        real = thumbs_mod.mpv_args
+        self.addCleanup(setattr, thumbs_mod, "mpv_args", real)
+        thumbs_mod.mpv_args = lambda *a, **k: [x.replace("--start=10%", "--start=200%") for x in real(*a, **k)]
+        t = Thumbs(os.path.join(self.tmp, "thumbs"), rest=0)
+        self.addCleanup(t.stop)
+        t.token(clip)
+        self.assertTrue(until(lambda: t.token(clip) is not None, 120))
+        self.assertEqual(thumbs_mod.jpeg_size(t.read(clip)[0]), (320, 180))
 
     def test_a_damaged_file_gives_none_and_is_not_tried_again(self):
         bad = os.path.join(self.tmp, "broken.mp4")

@@ -159,6 +159,9 @@ def allowed_names(env=None):
 def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None):
     host_names = allowed_names() if host_names is None else host_names
     static = static_files(web_dir)
+    # the build of the panel's files, in the status (a panel left open loads itself again when it changes) and in the
+    # new panel's page as it is served
+    api.panel_build = lambda: webapp.build(web_dir)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "mctl"
@@ -508,6 +511,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 body = f.read()
             if name in PAGES:
                 body = webapp.head(styled_html(body, api.theme_style()), api.theme_in_use())
+                body = body.replace(webapp.BUILD_MARK, webapp.build(web_dir).encode("ascii"), 1)
             ext = os.path.splitext(name)[1]
             # a font's name holds the start of its checksum, so the same name is always the same bytes and may be
             # kept (a phone that fetched it at every page would show the fallback type first each time); everything

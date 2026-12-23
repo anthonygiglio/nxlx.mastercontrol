@@ -35,6 +35,13 @@ body { background: var(--bg); color: var(--fg); overflow: hidden; -webkit-font-s
 html[data-area="library"] .nx-sbar { background: var(--ar-mix, var(--ac)); }
 html[data-area="control"] .nx-sbar { background: var(--ar-room, var(--ac)); }
 html[data-area="setup"] .nx-sbar { background: var(--ar-system, var(--ac)); }
+/* (the page under the panel, which the panel covers whole, has the same colour: Safari on an iPhone colours the room
+   of its status bar from the top of the page, and it showed Play's colour over Control and Setup. The theme-color of
+   the page follows it too: next.js copies the place bar's colour into it at each change of area, in every look) */
+html body { background: var(--ar-clips, var(--ac)); }
+html[data-area="library"] body { background: var(--ar-mix, var(--ac)); }
+html[data-area="control"] body { background: var(--ar-room, var(--ac)); }
+html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
 
 .nx {
   --nx-sans: var(--tk-f-text, "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
@@ -353,7 +360,12 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx .nx-lt { flex: none; position: relative; width: 64px; height: 36px; overflow: hidden; border-radius: 2px; background: var(--nx-control); border: 1px solid var(--nx-line); }
 
 /* -- the source selector of a pad (a popup, as the Nodes list): Cancel and Save at the top -- */
-.nx .nx-btn.nx-pri { background: var(--nx-area); border-color: var(--nx-area); color: var(--nx-area-on); }
+/* (the primary button, once in a view: filled with the text colour, never with the area colour; in a night look,
+   where a block of the text colour would light the room, an outline of it) */
+.nx .nx-btn.nx-pri { background: var(--nx-text); border-color: var(--nx-text); color: var(--nx-ground); }
+.nx .nx-btn.nx-pri:active { background: var(--nx-text-2); border-color: var(--nx-text-2); }
+body[data-look="night"] .nx .nx-btn.nx-pri { background: var(--nx-ground); border-color: var(--nx-text); color: var(--nx-text); }
+body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed); }
 .nx .nx-btn.nx-danger { border-color: var(--nx-problem); color: var(--nx-problem); }
 .nx .nx-btn:disabled { opacity: .5; }
 .nx-hd .nx-n i { overflow-wrap: anywhere; }
@@ -369,8 +381,9 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 /* (the preset of a shader stands in the row of a clip's ending, which a shader does not have: no room is kept for it) */
 #nxpadpresetrow { flex: 1 1 auto; min-width: 0; }
 #nxpadpresetrow span { width: auto; }
-/* (a popup's message line: the room of its one line, and no more between the header and what follows) */
-.nx-sheet > .nx-padmsg { margin: -4px 0; }
+/* (a popup's message line: the room of its one line, and no more between the header and what follows: the gaps of
+   the popup on each side of it are taken back, so the band between them is the line itself) */
+.nx-sheet > .nx-padmsg, .nx-sheet > .nx-msgroom { margin: -12px 0; }
 .nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-padmsg.nx-err { color: var(--nx-problem); }
 .nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
@@ -500,6 +513,9 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-projs .nx-n i { height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-projs .nx-n i.nx-m { height: 16px; }
 .nx-presets { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+/* (on a phone a tile of two columns has room for about twenty letters a line: one column, so what a preset does is
+   read whole on its two lines, "All projectors on, picture shown, sound muted · plays pad A1") */
+@media (max-width: 599.98px) { .nx-presets { grid-template-columns: minmax(0, 1fr); } }
 .nx-presets > .nx-note { grid-column: 1 / -1; }
 .nx .nx-preset {
   display: flex; flex-direction: column; justify-content: space-between; gap: 4px; min-width: 0; min-height: 72px; padding: 12px;
@@ -602,8 +618,14 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 #nxpjctl .nx-hd .nx-n i, #nxpjctl .nx-hd .nx-et { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #nxpjform .nx-hd .nx-et, #nxpjnames .nx-hd .nx-et, #nxpsform .nx-hd .nx-et, #nxgpform .nx-hd .nx-et { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx .nx-ask.nx-tall { padding-top: 6px; padding-bottom: 6px; }   /* (in the place of a row of tall buttons: the same height) */
-/* (the FX popup's message line: three lines kept, as the node's sentences there are longer than a phone's line) */
-#nxfxmsg { height: 48px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; }
+/* (the FX popup's message line: one line kept, as in every popup; a sentence of the node's that is longer than the
+   line is laid over the top of the list under it while it is said, on the popup's own colour, so it is read whole and
+   nothing moves) */
+.nx-msgroom { flex: none; position: relative; height: 16px; min-width: 0; }
+/* (two lines at most over the list, so its first row stays in sight; the whole sentence is the line's title) */
+#nxfxmsg { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: auto; min-height: 16px; border-bottom: 4px solid var(--nx-ground); background: var(--nx-ground); white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+#nxfxmsg:empty { border-bottom-width: 0; }
 
 /* -- Wide frames in landscape (D164: from 760 px, a Fire tablet or an iPad on its side, a laptop). "Landscape" is a
       window at least 4 wide for 3 tall, not the orientation: an upright tablet whose keyboard takes the lower half

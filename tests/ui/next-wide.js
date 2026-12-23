@@ -392,7 +392,8 @@ async function check(o) {
           const kinds = document.getElementById('nxpadkinds').getBoundingClientRect(), list = document.getElementById('nxpadlist').getBoundingClientRect();
           return Math.round(list.top - kinds.bottom);
         });
-        assert(gap <= 40, at('the selector\'s list starts under its kinds, ' + k) + ': ' + gap);
+        // (the band between them is the message line's one line of 16 px and no more: a phone showed 33 to 50 px)
+        assert(gap <= 16, at('the selector\'s list starts under its kinds, ' + k) + ': ' + gap);
         assert.deepStrictEqual(await page.evaluate(() => { const s = document.getElementById('nxpadsheet').getBoundingClientRect(); return [s.width <= window.innerWidth, s.height <= window.innerHeight]; }), [true, true], at('the selector is inside the window'));
       }
       await page.click('#nxpadkinds [data-k="clips"]');
@@ -407,13 +408,14 @@ async function check(o) {
       assert.deepStrictEqual(await page.evaluate(buttons), [], at('the FX slots and the Settings button are plain buttons'));
       assert.deepStrictEqual(await page.evaluate(() => { const m = document.getElementById('nxmain'); return [m.scrollHeight <= m.clientHeight, document.documentElement.scrollWidth <= window.innerWidth]; }), [true, true], at('FX: the page does not scroll'));
       await shot(page, '4-fx');
-      // a slot's popup with nothing playing: the node's sentence is said, and read whole
+      // a slot's popup with nothing playing: the node's sentence is said on two lines at most over the list, and is
+      // whole in the line's title
       await page.click('#nxfx-1');
       await page.waitForSelector('#nxfxsheet:not([hidden])', { timeout: 5000 });
       await until(async () => (await page.textContent('#nxfxmsg')).trim() !== '' || 'no message', at('the FX popup says why'), 4000);
       await pause(300);
-      const said = await page.evaluate(() => { const e = document.getElementById('nxfxmsg'); return { text: e.textContent, cut: e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1 }; });
-      assert(said.text.trim().length > 0 && !said.cut, at('the FX popup\'s message is said and not cut') + ': ' + JSON.stringify(said));
+      const said = await page.evaluate(() => { const e = document.getElementById('nxfxmsg'); return { text: e.textContent, title: e.title, height: e.getBoundingClientRect().height, wide: e.scrollWidth > e.clientWidth + 1 }; });
+      assert(said.text.trim().length > 0 && said.title === said.text && said.height <= 36.5 && !said.wide, at('the FX popup\'s message is said on two lines at most, whole in its title') + ': ' + JSON.stringify(said));
       await shot(page, '4b-fx-slot');
       await page.click('#nxfxclose');
       await page.waitForSelector('#nxfxsheet', { state: 'hidden', timeout: 5000 });

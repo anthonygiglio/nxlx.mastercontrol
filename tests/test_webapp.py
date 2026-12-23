@@ -192,6 +192,63 @@ class PageHeadTest(RealPanel):
         self.assertEqual(seen, {"black-translucent", "default"})           # the looks include a light one
 
 
+class NightLookTest(RealPanel):
+    def test_a_night_look_marks_the_body_and_no_other_does(self):
+        looks = themes.load_themes()
+        self.assertIn("night-red", looks)
+        for name in sorted(looks):
+            self.look(name)
+            for path in ("/", "/next.html"):
+                _, body = self.fetch(path)
+                marked = b'<body data-look="night">' in body
+                self.assertEqual(marked, name.startswith("night"), (name, path))
+                self.assertEqual(body.count(b"<body"), 1, (name, path))
+
+
+class BuildTest(RealPanel):
+    """The build of the panel's files: in the new panel's page as it was served, and in the status as it is now."""
+
+    def test_the_page_and_the_status_carry_the_same_build(self):
+        _, body = self.fetch("/next.html")
+        found = re.search(rb'<meta name="nxlx-build" content="([^"]+)">', body)
+        self.assertIsNotNone(found)
+        self.assertNotIn(webapp.BUILD_MARK, body)
+        token = self.pair()[0]
+        st, status, _ = self.call("GET", "/api/status", token=token)
+        self.assertEqual(st, 200)
+        self.assertEqual(status["build"], found.group(1).decode("ascii"))
+        self.assertTrue(status["build"].startswith(webapp.__version__ + "-"), status["build"])
+
+    def test_a_change_to_any_file_of_the_panel_is_a_new_build(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        for name in ("next.html", "next.js", "next.css", "load.js"):
+            shutil.copy(os.path.join(WEB, name), os.path.join(tmp, name))
+        now = [100.0]
+        clock = lambda: now[0]
+        one = webapp.build(tmp, clock)
+        self.assertEqual(webapp.build(tmp, clock), one)
+        with open(os.path.join(tmp, "next.js"), "a") as f:
+            f.write("\n// changed\n")
+        self.assertEqual(webapp.build(tmp, clock), one, "looked at no more than every BUILD_LOOK_SECONDS")
+        now[0] += webapp.BUILD_LOOK_SECONDS + 0.1
+        two = webapp.build(tmp, clock)
+        self.assertNotEqual(two, one)
+        os.utime(os.path.join(tmp, "next.css"))               # touched, the same bytes: the same build
+        now[0] += webapp.BUILD_LOOK_SECONDS + 0.1
+        self.assertEqual(webapp.build(tmp, clock), two)
+        with mock.patch.object(webapp, "__version__", "9.9.9"):
+            os.utime(os.path.join(tmp, "next.css"), ns=(1, 1))
+            now[0] += webapp.BUILD_LOOK_SECONDS + 0.1
+            self.assertTrue(webapp.build(tmp, clock).startswith("9.9.9-"))
+
+    def test_a_status_without_a_server_has_no_build_and_a_fault_says_none(self):
+        self.api.panel_build = None
+        self.assertIsNone(self.api._panel_build())
+        self.api.panel_build = lambda: 1 / 0
+        self.assertIsNone(self.api._panel_build())
+
+
 class IconFilesTest(unittest.TestCase):
     def test_the_committed_files_are_what_the_script_makes(self):
         tool = make_icons()
@@ -301,6 +358,9 @@ class WorkerServedTest(RealPanel):
             self.assertEqual(r.getheader("Cache-Control"), "no-store")
         r, body = self.fetch("/away.html")
         self.assertIn(b"Try again", body)
+        # the page cannot tell a network that is not there from a certificate this device stopped trusting: one line
+        # covers the second
+        self.assertIn(b"this device may no longer trust this node's certificate; open the node's address in the browser to check.", body)
         self.assertNotIn(b"<script", body)                                      # the policy would refuse one
         self.assertNotIn(b"<style", body)
         self.assertNotIn("—".encode("utf-8"), body)
