@@ -1445,8 +1445,8 @@ class Effects(S.Engine):
         return rec
 
     def sweep(self):
-        """After a Stop: forget the effect the player has dropped and remove its text. It never waits (see
-        shaders.Engine.tidy)."""
+        """After the shader under it was taken off the screen: forget the effect the player has dropped and remove its
+        text. It never waits (see shaders.Engine.tidy). (A Stop leaves the effect on, D165.)"""
         if not self._lock.acquire(blocking=False):
             return
         try:

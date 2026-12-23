@@ -1428,6 +1428,12 @@ class BoxCare:
                     call(body, device, client)
                 except Exception:
                     pass
+            # Stop leaves the FX on (D165): a reset takes them off itself, the effect and source 1's chain
+            for off in (lambda: api.effects.off(), lambda: api.chains.off({"source": 1}) if api.player.native_chains() else None):
+                try:
+                    off()
+                except Exception:
+                    pass
             with api.support.lock:
                 if api.support.session:
                     api.support._end("factory reset", tell_helper=True)

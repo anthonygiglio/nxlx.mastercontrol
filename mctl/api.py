@@ -2535,8 +2535,8 @@ class Api:
             self._stop_ndi()
             self._hold_speed(False)         # nothing live plays any more: the Mix speed is the player's again
             self.shaders.tidy()             # the text of a shader that was on does not stay in the runtime folder
-            if self.effects.on is not None:     # a Stop takes the effect off (the player did); its text goes too. Only
-                self.effects.sweep()            # then: a Stop with no effect on does nothing more than it did before
+            # The FX stay as they are (D165): the effect and source 1's chain, with their values and in their order.
+            # Only the FX page (a slot's Off or Clear) or a controller's effect Off takes them off.
         elif action == "seek_to":
             self._player_call(p.seek_to, number(body, "value", 0, 24 * 3600))
         elif action == "shuffle":

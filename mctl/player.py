@@ -1461,8 +1461,12 @@ class Player:
     def clear(self, why="stop"):
         """Stop the current clip but keep the player service and window alive. The loop settings go back to off, so
         an idle player does not report the last clip's looping (the panel's Loop button read "on" with nothing
-        playing, seen on the Pi after the test pattern); every play sets them again. An effect comes off with the
-        picture it was over; `why` is what its record then says (see effect_ended)."""
+        playing, seen on the Pi after the test pattern); every play sets them again. `why` is what cleared it. "stop"
+        (the Stop of the transport, D165) leaves the effect and source 1's chain as they are, so the next thing played
+        comes up with the same FX; nothing is drawn for them while nothing plays (classic mpv has no video to filter,
+        and the New renderer shows an idle source 1 black and runs no effect: the review of #168). Any other `why`
+        ("cleared": a shader taken off the screen) takes the effect off with the picture it was over, and its record
+        then says so (see effect_ended)."""
         with self._lock:
             self._pipe, self._pipe_gone = False, None
             self.clears += 1
@@ -1471,9 +1475,10 @@ class Player:
                 self.ipc.request("stop")
             finally:
                 self._end_source()      # also when the player is down: the screen has changed hands either way
-                self._end_effect(why)
-                if self.native_chains():
-                    self.chain_clear(1)     # source 1's chain (D106 step b) comes off with its effect (never asked of classic)
+                if why != "stop":
+                    self._end_effect(why)
+                    if self.native_chains():
+                        self.chain_clear(1)     # source 1's chain (D106 step b) comes off with its effect (never asked of classic)
             self.ipc.request("set_property", "loop-file", "no")
             self.ipc.request("set_property", "loop-playlist", "no")
 

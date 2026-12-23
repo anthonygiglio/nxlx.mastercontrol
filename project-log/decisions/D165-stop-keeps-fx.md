@@ -1,0 +1,13 @@
+<!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+## D165. Stop leaves the FX on (2026-12-22)
+
+Stop ends what plays and leaves the FX as they are: slot 1's effect (mctl/effects.py) and source 1's chain (slots 2 and up, D106), with the same effects, values, Mix and order, so the next pad or clip played comes up with the same FX. FX come off only from the FX page (a slot's Off, Clear slot), the classic Effects card's Off, a controller's effect Off, or a factory reset. This replaces D74's "Stop takes the pair off" and the part of D106 step (b) where source 1's Stop took its chain off. Found while testing the new panel on a Fire tablet: Stop emptied the FX page, and every set of FX had to be built again after each Stop.
+
+- **Where.** `Player.clear` took the effect and source 1's chain off on every clearing. Now a clearing for Stop (`why` "stop", the default, used by `Api._stop_screen`) leaves both; a clearing for a shader taken off the screen (`clear_source`, Vibes stopped) still takes them off, as does a restart of the player (the new process never had them). The Stop route no longer sweeps the effect's text. One change on the node, so Stop is the same from the new panel, the classic panel, MIDI, OSC, DMX, the schedule, a room scene, sync, the test pattern's Off and the render bridge's fall-back.
+- **Nothing is drawn while nothing plays.** Classic mpv has no video to filter while idle; the New renderer shows an idle source 1 black and runs no effect on it (the review of #168). An effect is never put on with no picture (409, as before).
+- **The next source.** Classic mpv keeps its shader list across a load, and the worker's look recomposes the text for the new picture within a second, as it does when a clip changes; the New renderer keeps its programs in their slots.
+- **Unchanged.** Blackout and Fade out; a source 2 to N's own Stop still takes its chain off; a wish made before a Stop and not yet carried out is still dropped and says "Stop was pressed after it was asked for". The Strobe's parked copy stays loaded at amount 0 through a Stop, and a hold still ends when it is let go or its lease runs out.
+- **Factory reset** now takes the effect and source 1's chain off itself, since its Stop no longer does.
+
+Why: the FX are a performer's set-up, not a part of the clip; a Stop between two pads must not cost the set-up. Cost / rules out: a screen that is stopped is no longer a clean start: the next thing played has the FX that were on. A box left to run by itself keeps an effect a performer left on, until Off.

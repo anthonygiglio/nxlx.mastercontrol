@@ -614,9 +614,12 @@ class EngineTest(NativeBase):
         self.assertTrue(self.r.wait(lambda: self.api.effects.on["controls"]["amount"] == 0.0, 3))
         self.assertEqual(self.api.effects.on["path"], on["path"])         # no new text
         self.assertEqual(self.slot(1)["rebuilds"], 0)
-        # Stop takes both off, in the renderer too
+        # Stop takes the generator off and leaves the effect in its slot (D165), in the renderer too; Off takes it off
         self.player.clear()
-        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off" and self.slot(1)["state"] == "off", 3))
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off", 3))
+        self.assertEqual((self.slot(1)["state"], self.slot(1)["path"]), ("on", on["path"]))
+        self.api.effects.off()
+        self.assertTrue(self.r.wait(lambda: self.slot(1)["state"] == "off", 3))
 
     def test_a_shader_of_several_passes_is_taken_and_played_on_the_new_renderer(self):
         # an upload with PASSES: refused on classic, taken here (the library parses with passes on the New renderer)
@@ -1040,7 +1043,14 @@ class ChainApiTest(unittest.TestCase):
         self.player.stop_source(2)
         self.assertEqual([r["source"] for r in chains.state()["chains"]], [1])
         self.assertTrue(self.r.wait(lambda: [s for s in self.r("get_property", "mctl-shaders") if s["source"] == 2 and s["slot"] == 1][0]["state"] == "off", 3))
+        # source 1's Stop leaves source 1's chain as it is (D165): the same effect, values and slot, in the renderer too
+        chains.api_post({"source": 1, "slot": 2, "controls": {"amount": 0.4}}, None, None)
+        kept = [(r["source"], r["slot"], r["id"], r["controls"]["amount"]) for r in chains.state()["chains"]]
         self.player.clear()
+        self.assertEqual([(r["source"], r["slot"], r["id"], r["controls"]["amount"]) for r in chains.state()["chains"]], kept)
+        self.assertEqual(kept, [(1, 2, "fx-grade.fs", 0.4)])
+        self.assertEqual([s["state"] for s in self.r("get_property", "mctl-shaders") if s["source"] == 1 and s["slot"] == 2], ["on"])
+        self.assertEqual(chains.api_post({"source": 1, "slot": 2, "off": True}, None, None)["was_on"], True)     # Off takes it off
         self.assertEqual(chains.state()["chains"], [])
         out = chains.api_post({"source": 3, "slot": 2, "id": "fx-grade.fs"}, None, None)
         self.assertEqual(chains.api_post({"source": 3, "off": True}, None, None)["was_on"], True)
