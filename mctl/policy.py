@@ -31,6 +31,7 @@ CONTROLLERS = ("midi", "osc", "dmx", "room")
 # Paths the server answers itself, outside Api.routes(): path -> minimum role.
 OUTSIDE = {
     ("GET", "/api/preview.jpg"): "view",
+    ("GET", "/api/media/thumb"): "view",           # D166: the picture of a clip or a still, for whoever may list the library
     ("GET", "/api/qr.svg"): "live",
     ("POST", "/api/media/upload"): "live",
     ("POST", "/api/graphics/upload"): "live",       # D129: logos; decoded by nxlx-raster only

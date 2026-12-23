@@ -448,7 +448,9 @@ async function check(o) {
       await page.goBack();
       await until(async () => await page.isVisible('#nxsetlist') || 'still open', 'the back key leaves the page');
       assert.deepStrictEqual(await secrets(), none, 'the back key: no PIN, link or code stays in the page left');
-      assert.strictEqual((await page.content()).includes(pin), false, 'the PIN is nowhere in the panel');
+      // (the addresses of the pads' pictures are left out: their keys are 32 hexadecimal characters, in which four
+      // digits of a PIN can stand by chance, D166)
+      assert.strictEqual((await page.content()).replace(/\/api\/media\/thumb\?[^"]*/g, '').includes(pin), false, 'the PIN is nowhere in the panel');
       await open(page, 'access');
       await until(async () => /^\d{6}$/.test((await page.textContent('#nxaccodes [data-role="view"] .nx-codev').catch(() => '')) || '') || 'no code', 'the code still valid is shown again');
       assert.strictEqual(await page.textContent('#nxacpin [data-key="ac-pin"] i'), 'Hidden', 'the PIN is not shown again');

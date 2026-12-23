@@ -207,12 +207,17 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-sl output { flex: none; width: 44px; text-align: right; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-2); }
 .nx-sl input[type="range"], .nx-shrow input[type="range"] { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--nx-area); }
 .nx-sl input[type="range"]:disabled, .nx-shrow input[type="range"]:disabled { opacity: .5; }
-/* (a thumb of one size in every engine, 20 px, so a mark on the track can stand where a value is: the Volume's 100) */
+/* (a thumb of one size and look in every engine, 20 by 20 px in the area's colour with the corner of a control, so
+   a mark on the track can stand where a value is (the Volume's 100), and so the Fire tablet's WebView and iOS Safari
+   draw the same knob as the rest and not a tall block of the text colour. Every part is given, the track too) */
 .nx-sl input[type="range"], .nx-shrow input[type="range"] { -webkit-appearance: none; appearance: none; }
-.nx-sl input[type="range"]::-webkit-slider-runnable-track, .nx-shrow input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
-.nx-sl input[type="range"]::-webkit-slider-thumb, .nx-shrow input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 28px; margin-top: -12px; border: 0; border-radius: 3px; background: var(--nx-text); }
-.nx-sl input[type="range"]::-moz-range-track, .nx-shrow input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
-.nx-sl input[type="range"]::-moz-range-thumb, .nx-shrow input[type="range"]::-moz-range-thumb { width: 20px; height: 28px; border: 0; border-radius: 3px; background: var(--nx-text); }
+.nx-sl input[type="range"]::-webkit-slider-runnable-track, .nx-shrow input[type="range"]::-webkit-slider-runnable-track { -webkit-appearance: none; box-sizing: border-box; height: 4px; border: 0; border-radius: 2px; background: var(--nx-line); }
+.nx-sl input[type="range"]::-webkit-slider-thumb, .nx-shrow input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; box-sizing: border-box; width: 20px; height: 20px; margin-top: -8px;
+  border: 0; border-radius: 3px; background: var(--nx-area); box-shadow: none;
+}
+.nx-sl input[type="range"]::-moz-range-track, .nx-shrow input[type="range"]::-moz-range-track { box-sizing: border-box; height: 4px; border: 0; border-radius: 2px; background: var(--nx-line); }
+.nx-sl input[type="range"]::-moz-range-thumb, .nx-shrow input[type="range"]::-moz-range-thumb { box-sizing: border-box; width: 20px; height: 20px; border: 0; border-radius: 3px; background: var(--nx-area); box-shadow: none; }
 .nx-sl select { flex: 1 1 auto; }
 
 /* -- Play: the Now panel. Every line has its height whatever it says, so a change of state moves nothing; More opens
@@ -248,6 +253,8 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-morebox > #nxtrans { grid-column: 1 / -1; }
 /* (in More each transition is as wide as its words, "Crossfade 1 s" too, and the other transitions take the room left) */
 @media (max-width: 759px) {
+  /* (a row of pads the box would cover in part is covered whole, names and all: next.js sets the height, and no pad moves) */
+  .nx-morebox { min-height: var(--nx-moremin, 0px); align-content: start; }
   .nx .nx-morebox #nxtrans > button { flex: 0 0 auto; padding: 0 10px; }
   .nx .nx-morebox #nxtrans > select { flex: 1 1 auto; min-width: 0; }
 }
@@ -299,7 +306,7 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-pads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(56px, 1fr)); gap: var(--nx-pg); min-width: 0; height: 100%; }
 /* a pad: its number and its kind on the top line, each in its own place, the name at the foot in two lines at most */
 .nx .nx-pad {
-  position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; align-items: start;
+  position: relative; isolation: isolate; display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; align-items: start;
   min-width: 0; min-height: 56px; padding: 0; overflow: hidden; text-align: left;
   border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); color: var(--nx-text); -webkit-touch-callout: none;
 }
@@ -309,7 +316,7 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
   .nx-pads { height: auto; grid-template-rows: none; grid-auto-rows: max(56px, min(calc((100cqh - 3 * var(--nx-pg)) / 4), calc((100cqw - 3 * var(--nx-pg)) / 4))); }
 }
 .nx-pad .nx-k { grid-column: 1; grid-row: 1; margin: 3px 0 0 3px; padding: 0 3px; border-radius: 2px; background: var(--nx-ground); font: 500 11px/16px var(--nx-mono); color: var(--nx-text-2); white-space: nowrap; }
-/* (the kind of what the pad holds, where a small picture of it will be once the node makes one) */
+/* (the kind of what the pad holds: Clip, Still, Shader, NDI, Cue) */
 .nx-pad .nx-pv {
   grid-column: 2; grid-row: 1; display: block; min-width: 0; padding: 3px 4px 0 4px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; text-transform: uppercase; color: var(--nx-text-3);
@@ -325,6 +332,20 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx .nx-pad.nx-empty { background: none; border-style: dashed; }
 .nx-pad.nx-empty b { grid-row: 2; align-self: center; background: none; font-weight: 500; text-align: center; color: var(--nx-text-3); }
 .nx .nx-pad.nx-na, .nx .nx-pad.nx-busy { opacity: .5; }
+/* (D166: a clip's or a still's picture fills the pad under its number, its kind and its name, each on a flat band of
+   the page's colour so it reads over any picture. The picture is placed over the whole pad and takes no room, so one
+   that comes late moves nothing, and it is shown only once it has loaded: one that never comes leaves the plain tile.
+   The live pad's outline and the hold's are drawn over the picture by ::after) */
+.nx-thumb { position: absolute; z-index: 0; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; -webkit-user-drag: none; user-select: none; }
+.nx-pic > .nx-thumb { opacity: 1; }
+.nx-pad > .nx-k, .nx-pad > .nx-pv, .nx-pad > b { position: relative; z-index: 1; }
+.nx .nx-pad.nx-pic .nx-pv { justify-self: end; box-sizing: border-box; max-width: calc(100% - 4px); margin: 3px 1px 0 0; padding: 0 3px; border-radius: 2px; background: var(--nx-ground); color: var(--nx-text-2); }
+.nx .nx-pad.nx-pic::after { content: ""; position: absolute; z-index: 2; top: 0; left: 0; right: 0; bottom: 0; pointer-events: none; }
+.nx .nx-pad.nx-pic.nx-on::after { border: 2px solid var(--nx-live); }
+.nx .nx-pad.nx-pic.nx-arm::after { border: 2px solid var(--nx-text-3); }
+@media (min-width: 760px) { .nx .nx-pad.nx-pic .nx-pv { margin: 4px 2px 0 0; padding: 0 4px; } }
+/* (the same picture at the start of a row of clips or stills, in a box of its own size that is there with or without it) */
+.nx .nx-lt { flex: none; position: relative; width: 64px; height: 36px; overflow: hidden; border-radius: 2px; background: var(--nx-control); border: 1px solid var(--nx-line); }
 
 /* -- the source selector of a pad (a popup, as the Nodes list): Cancel and Save at the top -- */
 .nx .nx-btn.nx-pri { background: var(--nx-area); border-color: var(--nx-area); color: var(--nx-area-on); }

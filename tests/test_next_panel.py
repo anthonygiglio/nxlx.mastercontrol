@@ -126,6 +126,9 @@ class NextFilesTest(unittest.TestCase):
         self.assertIn("/api/media/delete", named)
         self.assertIn("/api/shaders/play", named)
         self.assertIn("/api/strobe/release", named)       # (sent with keepalive, so it reaches the node as the page goes)
+        # the pictures of clips and stills (D166): an <img> of the server's own route, for whoever lists the library
+        self.assertIn("'/api/media/thumb?name=' + encodeURIComponent(file) + '&v=' + key", read("next.js"))
+        self.assertEqual(policy.OUTSIDE[("GET", "/api/media/thumb")], "view")
 
     def test_play_has_the_now_panel_two_pages_and_the_pads_and_no_beat_sync(self):
         text = read("next.html")
@@ -195,11 +198,11 @@ class NextFilesTest(unittest.TestCase):
         ask = item[item.index('id="nxitemask"'):item.index('id="nxitemmsg"')]
         order = [ask.index('id="%s"' % part) for part in ("nxitemdelyes", "nxitemaskwhat", "nxitemaskwhy", "nxitemkeep")]
         self.assertEqual(order, sorted(order), "Keep stands where the opening Delete was, so a double tap keeps")
-        # the first release is what the node does today: no playlists, no energy, no pictures of the files
+        # the first release is what the node does today: no playlists, no energy (the pictures of the files came with D166)
         js = read("next.js")
         part = js[js.index("// ---- Library"):js.index("// ---- start")]
         for words in (lib + item, part):
-            self.assertNotRegex(words, r"(?i)play next|playlist|energy|thumb")
+            self.assertNotRegex(words, r"(?i)play next|playlist|energy")
         self.assertIn("var ASK_MS = 20000;", js)
         self.assertIn("var ASK_GUARD_MS = 500;", js)
         # a selector built from a key is escaped by the browser's own rule, never by hand
