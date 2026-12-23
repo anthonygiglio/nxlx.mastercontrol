@@ -183,9 +183,9 @@
           </div>
           <h2 class="nx-cap" id="nxadvcap">Advanced</h2>
           <div class="nx-rows" id="nxadvanced" role="group" aria-labelledby="nxadvcap">
-            <a class="nx-row" id="nxadv-output" href="/#classic=shape/picture" data-visit>
-              <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-output" data-page="output">
+              <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Open</span>
+            </button>
             <a class="nx-row" id="nxadv-mapping" href="/#classic=mapping" data-visit>
               <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Classic</span>
             </a>
@@ -195,12 +195,12 @@
             <a class="nx-row" id="nxadv-controllers" href="/#classic=midi" data-visit>
               <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" id="nxadv-audio" href="/#classic=soundin" data-visit>
-              <span class="nx-n"><b>Audio and tempo</b><i>Audio-reactive, Link, clock</i></span><span class="nx-chev">Classic</span>
-            </a>
-            <a class="nx-row" id="nxadv-shaders" href="/#classic=vibes" data-visit>
-              <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, flash limit</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-audio" data-page="audio">
+              <span class="nx-n"><b>Audio and tempo</b><i>Sound output, Audio-reactive, Link</i></span><span class="nx-chev">Open</span>
+            </button>
+            <button type="button" class="nx-row" id="nxset-shaders" data-page="shaders">
+              <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, Auto, flash limit</i></span><span class="nx-chev">Open</span>
+            </button>
             <a class="nx-row" id="nxadv-nodes" href="/#classic=nodes" data-visit>
               <span class="nx-n"><b>Other nodes</b><i>Add a node, render nodes, sync</i></span><span class="nx-chev">Classic</span>
             </a>
@@ -416,6 +416,65 @@
             <div class="nx-rows">
               <a class="nx-row" id="nxnetmore" href="/#classic=network" data-visit>
                 <span class="nx-n"><b>More in the classic panel</b><i>Network control on or off</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Output and effects: the picture (POST /api/control, /api/testpattern), FX files (GET /api/effects, POST
+               /api/effects/library) and the output (GET and POST /api/output, POST /api/output/av, the Owner's) -->
+          <div class="nx-pg" id="nxpg-output" hidden>
+            <div class="nx-padmsg" id="nxoutmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Picture</h3>
+            <div class="nx-rows nx-list" id="nxoutpic"></div>
+            <h3 class="nx-cap">FX files</h3>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn nx-pri" id="nxoutfxadd">Add an FX file</button>
+              <input type="file" id="nxoutfxfile" multiple hidden accept=".fs">
+            </div>
+            <div class="nx-rows nx-list" id="nxoutfx"></div>
+            <h3 class="nx-cap">Output</h3>
+            <div class="nx-rows nx-list" id="nxoutconn"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxoutmore" href="/#classic=shape/picture" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Masks over the picture</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Audio and tempo: the sound output (GET and POST /api/audio, POST /api/testtone), Audio-reactive's source
+               (GET and POST /api/sound, POST /api/sound/source) and the tempo (POST /api/tempo/tap, /api/tempo/link) -->
+          <div class="nx-pg" id="nxpg-audio" hidden>
+            <div class="nx-padmsg" id="nxaumsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Sound output</h3>
+            <div class="nx-rows nx-list" id="nxauout"></div>
+            <h3 class="nx-cap">Audio-reactive</h3>
+            <div class="nx-rows nx-list" id="nxaurx"></div>
+            <h3 class="nx-cap">Tempo</h3>
+            <div class="nx-rows nx-list" id="nxautempo"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxaumore" href="/#classic=soundin" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Sources allowed, levels sent in, the meter</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Shaders and Auto: shader files (POST /api/shaders upload), Auto's settings and the flash limit (POST
+               /api/shaders config) -->
+          <div class="nx-pg" id="nxpg-shaders" hidden>
+            <div class="nx-pair">
+              <button type="button" class="nx-btn nx-pri" id="nxshfadd">Add a shader file</button>
+              <input type="file" id="nxshffile" multiple hidden accept=".fs">
+            </div>
+            <div class="nx-padmsg" id="nxshfmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Shader files</h3>
+            <div class="nx-rows nx-list" id="nxshffiles"></div>
+            <h3 class="nx-cap">Auto</h3>
+            <div class="nx-rows nx-list" id="nxshfauto"></div>
+            <h3 class="nx-cap">Flash limit</h3>
+            <div class="nx-rows nx-list" id="nxshfflash"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxshfmore" href="/#classic=vibes" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Sets, the rotation, MIDI, shaders on or off</i></span><span class="nx-chev">Classic</span>
               </a>
             </div>
           </div>

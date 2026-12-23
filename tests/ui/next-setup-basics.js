@@ -154,7 +154,9 @@ async function check(o) {
     const built = lists.basics.filter((r) => r[1] === 'BUTTON').map((r) => r[0]);
     assert.deepStrictEqual(built, BASICS, 'every Basics row is a page here (D163: tests/ui/next-setup-basics-2.js holds the four that had been classic)');
     assert(lists.basics.filter((r) => r[1] === 'A').every((r) => /^\/#classic=[a-z]+$/.test(r[2])), 'the other Basics open their classic page');
-    assert(lists.advanced.every((r) => r[1] === 'A' && /^\/#classic=[a-z/]+$/.test(r[2]) && r[4] === 'Classic'), 'every Advanced row opens its classic page and says so');
+    const ADV_BUILT = ['Output and effects', 'Audio and tempo', 'Shaders and Auto'];       // (tests/ui/next-setup-advanced.js holds them)
+    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'BUTTON' && r[4] === 'Open').map((r) => r[0]), ADV_BUILT, 'three Advanced rows are pages here');
+    assert(lists.advanced.filter((r) => !ADV_BUILT.includes(r[0])).every((r) => r[1] === 'A' && /^\/#classic=[a-z/]+$/.test(r[2]) && r[4] === 'Classic'), 'every other Advanced row opens its classic page and says so');
     assert.strictEqual(await page.textContent('#nxclassic b'), 'Classic panel', 'the Classic panel row stays');
     assert.strictEqual(await page.getAttribute('#nxclassic', 'href'), '/#classic');
 
@@ -765,8 +767,10 @@ async function check(o) {
         await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['projectors', 'true'], ['presets', 'true'], ['schedule', 'true'], ['access', 'true'], ['startup', 'true'], ['network', 'true'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'a Guest: System only');
         await pg.click('#nxset-startup', { force: true });
         assert.match(await status(pg), /^Ask an operator: startup is set by staff\.$/);
-        // a row this role does not open stays in place, greyed, and says why; a Classic row every device has opens
-        assert.deepStrictEqual([await pg.getAttribute('#nxset-network', 'aria-disabled'), await pg.getAttribute('#nxadv-output', 'aria-disabled')], ['true', 'false']);
+        // a row this role does not open stays in place, greyed, and says why, a Basics row and an Advanced one alike
+        assert.deepStrictEqual([await pg.getAttribute('#nxset-network', 'aria-disabled'), await pg.getAttribute('#nxset-output', 'aria-disabled')], ['true', 'true']);
+        await pg.click('#nxset-output', { force: true });
+        await says('Ask an operator: the picture and the output are set by staff.', 5000, pg);
         await pg.click('#nxset-network', { force: true });
         await says('The owner sets the network.', 5000, pg);
         await pause(500);

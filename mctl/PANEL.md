@@ -869,7 +869,8 @@ Setup:
 - **Setup** (`#nxset`, D162, D163): Basics (`#nxbasics`: Projectors, Presets, Schedule, Users and access, Startup, Network,
   Updates, System) and Advanced (`#nxadvanced`: Output and effects, Mapping and graphics, Inputs, Controllers, Audio and
   tempo, Shaders and Auto, Other nodes, This node), both in plain view, then Panel with `#nxclassic` "Classic panel".
-  Every Basics row (`#nxset-<page>`, Open) is a page here (Projectors, Presets, Users and access and Network since D163); every Advanced row (Classic) is a link to
+  Every Basics row (`#nxset-<page>`, Open) is a page here (Projectors, Presets, Users and access and Network since D163),
+  and so are three Advanced rows since D169 (Output and effects, Audio and tempo, Shaders and Auto); every other Advanced row (Classic) is a link to
   `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an area, `shape/picture`; the
   index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
@@ -880,7 +881,8 @@ Setup:
   are made to match what is open on loading the page (a reload with a popup open) and whenever popups close, by any
   route and any number at once (a projector removed elsewhere under its Edit form), so the key has no step that does
   nothing; a question still ends as Keep on it. Each new
-  page ends with one row to its classic page (`#nxpjmore`, `#nxpsmore`, `#nxacmore`, `#nxnetmore`) for what is rare
+  page ends with one row to its classic page (`#nxpjmore`, `#nxpsmore`, `#nxacmore`, `#nxnetmore`, `#nxoutmore`,
+  `#nxaumore`, `#nxshfmore`) for what is rare
   there, such as switching the feature on or off; a page of the classic panel opened from such a row has one line at
   its top, "Opened from the new panel." with Back to the new panel (`#visitbar`, `#visitback`, `/next.html#setup`),
   shown for that visit only; for a visit from the new panel in this tab (a mark in `sessionStorage`, `mctl.visit`) it is
@@ -969,6 +971,33 @@ Setup:
     the last deadline the node said, so a read that fails does not stop it. The
     node's own revert is kept as it is: a change goes back by itself unless confirmed, and through
     remote support Confirm is greyed and says why (`support.REMOTE_DENY`).
+  The three Advanced pages (D169) are an Operator's and the Owner's (a Guest and remote support as an Operator get the
+  row greyed, saying why); a row that does not apply to the choice above it keeps its room (`.nx-row.nx-off`,
+  `visibility: hidden`), so a switch moves nothing, and Off hides what depends on it. Their rows are drawn in place, as
+  the four pages above.
+  - **Output and effects** (`#nxpg-output`): Picture: Opacity, Size, Position X and Position Y sliders (`POST
+    /api/control` with the status's `mix`, sent as they move, one request at a time and the newest value next; a double
+    tap puts one back), Flip left-right, Flip upside down, Rotate (0, 90, 180, 270), Test pattern (`POST
+    /api/testpattern`), Reset picture asked in place. FX files: Add an FX file at the top of its part (`POST
+    /api/effects/library` `upload`, one file after the other, the node's size limit), the count of bundled and added
+    FX, and each added file with Remove asked in place (`delete`); FX are put on from Play, FX. Output, the Owner's
+    (`GET` and `POST /api/output`, `POST /api/output/av`, D128): the connector from a menu with Use, the AV output of a
+    Pi turned on or off asked in place with what it costs, and its TV standard, shown only while it is off and can be
+    turned on (its room kept); not changed through remote support. An Operator sees "The owner sets the output."
+  - **Audio and tempo** (`#nxpg-audio`): Sound output, an Operator's (`GET` and `POST /api/audio`, the node's own
+    outputs, Automatic with what it is now), Test sound Left, Both and Right (`POST /api/testtone`; asked in place while
+    something plays, as it stops it). Audio-reactive (`GET /api/sound`, read every 3 seconds): Listening (`POST
+    /api/sound` `on`, the Owner's; through remote support it may be switched off, never on), its state in words, then
+    only while on: Source (`POST /api/sound/source`, between the sources the Owner allowed, an Operator's too), Capture
+    device and Input (menus of what the node has), Gain trim (a menu, -24 to +24 dB), To render nodes and To state
+    targets (the Owner's), and the level. Tempo: the node's clock with Tap (`POST /api/tempo/tap`, not through remote
+    support) and Ableton Link (`POST /api/tempo/link`, the Owner's; through remote support off only). The shader input
+    the sound moves stays on Play, Controls.
+  - **Shaders and Auto** (`#nxpg-shaders`): Add a shader file at the top (`POST /api/shaders` `upload`), the count,
+    Skip heavy ones (`config` `guard`); Auto: Vary each round (`vary`) and Each shader stays (`dwell`, a menu within the
+    node's limits); Flash limit, the Owner's here (the node also takes it from an Operator): Turn off asked in place with
+    the warning about photosensitive epilepsy, Turn on at once. With shaders off on the node the controls are greyed
+    and say so. Sets and the rotation stay in the classic page.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
@@ -1012,7 +1041,8 @@ columns, the presets beside the projectors, with Needs attention across the top;
 projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two
 lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`, `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
+`tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`,
+`tests/ui/next-setup-basics-2.js`, `tests/ui/next-setup-advanced.js` (the three Advanced pages, D169), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
 the primary button and a new release, D168) and `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no

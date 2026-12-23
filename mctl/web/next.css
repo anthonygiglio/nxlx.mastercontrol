@@ -675,3 +675,15 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-tabs button[data-tab="control"][aria-selected="true"] { border-left-color: var(--nx-control-area); }
   .nx .nx-tabs button[data-tab="setup"][aria-selected="true"] { border-left-color: var(--nx-setup); }
 }
+/* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
+      choice above it keeps its room, so nothing moves when the choice changes -- */
+.nx .nx-row.nx-off { visibility: hidden; }
+.nx .nx-row.nx-advsl .nx-n { flex: 0 0 96px; }
+.nx .nx-row.nx-advsl .nx-sl output { width: 48px; }
+.nx .nx-advrot .nx-seg button { min-width: 48px; padding: 0 6px; }
+.nx .nx-row.nx-autone .nx-btn { min-width: 52px; padding: 0 8px; }
+@media (max-width: 379px) {
+  .nx .nx-row.nx-advsl .nx-n { flex-basis: 80px; }
+  .nx .nx-advrot .nx-seg button { min-width: 44px; padding: 0 4px; }
+  .nx .nx-row.nx-autone .nx-btn { min-width: 44px; padding: 0 6px; }
+}
