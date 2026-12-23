@@ -4513,24 +4513,26 @@
   T.qrAt = {}; T.qrCode = {};
   $('nxacmins').addEventListener('change', drawSetup);
   function drawAcScreen(d, ok, owner, codes, mins) {
-    var rows = [], f = T.acForm, scr = ok ? d.screen || {} : {}, avail = ok && d.screen_available;
-    if (!avail) rows.push(actRow({ key: 'ac-scr-none', name: 'Room screen', line: ok ? 'This node has no room screen display.' : '' }));
-    else {
+    // (the four rows stand from the first draw, before the node is read and on a node with no such display, greyed
+    // then: the room is the same whatever the read says, so nothing under it moves when it comes)
+    var rows = [], f = T.acForm, scr = ok ? d.screen || {} : {}, avail = !!(ok && d.screen_available);
+    {
       var shown = (scr.items || []).filter(function (i) { return i !== 'address'; }).map(function (i) { return i === 'pin' ? 'the PIN' : 'the ' + acName(i).toLowerCase() + ' code'; });
-      rows.push(actRow({ key: 'ac-scr-now', name: 'Now', line: scr.showing ? (shown.join(', ') || 'the address') + ' · hides in ' + mmss(scr.seconds_left)
+      rows.push(actRow({ key: 'ac-scr-now', name: 'Now', line: !ok ? 'Reading...' : !avail ? 'This node has no room screen display.'
+        : scr.showing ? (shown.join(', ') || 'the address') + ' · hides in ' + mmss(scr.seconds_left)
         : scr.other ? 'The owner has something else on it.' : 'Nothing on it' }));
       var items = owner ? [['pin', 'PIN'], ['view', 'Guest'], ['live', 'Operator']] : [['view', 'Guest']];
       var seg = el('div', 'nx-seg', null, { id: 'nxacitems', role: 'group', 'aria-label': 'What to show' });
       items.forEach(function (it) {
         var b = el('button', null, it[1], { type: 'button', 'data-v': it[0], 'aria-pressed': f[it[0]] ? 'true' : 'false' });
-        b.disabled = !owner;
+        b.disabled = !owner || !avail;
         hand(b, 'click', function () { f[it[0]] = !f[it[0]]; drawSetup(); });
         seg.appendChild(b);
       });
       rows.push(btnRow({ key: 'ac-scr-what', name: 'Show', line: owner ? '' : 'The guest code', ctl: seg }));
-      rows.push(btnRow({ key: 'ac-scr-secs', name: 'For', ctl: selOf('nxacsecs', 'Show it for', AC_SHOW.map(function (x) { return [String(x[0]), x[1]]; }), String(f.seconds), function (v) { f.seconds = +v; }) }));
-      var canShow = owner || !scr.other, busy = !!T.busy.acscreen;
-      rows.push(btnRow({ key: 'ac-scr-go', name: 'On the room screen', line: canShow ? '' : 'When the owner\'s is gone', btns: [
+      rows.push(btnRow({ key: 'ac-scr-secs', name: 'For', ctl: selOf('nxacsecs', 'Show it for', AC_SHOW.map(function (x) { return [String(x[0]), x[1]]; }), String(f.seconds), function (v) { f.seconds = +v; }, !avail) }));
+      var canShow = avail && (owner || !scr.other), busy = !!T.busy.acscreen;
+      rows.push(btnRow({ key: 'ac-scr-go', name: 'On the room screen', line: canShow || !avail ? '' : 'When the owner\'s is gone', btns: [
         { t: 'Take it off', id: 'nxacoff', off: !scr.showing || busy, press: function () { acSend('acscreen', '/api/access/screen', { show: false }, 'Taken off the room screen.'); } },
         { t: scr.showing ? 'Show again' : 'Show', id: 'nxacshow', cls: 'nx-pri', off: !canShow || busy, busy: busy, press: function () {
           var list = owner ? ['pin', 'view', 'live'].filter(function (i) { return f[i]; }) : ['view'];

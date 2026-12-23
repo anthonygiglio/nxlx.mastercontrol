@@ -869,7 +869,8 @@ Setup:
     `/controller`, `GET /api/devices`, `POST /api/devices/invite`, `/revoke`, `POST /api/pin/show`, `/rotate`,
     `/unlock`, `POST /api/guests`): Guest code and Operator code at the top with their time (15, 60 or 120 minutes; an
     Operator makes guest codes only); each code in a slot that keeps its room, with its QR code and End (asked); a new
-    code while one is active asks first. Show a code on the display, the paired devices with Remove (asked), a device
+    code while one is active asks first. Show a code on the display (its four rows stand from the first draw, greyed
+    before the node is read and on a node with no such display, so the read moves nothing), the paired devices with Remove (asked), a device
     link (a role menu, asked, shown until the page is left), the PIN (Show, 12 seconds as in the classic panel, Copy,
     New PIN asked, Unblock; the Owner's), the guest controls (Open or Locked) and controller mode. Leaving the page (the
     back key, another tab or page, a classic visit) takes the PIN, the link and the codes out of its rows at once; a code

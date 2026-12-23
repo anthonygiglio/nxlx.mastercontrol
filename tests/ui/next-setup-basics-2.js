@@ -374,8 +374,18 @@ async function check(o) {
     // (tests/ui/next-live.js holds the selector; here only the band, at 360)
 
     // -- Users and access: the codes at the top, each in a slot that keeps its room; the PIN for 12 seconds --
-    await open(page, 'access');
-    await until(async () => (await page.textContent('#nxaccodes')).includes('Guest code') || 'not yet', 'the codes are read');
+    // (the node slow to answer, as on a loaded runner: the page's first draw, before the read, already holds the room
+    // of what the read brings, so nothing moves when it comes)
+    await page.route('**/api/access', async (route) => { if (route.request().method() === 'GET') await pause(1500); return route.continue(); });
+    try {
+      await open(page, 'access');
+      await until(async () => (await page.textContent('#nxacmsg')) === 'Reading...' || await page.textContent('#nxacmsg'), 'the page waits for the node');
+      const first = await at(page, '#nxaccodes > *, #nxacscreen');
+      await until(async () => (await page.textContent('#nxacmsg')) !== 'Reading...' || 'still reading', 'the access is read');
+      assert.deepStrictEqual(await at(page, '#nxaccodes > *, #nxacscreen'), first, 'the codes and the room screen hold their room from the first draw');
+    } finally { await page.unroute('**/api/access'); }
+    // (what the page shows is read: the access and the devices)
+    await until(async () => (await page.textContent('#nxaccodes')).includes('Guest code') && !(await page.textContent('#nxacdevices')).includes('Reading...') || 'not yet', 'the codes and the devices are read');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxpg-access button')).filter((e) => e.getClientRects().length).slice(0, 2).map((b) => b.id)), ['nxacnewview', 'nxacnewlive'], 'the codes are made at the top');
     assert.strictEqual(await page.evaluate(() => document.getElementById('nxacmins').tagName), 'SELECT');
     const slots = await at(page, '#nxaccodes > *, #nxacscreen, #nxacdevices');
