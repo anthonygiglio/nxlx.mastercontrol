@@ -27,7 +27,8 @@
 // answer late: each press has its own holder and the late answer releases only its own; one renewal out at a time; a
 // renewal answered as not flashing ends the hold; a hold, and a put, the node never answers are given up and said at
 // the control; reads that fail keep the slot, the open popup, the Strobe and its hold. A session with a presenter's
-// reach asks for no chain. The Strobe is armed again once the node has parked it, and a saved rate above the cap reads
+// reach asks for no chain. Stop (held) sends Stop only and leaves slot 1's FX, its Mix and values on the node and on
+// the slot, and the next clip comes up with the same FX (D165). The Strobe is armed again once the node has parked it, and a saved rate above the cap reads
 // as the rate the node uses. A Guest (a real one) has slot 1 only, puts an FX on and takes it off, has no Mix and no Strobe, and the
 // node refuses it a value; with the room locked the Guest watches and a tap says so. None of it breaks the page's
 // policy. The effect, the Strobe's settings and the guests' lock are put back as they were.
@@ -213,6 +214,46 @@ async function check(o) {
     await says('FX slot 1, Vignette: on, Mix 40%.');
     await until(async () => JSON.stringify(await nodeFx()) === JSON.stringify([FX, 40]) || await nodeFx(), 'On from the row');
     taken();
+
+    // -- Stop leaves the FX as they are (D165): the slot keeps its FX, Mix and values, nothing takes it off, and the
+    // next thing played comes up with it --
+    {
+      const had = (await get('/api/effects')).on;
+      const posts = [];
+      const every = (q) => { if (q.method() === 'POST') posts.push([new URL(q.url()).pathname, q.postDataJSON()]); };
+      page.on('request', every);
+      assert.strictEqual(await post('/api/play', { file: 'intro.mkv' }), 200);           // a clip in place of the shader
+      await until(async () => (await get('/api/status')).player.loaded === true || 'not yet', 'the clip plays');
+      await until(async () => JSON.stringify(await nodeFx()) === JSON.stringify([FX, 40]) || await nodeFx(), 'the FX is over the clip');
+      await page.waitForSelector('#nxstop:not([disabled])', { timeout: 5000 });
+      const b = await page.locator('#nxstop').boundingBox();
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await page.mouse.down();
+      await pause(700);
+      await page.mouse.up();
+      await says('Stopped.');
+      await until(async () => (await get('/api/status')).player.loaded === false || 'still playing', 'the node stopped');
+      await pause(1500);                               // a few of the page's own reads of the FX
+      assert.deepStrictEqual(posts, [['/api/control', { action: 'stop' }]], 'Stop sends Stop and nothing that takes an FX off');
+      const kept = (await get('/api/effects')).on;
+      assert(kept, 'the node still has the FX after Stop');
+      assert.deepStrictEqual([kept.id, kept.controls.amount, kept.values], [had.id, had.controls.amount, had.values], 'the same FX, Mix and values after Stop');
+      assert.deepStrictEqual(await page.evaluate(slotsShown), [['1', 'Vignette', 'On']], 'the slot still shows the FX, on');
+      await until(async () => { const t = await page.textContent('#nxfxslots .nx-m'); return /^Mix 40%/.test(t) || t; }, 'the slot still shows its Mix after Stop', 8000);
+      // the next thing played comes up with it
+      assert.strictEqual(await post('/api/play', { file: 'tunnel.mkv' }), 200);
+      await until(async () => (await get('/api/status')).player.loaded === true || 'not yet', 'the next clip plays');
+      await until(async () => (await get('/api/status')).player.effect === FX.replace(/\.fs$/, '') || (await get('/api/status')).player.effect, 'the player has the FX over the next clip');
+      const next = (await get('/api/effects')).on;
+      assert.deepStrictEqual([next.id, next.controls.amount, next.values], [had.id, had.controls.amount, had.values], 'the next clip has the same FX, Mix and values');
+      assert.deepStrictEqual(await page.evaluate(slotsShown), [['1', 'Vignette', 'On']]);
+      assert.deepStrictEqual(posts.filter((x) => /^\/api\/effects/.test(x[0])), [], 'no FX was sent again');
+      page.off('request', every);
+      taken();
+      // the generator under the FX again, for what follows
+      assert.strictEqual(await post('/api/shaders/play', { id: 'nxlx-tide.fs' }), 200);
+      await until(async () => (await get('/api/effects')).available === true || 'no picture yet', 'an FX can go on');
+    }
 
     // -- Enter opens the slot, and its repeats press nothing in the popup --
     await page.focus('#nxfx-1');

@@ -5638,7 +5638,7 @@ function startServer(env) {          // env: more for the harness's environment 
         await page.waitForTimeout(250);
       }
       assert.deepStrictEqual([over.available, over.on && over.on.id, over.on && over.on.working.under], [true, 'fx-wash.fs', 'shader']);
-      assert(/over a shader and Vibes; Stop takes it off/.test(await page.textContent('#fxrule')), 'the card says the effect stays over a shader');
+      assert(/over a shader and Vibes, and through Stop; Off takes it off/.test(await page.textContent('#fxrule')), 'the card says the effect stays over a shader and through Stop');
       await page.waitForFunction(() => /line shader/.test((document.getElementById('fxworking') || {}).textContent || ''), null, { timeout: 20000 });
       await fitsPhone('Shape > Effect with an effect on over a shader');
       await page.setViewportSize({ width: 320, height: 844 });         // the narrowest phone: no text runs out of its card

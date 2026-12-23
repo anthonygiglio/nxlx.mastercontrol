@@ -715,7 +715,8 @@ Setup:
 - **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
   (`#nxfxslots`, each `#nxfx-N`): its number, the FX's name or Empty, a line with Mix and the FX's own numbers (or
   "Select an FX"), and On and Off (`#nxfxon-N`, `#nxfxoff-N`) for an Owner and an Operator, a chip for others; every
-  row keeps its height whatever it holds. Slot 1 is the Effects engine's effect (`GET /api/effects`; `POST /api/effects`
+  row keeps its height whatever it holds. Only this page takes an FX off (a slot's Off, Clear slot): Stop leaves the
+  slots as they are (D165). Slot 1 is the Effects engine's effect (`GET /api/effects`; `POST /api/effects`
   `{id}` and `{off}`; `POST /api/effects/values` `{id, values, controls}`); slots 2 and up are the chain of source 1 on
   the New renderer (`GET` and `POST /api/effects/chain` `{source: 1, slot, ...}`, D106), drawn only when the node says
   the chain is there and only for a session whose reach (`GET /api/status`) is Owner or Operator: three slots on the
@@ -912,7 +913,10 @@ Setup:
     node's own revert is kept as it is: a change goes back by itself unless confirmed, and through
     remote support Confirm is greyed and says why (`support.REMOTE_DENY`).
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
-  `stop`), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of this panel's `#freeze`), Fade
+  `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
+  played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
+  a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
+  this panel's `#freeze`), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
   and "ON" while it is on). A tap on a hold button says "Hold Stop to stop." or the like in the status line. Operator
   and up have all four; a Guest with open controls Stop and Blackout; a watching device none.

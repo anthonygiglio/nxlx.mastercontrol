@@ -95,7 +95,8 @@ class SchedulerTest(unittest.TestCase):
         self.set([entry(id="00000001", action="stop"), entry(id="00000002", action="blackout"), entry(id="00000003", action="show")])
         self.at(MON_9 - datetime.timedelta(minutes=1))
         self.at(MON_9)
-        self.assertEqual(self.api.calls, [("control", {"action": "stop"}), ("blackout", {"on": True}), ("blackout", {"on": False})])
+        # a scheduled Stop is unattended: it asks for a clean screen, FX off too (D165)
+        self.assertEqual(self.api.calls, [("control", {"action": "stop", "fx": "off"}), ("blackout", {"on": True}), ("blackout", {"on": False})])
 
     def test_off_switch_and_off_module_fire_nothing(self):
         self.set([entry()], enabled=False)

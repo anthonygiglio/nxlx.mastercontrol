@@ -614,9 +614,37 @@ class EngineTest(NativeBase):
         self.assertTrue(self.r.wait(lambda: self.api.effects.on["controls"]["amount"] == 0.0, 3))
         self.assertEqual(self.api.effects.on["path"], on["path"])         # no new text
         self.assertEqual(self.slot(1)["rebuilds"], 0)
-        # Stop takes both off, in the renderer too
+        # Stop takes the generator off and leaves the effect in its slot (D165), in the renderer too; Off takes it off
         self.player.clear()
-        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off" and self.slot(1)["state"] == "off", 3))
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off", 3))
+        self.assertEqual((self.slot(1)["state"], self.slot(1)["path"]), ("on", on["path"]))
+        self.api.effects.off()
+        self.assertTrue(self.r.wait(lambda: self.slot(1)["state"] == "off", 3))
+
+    def test_a_shaders_off_and_a_stop_that_clears_take_source_ones_fx_off_and_the_performers_stop_does_not(self):
+        """D165, on the real program: source 1's effect (slot 1) and its chain (slot 2)."""
+        self.assertTrue(self.player.native_chains())
+        chains = self.api.chains
+        for end in ("stop", "a shader's Off", "stop, fx off"):
+            with self.subTest(end=end):
+                self.assertTrue(self.api.shaders.play("nxlx-silk.fs").get("ok"))
+                self.assertTrue(self.api.effects.put("fx-grade.fs")["ok"])
+                chains.api_post({"source": 1, "slot": 2, "id": "fx-grade.fs"}, None, None)
+                self.assertEqual([self.slot(k)["state"] for k in (0, 1, 2)], ["on", "on", "on"])
+                if end == "stop":
+                    self.api.control({"action": "stop"}, None, "t")
+                elif end == "a shader's Off":
+                    self.api.shaders.off()                          # what stopping Vibes calls too (clear_source)
+                else:
+                    self.api.control({"action": "stop", "fx": "off"}, None, "t")
+                self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off", 3))
+                keep = end == "stop"
+                want = "on" if keep else "off"
+                self.assertTrue(self.r.wait(lambda: self.slot(1)["state"] == want and self.slot(2)["state"] == want, 3),
+                                [self.slot(k) for k in (1, 2)])
+                self.assertEqual((self.api.effects.current() is not None, [r["slot"] for r in chains.state()["chains"]]), (keep, [2] if keep else []))
+                self.api.effects.off()
+                chains.api_post({"source": 1, "off": True}, None, None)
 
     def test_a_shader_of_several_passes_is_taken_and_played_on_the_new_renderer(self):
         # an upload with PASSES: refused on classic, taken here (the library parses with passes on the New renderer)
@@ -1040,13 +1068,34 @@ class ChainApiTest(unittest.TestCase):
         self.player.stop_source(2)
         self.assertEqual([r["source"] for r in chains.state()["chains"]], [1])
         self.assertTrue(self.r.wait(lambda: [s for s in self.r("get_property", "mctl-shaders") if s["source"] == 2 and s["slot"] == 1][0]["state"] == "off", 3))
+        # source 1's Stop leaves source 1's chain as it is (D165): the same effect, values and slot, in the renderer too
+        chains.api_post({"source": 1, "slot": 2, "controls": {"amount": 0.4}}, None, None)
+        kept = [(r["source"], r["slot"], r["id"], r["controls"]["amount"]) for r in chains.state()["chains"]]
         self.player.clear()
+        self.assertEqual([(r["source"], r["slot"], r["id"], r["controls"]["amount"]) for r in chains.state()["chains"]], kept)
+        self.assertEqual(kept, [(1, 2, "fx-grade.fs", 0.4)])
+        self.assertEqual([s["state"] for s in self.r("get_property", "mctl-shaders") if s["source"] == 1 and s["slot"] == 2], ["on"])
+        self.assertEqual(chains.api_post({"source": 1, "slot": 2, "off": True}, None, None)["was_on"], True)     # Off takes it off
         self.assertEqual(chains.state()["chains"], [])
         out = chains.api_post({"source": 3, "slot": 2, "id": "fx-grade.fs"}, None, None)
         self.assertEqual(chains.api_post({"source": 3, "off": True}, None, None)["was_on"], True)
         self.assertEqual(chains.state()["chains"], [])
         # no program file is left behind in the panel's folder
         self.assertEqual([n for n in os.listdir(self.server.rundir) if n.startswith("nxlx-chain")], [])
+
+    def test_a_restart_of_the_player_loses_source_ones_chain(self):
+        chains = self.api.chains
+        chains.api_post({"source": 1, "slot": 2, "id": "fx-grade.fs"}, None, None)
+        self.assertEqual([r["slot"] for r in chains.state()["chains"]], [2])
+        new = Renderer("--sources=4")                       # a new player process at the same place
+        self.addCleanup(lambda: new.close())
+        link = os.path.join(self.server.rundir, paths.PLAYER_SOCKET)
+        os.unlink(link)
+        os.symlink(new.sock, link)
+        self.r.close()
+        self.player.status()                                # the panel's next look meets the new process
+        self.assertEqual(chains.state()["chains"], [])
+        self.assertEqual([s["state"] for s in new("get_property", "mctl-shaders") if s["source"] == 1 and s["slot"] == 2], ["off"])
 
     def test_classic_has_no_chain(self):
         from mctl.api import ApiError

@@ -295,7 +295,7 @@
           [prev, tog, next].forEach(function (t) { el.appendChild(t.box); });
         }
       }
-      el.appendChild(h('div', { class: 'hint', id: 'fxrule', text: 'One effect at a time. It stays on when the clip changes, and over a shader and Vibes; Stop takes it off.' }));
+      el.appendChild(h('div', { class: 'hint', id: 'fxrule', text: 'One effect at a time. It stays on when the clip changes, over a shader and Vibes, and through Stop; Off takes it off.' }));
     }
     if (on) {
       var lb = document.getElementById('fxload'), w = document.getElementById('fxloadwords'), p = document.getElementById('fxpending');
