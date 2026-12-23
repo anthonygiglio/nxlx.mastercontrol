@@ -299,6 +299,10 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 /* (Controls can be longer than the room: its size is kept out of the row's, as the pads' box is, so it scrolls in the
       room and the open screen does not; D167) */
 #nx-play > #nxm-controls { contain: size; }
+/* (on every width the buttons, the line and Preset stay put and only the rows scroll, inside the page) */
+#nx-play > #nxm-controls:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
+#nxm-controls > * { flex: none; }
+#nxm-controls > #nxshrows { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 
 /* -- Play, Live: banks of sixteen pads, four rows of four -- */
 .nx-mode { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -402,6 +406,11 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-shtop { height: 48px; gap: 8px; }
 .nx .nx-shtop .nx-btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; }
 .nx .nx-shtop .nx-btn.nx-keep { flex: none; }
+/* (the name's Save keeps one width and one line whatever is typed) */
+.nx .nx-shtop .nx-btn#nxshnameok, .nx .nx-shtop .nx-btn#nxshnamecancel { flex: none; width: 88px; white-space: nowrap; }
+/* (Changed has its room beside the menu whether it shows or not) */
+.nx-shchg { flex: none; width: 72px; font: 500 13px/20px var(--nx-sans); color: var(--nx-attention); visibility: hidden; white-space: nowrap; }
+.nx-shchg.nx-on { visibility: visible; }
 .nx-shtop input[type="text"] { flex: 1 1 auto; }
 #nxm-controls > .nx-sl select { flex: 1 1 auto; }
 .nx .nx-row.nx-shrow { display: grid; column-gap: 8px; row-gap: 0; align-items: center; padding-top: 4px; padding-bottom: 4px; }
@@ -423,6 +432,8 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
   .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 20px 160px minmax(0, 1fr) 64px 132px; grid-template-rows: 56px; grid-template-areas: "n l s v b"; }
   .nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 20px 160px minmax(0, 1fr); }
   .nx .nx-shrow > .nx-btn.nx-shar { width: 100%; }
+  /* (a slider row without Audio-reactive has no empty room for it) */
+  .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 20px 160px minmax(0, 1fr) 64px; grid-template-areas: "n l s v"; }
 }
 #nxshsound .nx-sl span { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #nxshsound .nx-sl output { width: 56px; }

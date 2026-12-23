@@ -981,6 +981,55 @@ class PresetTest(Live):
         self.engine.api_presets({"action": "delete", "id": "all.fs", "name": "low"}, None, "t")
         self.assertNotIn("presets", {k: v for k, v in self.settings.data["shaders"].items() if v})
 
+    def test_the_preset_the_values_came_from_is_kept_through_changes(self):
+        """D167: "preset" is the preset exactly as it is on the screen (dropped at the first change, for the pads' and
+        controllers' lights); "from_preset" is the one the values came from, kept, with "changed" once they moved."""
+        came = lambda: (lambda p: (p["preset"], p["from_preset"], p["changed"]))(self.engine.state()["playing"])
+        self.assertEqual(came(), (None, None, False))                 # a plain Play of a shader with no default
+        self.save("Bright", level=1.5)
+        self.assertEqual(came(), ("Bright", "Bright", False))
+        self.engine.change({"values": {"level": 0.7}})
+        self.pump()
+        self.assertEqual(came(), (None, "Bright", True))
+        self.engine.change({"controls": {"speed": 2.0}})              # a control is a change too
+        self.pump()
+        self.assertEqual(came(), (None, "Bright", True))
+        self.engine.change({"values": {"bang": True}})                # an event is not: it is pressed, not kept
+        self.pump()
+        self.assertEqual(came()[1:], ("Bright", True))
+        self.save("Dim", level=0.1)
+        self.assertEqual(came(), ("Dim", "Dim", False))
+        self.engine.apply_preset({"name": "bright"})
+        self.pump()
+        self.assertEqual(came(), ("Bright", "Bright", False))
+        self.engine.change({"values": {"level": 0.2}})
+        self.pump()
+        self.engine.api_presets({"action": "rename", "id": "all.fs", "name": "Bright", "to": "Warm"}, None, "t")
+        self.assertEqual(came()[1:], ("Warm", True))                  # the base follows its new name
+        self.engine.api_presets({"action": "delete", "id": "all.fs", "name": "warm"}, None, "t")
+        self.assertEqual(came()[1:], (None, True))                    # and is gone with it
+        self.engine.apply_preset({"name": "Dim"})
+        self.pump()
+        self.engine.play("all.fs", {"level": 0.4})                   # the same shader again with values: from Dim, changed
+        self.assertEqual(came(), (None, "Dim", True))
+        self.engine.play("all.fs")                                    # started again without one: no base
+        self.assertEqual(came(), (None, None, False))
+        self.engine.play("all.fs", preset="Dim")
+        self.assertEqual(came(), ("Dim", "Dim", False))
+        self.engine.play("nxlx-tide.fs")
+        self.engine.play("all.fs", {"level": 0.4})                   # another shader before: values from no preset
+        self.assertEqual(came(), (None, None, False))
+
+    def test_base_after_a_change(self):
+        p = {"preset": None, "base": "A", "changed": False}
+        self.assertEqual(L.base_after(p, {"values": {}, "controls": {}, "preset": "B"}), ("B", False))
+        self.assertEqual(L.base_after(p, {"values": {"x": 1}, "controls": {}}), ("A", True))
+        self.assertEqual(L.base_after(p, {"values": {}, "controls": {"speed": 2.0}}), ("A", True))
+        self.assertEqual(L.base_after(dict(p, changed=True), {"values": {}, "controls": {}}), ("A", True))
+        self.assertEqual(L.base_after({"preset": "C"}, {"values": {}, "controls": {}}), ("C", False))   # a record from before
+        self.assertEqual(L.base_of({"preset": "C"}), "C")
+        self.assertIsNone(L.base_of({"preset": "C", "base": None}))
+
     def test_limits_and_refusals(self):
         for n in range(L.MAX_PRESETS):
             self.engine.api_presets({"action": "save", "name": "p%d" % n}, None, "t")

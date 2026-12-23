@@ -756,9 +756,13 @@ Setup:
 - **Play, Controls** (`#nxm-controls`, D167): the controls of the shader that plays on this node. With none playing the
   page is still there and says so in one line ("No shader is playing.", or "Shaders are off on this node."), its
   buttons greyed in their places. At the top Reset, Save as preset and Save (`#nxshacts`), then the page's line
-  (`#nxshmsg`: what a press did, the reason for a greyed control, or which control is Audio-reactive), Preset
-  (`#nxshpreset`, a menu of the shader's presets, the one the values came from chosen, None after a plain Play; `POST
-  /api/shaders/preset`), and the rows (`#nxshrows`): Speed, Colour turn and Brightness, which every shader has, then one
+  (`#nxshmsg`: what a press did, the reason for a greyed control, else where Save writes, "Save writes to Bright." or
+  "Save writes to the default.", and which control is Audio-reactive), Preset (`#nxshpreset`, a menu of the shader's
+  presets, the one the values came from chosen as the node names it, `playing.from_preset`, None when they came from
+  none; `POST /api/shaders/preset`; a name picked is held in the menu until the node names it, and a pick that fails or
+  is not answered goes back to the node's; Save waits while a pick is on its way) with **Changed** in a room of its own
+  beside it (`#nxshchanged`, shown from `playing.changed` or a change of the page on its way), and the rows (`#nxshrows`,
+  which scroll inside the page while the buttons, the line and Preset stay put): Speed, Colour turn and Brightness, which every shader has, then one
   row an input in the file's order, by its type: a slider with its value for a number and for a whole number with a
   range, On and Off for a switch, a menu for a choice, a colour picker for a colour, two sliders (X and Y) for a point,
   and a button of 56 px for an event. A row has the number of its knob (1 to 8, as the node counts them for MIDI and OSC;
@@ -767,12 +771,14 @@ Setup:
   always sent; what the page sent is laid over what it reads for 3 s, and the control in the hand is never redrawn under
   it. A double tap on a slider puts it back. Read every two seconds while in view (`GET /api/shaders`, and `GET
   /api/sound` for an Owner and an Operator), and at once when the status names another shader. **Save** writes the
-  values on the screen to the preset they came from (the preset the pad or the menu put on; else `default`, which a
-  plain Play uses), after any value still on its way (`POST /api/shaders/presets {action: save}`); the node forgets the
-  preset in use at the first value changed, so the page keeps it. Over a preset that is there Save asks in place
-  (`#nxshask`, the confirming Save first, then Keep where Save was; no tap for 500 ms, no answer in 20 s is a no). **Save
-  as preset** names a new one in the room of the buttons (`#nxshnamerow`: Cancel, the name, Save; Enter saves, Escape
-  cancels; "Save over it" where the shader has the name); at the node's limit (16) it says so and does not open. **Reset**
+  values on the screen to the preset the node says they came from (`from_preset`, the same on every device; else
+  `default`, the shader's own saved values, which a plain Play uses), after any value still on its way (`POST
+  /api/shaders/presets {action: save}`). It always asks in place (`#nxshask`: "Save over the preset Bright?", "Save as
+  the default?" or "Save over the default?"; the confirming Save first, then Keep where Save was; no tap for 500 ms, no
+  answer in 20 s is a no). **Save as preset** names a new one in the room of the buttons (`#nxshnamerow`: Cancel, the
+  name, Save, each of one width and one line; Enter saves, Escape cancels); the shader's presets are read again first,
+  and a name it has (any letter case) asks in place the same way, Keep going back to the name. At the node's limit (16)
+  it says so and does not open. **Reset**
   sends the file's values and the three controls' own, live. Each number row has **Audio-reactive** (`.nx-shar`,
   pressed on the one that has it), which opens `#nxshsound`, a dialog over the whole panel from the top: On and Off,
   Follows (Level, Beat, the node's bands), Rests at, Depth and Smoothing; the node's one sound mapping (`POST

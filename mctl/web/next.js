@@ -1999,12 +1999,13 @@
   // view (GET /api/shaders every SH_POLL_MS, and GET /api/sound for an Owner and an Operator), never under a hand.
   // What this page sent in the last SENT_MS is laid over what it reads, so nothing jumps back.
   //
-  // Save writes what is on the screen to the preset the values came from: the preset the pad or the menu put on,
-  // else the one called default, which a plain Play uses (POST /api/shaders/presets {action: save}). The node forgets
-  // the preset in use at the first value changed (shaderlive's adjust), so this page keeps where they came from.
-  // Over a preset that is there Save asks in place. Save as preset names a new one (a shader keeps MAX presets, the
-  // node's limits.presets); Reset puts the file's own values and the three controls back, live. Preset (a menu)
-  // applies one of the shader's presets (POST /api/shaders/preset).
+  // Save writes what is on the screen to the preset the values came from, as the node names it (playing.from_preset,
+  // kept through changes, with playing.changed; D167), else to the one called default, which a plain Play uses
+  // (POST /api/shaders/presets {action: save}). Every device reads the same name, so they agree; the line under the
+  // buttons names it before the tap, and Save always asks in place. Save as preset names a new one (a shader keeps
+  // the node's limits.presets) and asks the same way over a name the shader has. Reset puts the file's own values and
+  // the three controls back, live. Preset (a menu) applies one of the shader's presets (POST /api/shaders/preset):
+  // the name picked is held in the menu until the node says it is on, and a pick that fails goes back to the node's.
   //
   // Audio-reactive: the node's one sound mapping (POST /api/sound/map) on one number input of the shader. On for
   // another input moves it there; Off takes it off. Several mappings, and Audio-reactive FX, are not here.
@@ -2020,7 +2021,8 @@
   var SH_CTLS = [['speed', 'Speed'], ['hue', 'Colour turn'], ['brightness', 'Brightness']];
   var SH_GUEST = 'A Guest applies presets. An operator changes the values.';
   var SH_REMOTE = 'Through remote support: no saving and no Audio-reactive.';
-  var K = { d: null, sound: null, soundWhy: '', why: '', read: false, asked: false, again: false, id: '', origin: null, seen: null,
+  var SH_PICK_MS = 4000;                    // a pick the node took and still does not name after this long is let go
+  var K = { d: null, sound: null, soundWhy: '', why: '', read: false, asked: false, again: false, id: '', pick: null, built: '', seen: null,
     hand: '', queue: null, sending: false, lastAt: 0, timer: null, sent: null, touched: 0, after: [], ask: null, askTimer: null,
     naming: false, busy: false, said: null, saidTimer: null, sheet: null, form: null, formTouched: 0, downKey: null };
   function shVisible() { return S.tab === 'play' && !$('nxm-controls').hidden && document.visibilityState !== 'hidden'; }
@@ -2097,24 +2099,37 @@
         else if (got.snd.ok) { K.sound = got.snd.data; K.soundWhy = ''; }
         else if (!K.sound) K.soundWhy = sentence(got.snd.data.error || 'The sound could not be read') + '.';
         K.read = true;
-        shOrigin();
+        shSeen();
       }
       drawSh();
       if (K.again) shLoad();
     });
   }
-  // Where the values came from: the preset the node names when the shader starts or a preset is applied. The node
-  // drops that name at the first value changed; the page keeps it until another shader plays.
-  function shOrigin() {
+  // Another shader (or none) on the screen: what this page had for the one before goes. A preset picked in the menu
+  // is held until the node names it (from_preset, unchanged), or until it has not in SH_PICK_MS after the node took it.
+  function shSeen() {
     var p = K.d && K.d.enabled !== false ? K.d.playing : null, id = p && typeof p.id === 'string' ? p.id : '';
     if (id !== K.id) {
       K.id = id;
-      K.origin = p && p.preset ? String(p.preset) : null;
       K.sent = null;
       K.queue = null;
+      K.pick = null;
+      K.hand = '';
+      K.touched = 0;
       if (K.ask) shAskBack('');
       if (K.naming) K.naming = false;
-    } else if (p && p.preset) K.origin = String(p.preset);
+    }
+    var k = K.pick, b = shBase();
+    if (k && (k.id !== id || (b[0] !== null && shKey(b[0]) === shKey(k.name) && !b[1]) || (k.took && Date.now() - k.took > SH_PICK_MS))) K.pick = null;
+  }
+  // [the preset the values on the screen came from as the node names it, or null; whether they were changed since].
+  // A change of this page still on its way counts as changed. (A node before D167 names only "preset", which it
+  // drops at the first change.)
+  function shBase() {
+    var p = K.d && K.d.enabled !== false ? K.d.playing : null;
+    if (!p) return [null, false];
+    var b = p.from_preset !== undefined ? p.from_preset : p.preset, s = shFresh();
+    return [typeof b === 'string' && b ? b : null, !!p.changed || !!(s && (Object.keys(s.values).length || Object.keys(s.controls).length))];
   }
   var shWasShown = false;
   function shShown() {
@@ -2189,8 +2204,12 @@
     if (K.said) { text = K.said[0]; err = K.said[1]; }
     else {
       text = shWhy();
-      var m = shMapped(), i = m ? shInputs(shRow()).filter(function (x) { return x.name === m; })[0] : null;
-      if (!text && i) text = 'Audio-reactive: ' + shLabel(i) + '.';
+      var row = shRow(), m = shMapped(), i = m ? shInputs(row).filter(function (x) { return x.name === m; })[0] : null;
+      if (!text && row && shStaff()) {                  // where Save writes, before the tap
+        var t = shTarget(row);
+        text = 'Save writes to ' + (t[2] ? 'the default' : t[0]) + '.';
+      }
+      if (i && !shWhy()) text = (text ? text + ' ' : '') + 'Audio-reactive: ' + shLabel(i) + '.';
     }
     setText(line, text);
     line.title = text;
@@ -2208,13 +2227,14 @@
     var row = shRow(), live = canLive(), staff = shStaff(), presets = live || canGuest();
     var note = !K.read ? 'Reading the controls...' : !K.d ? K.why : K.d.enabled === false ? 'Shaders are off on this node.' : !row ? 'No shader is playing.' : '';
     var has = !note, why = shWhy();
-    $('nxshreset').disabled = $('nxshsaveas').disabled = $('nxshsave').disabled = !has || K.busy;
+    $('nxshreset').disabled = $('nxshsaveas').disabled = !has || K.busy;
+    $('nxshsave').disabled = !has || K.busy || !!K.pick;       // (a pick on its way is never Save's target)
     naMark($('nxshreset'), has && !live ? why : '');
     naMark($('nxshsaveas'), has && !staff ? why : '');
     naMark($('nxshsave'), has && !staff ? why : '');
     var target = has ? shTarget(row) : null;
-    $('nxshsave').setAttribute('aria-label', target ? 'Save to the preset ' + target[0] : 'Save');
-    $('nxshsave').title = target ? 'Saves to the preset ' + target[0] + '.' : '';
+    $('nxshsave').setAttribute('aria-label', target ? (target[2] ? 'Save to the default' : 'Save to the preset ' + target[0]) : 'Save');
+    $('nxshsave').title = target ? (target[2] ? 'Saves the default values.' : 'Saves to the preset ' + target[0] + '.') : '';
     if (K.ask && !has) shAskBack('');
     if (K.naming && !has) K.naming = false;
     $('nxshacts').hidden = !!K.ask || K.naming;
@@ -2223,9 +2243,11 @@
     $('nxshsaveyes').disabled = $('nxshkeep').disabled = K.busy;
     $('nxshnameok').disabled = $('nxshnamecancel').disabled = $('nxshname').disabled = K.busy;
 
-    // the shader's presets, the one the values came from chosen (None while they came from no preset)
-    var sel = $('nxshpreset'), names = has ? (row.presets || []).map(String) : [];
-    var want = K.origin ? names.filter(function (n) { return shKey(n) === shKey(K.origin); })[0] || '' : '';
+    // the shader's presets, the one the values came from chosen (None while they came from no preset), a picked one
+    // held until the node names it, and Changed in its own room once the values moved from it
+    var sel = $('nxshpreset'), names = has ? (row.presets || []).map(String) : [], base = shBase(), from = K.pick ? K.pick.name : base[0];
+    var want = from ? names.filter(function (n) { return shKey(n) === shKey(from); })[0] || '' : '';
+    $('nxshchanged').classList.toggle('nx-on', has && !K.pick && want !== '' && base[1]);
     var pkey = JSON.stringify([names, want === '']);
     if (sel.getAttribute('data-key') !== pkey) {
       sel.setAttribute('data-key', pkey);
@@ -2241,6 +2263,7 @@
       inputs.map(function (i) { return [i.name, i.type, i.min, i.max, i.values, i.labels, i.label]; }), live, staff, reach()]);
     if (box.getAttribute('data-key') !== key) {
       var at = document.activeElement, focused = at && box.contains(at) ? at.id : null;
+      if (K.built !== (has ? row.id : '')) { K.hand = ''; K.touched = 0; K.built = has ? row.id : ''; }      // (another shader: nothing of it is in the hand)
       box.setAttribute('data-key', key);
       box.textContent = '';
       if (note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [note]])); box.appendChild(line); }
@@ -2259,7 +2282,7 @@
   }
   // The rows, built once for a shader and a role; afterwards only the values move (shFill).
   function shRange(id, n, label, lo, hi, step, may, send, data, extra) {
-    var row = el('div', 'nx-row nx-shrow nx-shsl', null, { id: id + '-row' });
+    var row = el('div', 'nx-row nx-shrow nx-shsl' + (extra ? '' : ' nx-shnoar'), null, { id: id + '-row' });
     row.appendChild(el('span', 'nx-sn', n, { 'aria-hidden': 'true' }));
     row.appendChild(el('label', null, label, { 'for': id, title: label }));
     var out = el('output', null, '', { 'for': id });
@@ -2369,9 +2392,13 @@
   $('nxshrows').addEventListener('keyup', function () { K.downKey = null; });
 
   // ---- Save, Save as preset, Reset, Preset ----
-  function shTarget(row) {                  // [the preset Save writes to, whether the shader has it]
-    var name = K.origin || 'default', hit = ((row && row.presets) || []).filter(function (n) { return shKey(n) === shKey(name); })[0];
-    return [hit ? String(hit) : name, !!hit];
+  function shHas(row, name) { return ((row && row.presets) || []).filter(function (n) { return shKey(n) === shKey(name); })[0] || null; }
+  // [the preset Save writes to, whether the shader has it, whether it is the default]: the node's base, else default
+  function shTarget(row) {
+    var b = shBase()[0], hit = b ? shHas(row, b) : null;
+    if (hit) return [String(hit), true, shKey(hit) === 'default'];
+    var d = shHas(row, 'default');
+    return [d ? String(d) : 'default', !!d, true];
   }
   // Values still on their way go first, so the preset keeps what is on the screen.
   function shSave(name) {
@@ -2386,10 +2413,9 @@
         K.busy = false;
         if (!r.ok) { shRefused(r.data.error || 'The preset was not saved'); drawSh(); return; }
         if (r.data && Array.isArray(r.data.shaders)) K.d = r.data;      // (the answer is the whole state)
-        if (K.id === id) K.origin = name;
-        shOrigin();
+        shSeen();
         K.naming = false;
-        var words = 'Saved to the preset ' + name + '.';
+        var words = shKey(name) === 'default' ? 'Saved as the default.' : 'Saved to the preset ' + name + '.';
         shSay(words);
         say(words);
         drawSh();
@@ -2397,13 +2423,14 @@
       });
     });
   }
-  // Save over a preset that is there asks in place, as Clear slot does: the confirming Save first, Keep last, where
-  // Save was, so a second tap there keeps; the confirming Save takes no tap for ASK_GUARD_MS; no answer in ASK_MS is a no.
-  function shAskOpen(name) {
+  // Save asks in place, as Clear slot does, and so does Save as preset over a name the shader has: the confirming
+  // Save first, Keep last, where Save was, so a second tap there keeps; the confirming Save takes no tap for
+  // ASK_GUARD_MS; no answer in ASK_MS is a no. Keep after Save as preset goes back to the name.
+  function shAskOpen(name, there, naming) {
     clearTimeout(K.askTimer);
-    var me = K.ask = { name: name, at: Date.now() };
-    setText($('nxshaskwhat'), 'Save over the preset ' + name + '?');
-    setText($('nxshaskwhy'), 'Its values are replaced by these.');
+    var me = K.ask = { name: name, at: Date.now(), naming: !!naming }, def = shKey(name) === 'default';
+    setText($('nxshaskwhat'), def ? (there ? 'Save over the default?' : 'Save as the default?') : 'Save over the preset ' + name + '?');
+    setText($('nxshaskwhy'), def ? 'A plain Play starts with these values.' : 'Its values are replaced by these.');
     $('nxshaskwhat').title = $('nxshaskwhat').textContent;
     K.askTimer = setTimeout(function () { if (K.ask === me) shAskBack('Nothing was saved.'); }, ASK_MS);
     drawSh();
@@ -2411,18 +2438,20 @@
   }
   function shAskBack(said) {
     clearTimeout(K.askTimer);
-    var had = !!K.ask;
+    var had = K.ask;
     K.ask = null;
     drawSh();
     if (said) shSay(said);
-    if (had && shVisible() && !$('nxshsave').disabled) $('nxshsave').focus({ preventScroll: true });
+    if (!had || !shVisible()) return;
+    if (had.naming && K.naming) $('nxshname').focus({ preventScroll: true });
+    else if (!$('nxshsave').disabled) $('nxshsave').focus({ preventScroll: true });
   }
   $('nxshsave').addEventListener('click', function () {
     var row = shRow();
-    if (!row || K.busy) return;
+    if (!row || K.busy || K.pick) return;
     if (!shStaff()) return shNa();
     var t = shTarget(row);
-    if (t[1]) shAskOpen(t[0]); else shSave(t[0]);
+    shAskOpen(t[0], t[1], false);
   });
   $('nxshkeep').addEventListener('click', function () { shAskBack('Nothing was saved.'); });
   $('nxshsaveyes').addEventListener('click', function () {
@@ -2432,11 +2461,6 @@
     K.ask = null;
     shSave(q.name);
   });
-  function shNameWords() {
-    var row = shRow(), t = $('nxshname').value.trim();
-    var over = !!t && ((row && row.presets) || []).some(function (n) { return shKey(n) === shKey(t); });
-    setText($('nxshnameok'), over ? 'Save over it' : 'Save');
-  }
   function shNameBack(said) {
     K.naming = false;
     drawSh();
@@ -2453,11 +2477,9 @@
     }
     K.naming = true;
     $('nxshname').value = '';
-    shNameWords();
     drawSh();
     $('nxshname').focus({ preventScroll: true });
   });
-  $('nxshname').addEventListener('input', shNameWords);
   $('nxshname').addEventListener('keydown', function (e) {
     if (e.key === 'Enter') { e.preventDefault(); $('nxshnameok').click(); }
     else if (e.key === 'Escape') { e.preventDefault(); shNameBack(''); }
@@ -2467,7 +2489,19 @@
     var t = $('nxshname').value.trim();
     if (K.busy) return;
     if (!t) { shSay('Name the preset first.', true); $('nxshname').focus({ preventScroll: true }); return; }
-    shSave(t);
+    // the shader's presets read again first, so a list that is out of date cannot skip the question
+    var id = K.id;
+    K.busy = true;
+    drawSh();
+    api('GET', '/api/shaders', null, LIB_MS).then(function (r) {
+      K.busy = false;
+      if (r.ok) { K.d = r.data; shSeen(); }
+      if (K.id !== id || !K.naming) { drawSh(); return; }
+      var row = shRow(), hit = shHas(row, t);
+      if (!r.ok) { shRefused(r.data.error || 'The presets could not be read'); drawSh(); return; }
+      if (hit) shAskOpen(String(hit), true, true);
+      else shSave(t);
+    });
   });
   $('nxshask').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); shAskBack('Nothing was saved.'); } });
   $('nxshreset').addEventListener('click', function () {
@@ -2485,12 +2519,19 @@
     var name = $('nxshpreset').value, id = K.id;
     if (!name || !id) return;
     if (!(canLive() || canGuest())) { drawSh(); return; }
-    K.origin = name;
+    var me = K.pick = { name: name, id: id, took: 0 };
     K.sent = null;
     K.queue = null;                          // (what waited was for the values before the preset)
+    drawSh();
     api('POST', '/api/shaders/preset', { id: id, name: name }, SH_POST_MS).then(function (r) {
-      if (!r.ok) shRefused(r.data.error || 'The preset was not applied');
-      else { var w = 'Preset ' + name + ' on.'; shSay(w); say(w); }
+      if (!r.ok) {
+        if (K.pick === me) K.pick = null;    // (the menu goes back to what the node names)
+        shRefused(r.status === 0 ? 'The preset was not applied: the node did not answer.' : r.data.error || 'The preset was not applied');
+      } else {
+        me.took = Date.now();
+        var w = 'Preset ' + name + ' on.'; shSay(w); say(w);
+      }
+      drawSh();
       shLoad();
       setTimeout(function () { if (shVisible()) shLoad(); }, 700);      // (the node applies it a moment after it answers)
     });
@@ -2591,8 +2632,8 @@
   $('nxshsoundonoff').addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('button[data-o]') : null, x = K.sheet;
     if (!b || b.disabled || !x || x.busy) return;
-    var on = b.getAttribute('data-o') === 'on', here = shMapped() === x.name;
-    if (on === here) return;
+    var on = b.getAttribute('data-o') === 'on', here = shMapped() === x.name, m = shMapOf() || {};
+    if (on ? here : !m.on) return;          // (Off takes the node's mapping off whatever control it is on)
     var body = on ? Object.assign({ on: true, input: x.name }, shForm()) : { on: false };
     shMapSend(body, on ? 'Audio-reactive: ' + x.label + ' follows the sound.' : 'Audio-reactive is off.');
   });

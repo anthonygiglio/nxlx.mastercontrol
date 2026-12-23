@@ -547,6 +547,24 @@ def v3d_stats(pattern=V3D_STATS):
     return None
 
 
+
+# Where the values of the shader on screen came from (D167). "preset" in a record is the preset exactly as it is on
+# the screen, dropped at the first value changed (pads, MIDI and OSC lights read it so). "base" is the preset the
+# values came from, kept through changes, with "changed" true once a value or control was changed after it. A
+# record made without them (Vibes, an older path) has its "preset" for a base.
+def base_of(p):
+    return p["base"] if "base" in p else p.get("preset")
+
+
+def base_after(p, job):
+    """(base, changed) after a change to record `p`: a preset applied is the base, unchanged; values or controls keep
+    the base and mark it changed; anything else (events let go, a new anchor) leaves both as they were."""
+    if job.get("preset") is not None:
+        return job["preset"], False
+    if job["values"] or job["controls"]:
+        return base_of(p), True
+    return base_of(p), bool(p.get("changed"))
+
 class Guard:
     """Watches the frames the player drops while a shader is on. LIMIT a second or more on average over the last
     WINDOW seconds is "heavy": too much for this box at this drawing size. It is the average over the whole window
@@ -1126,6 +1144,7 @@ class LiveEngine(S.Engine):
             cfg.setdefault("presets", {})[on["id"]] = rows
             self._save(cfg)
             on["preset"] = name
+            on["base"], on["changed"] = name, False         # the values on the screen are this preset now (D167)
 
     def preset_rename(self, sid, name, to):
         self._path(sid)
@@ -1154,6 +1173,9 @@ class LiveEngine(S.Engine):
                 if follow is not None:
                     follow(sid, was, to)
                 self.api.settings.save()
+            on = self.on_screen()
+            if on and on["id"] == sid and on.get("base") is not None and name_key(on["base"]) == name_key(was):
+                on["base"] = to                             # the values on the screen came from it under its new name (D167)
 
     def preset_delete(self, sid, name):
         self._path(sid)
@@ -1166,6 +1188,9 @@ class LiveEngine(S.Engine):
             if not keep:
                 del cfg["presets"][sid]
             self._save(cfg)
+            on = self.on_screen()
+            if on and on["id"] == sid and isinstance(on.get("base"), str) and name_key(on["base"]) == name_key(name):
+                on["base"] = None                           # the preset they came from is gone (D167)
 
     # -- rotation sets --
     def _first_set(self, cfg, rows=None):
@@ -1424,7 +1449,8 @@ class LiveEngine(S.Engine):
         if not done:
             return False
         preset = p.get("preset") if not job["values"] and not job["controls"] else job.get("preset")
-        self.playing = dict(p, values=state["values"], held=state["held"], controls=state["controls"], preset=preset)
+        base, changed = base_after(p, job)
+        self.playing = dict(p, values=state["values"], held=state["held"], controls=state["controls"], preset=preset, base=base, changed=changed)
         return bool(state["held"])
 
     def adjust(self, job):
@@ -1502,8 +1528,9 @@ class LiveEngine(S.Engine):
             if verdict == "ok":
                 self._checked.add(key)
             preset = p.get("preset") if not job["values"] and not job["controls"] else job.get("preset")
+            base, changed = base_after(p, job)
             self.playing = dict(p, values=state["values"], held=state["held"], controls=state["controls"], offset=state["offset"],
-                                anchor=state["anchor"], since=since, path=out, desc=desc, digest=digest, preset=preset,
+                                anchor=state["anchor"], since=since, path=out, desc=desc, digest=digest, preset=preset, base=base, changed=changed,
                                 checked=True if (verdict == "ok" or key in self._checked) else p["checked"])
             self._cleanup({out})
             if state["anchor"] is not None:
@@ -1727,6 +1754,15 @@ class LiveEngine(S.Engine):
                 else ("The shader before it is back on." if result["showing"]
                       else ("The screen is black." if stopped is not None else "What was played meanwhile stays on the screen."))))
         self._refusals.pop(self.playing["digest"] if self.playing else None, None)
+        # Where the values on the screen came from (D167): the preset played; the same shader played again with
+        # values goes on from the preset it had, changed; a play with neither comes from no preset.
+        if self.playing and self.playing.get("id") == sid:
+            if name is not None:
+                self.playing.update(base=name, changed=False)
+            elif values and same:
+                self.playing.update(base=base_of(on), changed=True)
+            else:
+                self.playing.update(base=None, changed=False)
         return result
 
     def nth_control(self, parsed, n):
@@ -1883,7 +1919,8 @@ class LiveEngine(S.Engine):
             row = next((s for s in base["shaders"] if s["id"] == on["id"]), None)
             if row:
                 base["playing"]["values"] = {i["name"]: i["value"] for i in row["inputs"] if i["type"] != "event"}
-            base["playing"].update(controls=dict(on["controls"]), preset=on.get("preset"), pending=bool(mine))
+            base["playing"].update(controls=dict(on["controls"]), preset=on.get("preset"), pending=bool(mine),
+                                   from_preset=base_of(on), changed=bool(on.get("changed")))
             seen = self.watch()
             if seen:
                 # "effect": the effect that is on over it, or None; the load is then the pair's (see watch)

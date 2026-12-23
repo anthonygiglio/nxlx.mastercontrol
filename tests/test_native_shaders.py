@@ -601,6 +601,7 @@ class EngineTest(NativeBase):
         self.assertTrue(self.r.wait(lambda: not self.api.shaders.changer.pending(), 3))
         time.sleep(0.3)
         self.assertEqual(self.api.shaders.playing["path"], p["path"])      # no new text
+        self.assertTrue(self.api.shaders.playing["changed"])               # changed since its start (D167)
         self.assertEqual(self.slot(0)["rebuilds"], 0)
         self.assertGreater(self.slot(0)["runs"], runs)
         self.assertNotEqual(self.r.capture()[2], before[2])
