@@ -83,23 +83,27 @@
         </div>
       </div>
       <div class="nx-mode" id="nxm-controls" hidden>
-        <div class="nx-hd nx-shtop" id="nxshacts">
-          <button type="button" class="nx-btn" id="nxshreset" disabled>Reset</button>
-          <button type="button" class="nx-btn" id="nxshsaveas" disabled>Save as preset</button>
-          <button type="button" class="nx-btn nx-pri" id="nxshsave" disabled>Save</button>
-        </div>
-        <div class="nx-hd nx-shtop nx-ask" id="nxshask" role="group" aria-labelledby="nxshaskq" hidden>
-          <button type="button" class="nx-btn nx-pri" id="nxshsaveyes">Save</button>
-          <span class="nx-q" id="nxshaskq"><b id="nxshaskwhat">Save over the preset?</b><i id="nxshaskwhy">Its values are replaced.</i></span>
-          <button type="button" class="nx-btn nx-keep" id="nxshkeep">Keep</button>
-        </div>
-        <div class="nx-hd nx-shtop" id="nxshnamerow" hidden>
-          <button type="button" class="nx-btn" id="nxshnamecancel">Cancel</button>
-          <input type="text" id="nxshname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Preset name" aria-label="Name of the new preset">
-          <button type="button" class="nx-btn nx-pri" id="nxshnameok">Save</button>
+        <div class="nx-shbar">
+          <div class="nx-shswap">
+            <div class="nx-hd nx-shtop" id="nxshacts">
+              <button type="button" class="nx-btn" id="nxshreset" disabled>Reset</button>
+              <button type="button" class="nx-btn" id="nxshsaveas" disabled>Save as preset</button>
+              <button type="button" class="nx-btn nx-pri" id="nxshsave" disabled>Save</button>
+            </div>
+            <div class="nx-hd nx-shtop nx-ask" id="nxshask" role="group" aria-labelledby="nxshaskq" hidden>
+              <button type="button" class="nx-btn nx-pri" id="nxshsaveyes">Save</button>
+              <span class="nx-q" id="nxshaskq"><b id="nxshaskwhat">Save over the preset?</b><i id="nxshaskwhy">Its values are replaced.</i></span>
+              <button type="button" class="nx-btn nx-keep" id="nxshkeep">Keep</button>
+            </div>
+            <div class="nx-hd nx-shtop" id="nxshnamerow" hidden>
+              <button type="button" class="nx-btn" id="nxshnamecancel">Cancel</button>
+              <input type="text" id="nxshname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Preset name" aria-label="Name of the new preset">
+              <button type="button" class="nx-btn nx-pri" id="nxshnameok">Save</button>
+            </div>
+          </div>
+          <label class="nx-sl nx-shpre" for="nxshpreset"><span>Preset</span><select id="nxshpreset" disabled><option value="">None</option></select><b class="nx-shchg" id="nxshchanged">Changed</b></label>
         </div>
         <div class="nx-padmsg" id="nxshmsg" role="status" aria-live="polite"></div>
-        <label class="nx-sl" for="nxshpreset"><span>Preset</span><select id="nxshpreset" disabled><option value="">None</option></select><b class="nx-shchg" id="nxshchanged">Changed</b></label>
         <div class="nx-rows" id="nxshrows"><div class="nx-row"><span class="nx-n"><b></b><i>Reading the controls...</i></span></div></div>
       </div>
     </section>
