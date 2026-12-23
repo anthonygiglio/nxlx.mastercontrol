@@ -5,8 +5,8 @@
 // strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158),
 // Play's FX page (the slots, their popup and the Strobe; D160), Play's Controls page (the controls of the shader that
 // plays, its presets and Audio-reactive; D167), the Library (D159), Control (D161) and Setup (D162):
-// Basics and Advanced in plain view, every Basics row a page here (D162, D163), and six Advanced rows (D169, D170);
-// Mapping and graphics and Other nodes open that page of the classic panel for one visit.
+// Basics and Advanced in plain view, every Basics row a page here (D162, D163), and every Advanced row (D169, D170,
+// D172); a row inside a page opens a page of the classic panel for one visit, for what is rare or drawn by hand.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157,
 // and the build of the panel's files, D168):
@@ -3938,7 +3938,7 @@
       if (due('gfx', mpMs)) setRead('gfx', '/api/graphics', function (r) { T.gfx = readOr(T.gfx, r); });
     } else if (p === 'others') {
       // (the trust seldom changes; the nodes on the network are read on opening, after a change and on Look again only)
-      if (due('fleet', SET_SLOW_MS)) setRead('fleet', '/api/fleet', function (r) { T.fleet = r.status === 404 ? { gone: true, why: 'Nodes that open each other are not on this node.' } : readOr(T.fleet && !T.fleet.gone ? T.fleet : null, r); });
+      if (due('fleet', SET_SLOW_MS)) setRead('fleet', '/api/fleet', function (r) { T.fleet = otFleetGot(r); });
       if (T.otNodesWant) { T.otNodesWant = false; setRead('otn', '/api/nodes', function (r) { T.otNodes = readOr(T.otNodes, r); }); }
     } else if (p === 'system') {
       if (due('sys', SET_SLOW_MS)) setRead('sys', '/api/system', function (r) { T.sys = r.ok ? r.data : (T.sys && !T.sys.why ? T.sys : { why: sentence(r.data.error || 'Not read') + '.' }); if (r.ok) gotClock(r); });
@@ -6859,11 +6859,11 @@
   //   /api/fleet/accept {on}, /api/fleet/list {list, sig}, /api/fleet/accepted/look {id}, /api/fleet/accepted {id,
   //   carry, typed}, /api/fleet/accepted/remove {id}, /api/fleet/remove {id}, /api/fleet/allow {n, epoch, typed},
   //   /api/fleet/allow/by {by}.
-  var MP_OFF = 'Projection mapping is off on this node. More in the classic panel, below, switches it on.';
+  var MP_OFF = 'Projection mapping is off on this node. The owner switches it on under Setup.';
   var MP_STATE = { off: 'Mapping is off', building: 'Preparing the mapped picture...', on: 'Mapping is on', editing: 'Outlines on the display' };
   var MP_TYPES = { quad: 'Four corners', triangle: 'Triangle', grid: 'Grid' };
-  T.mp = null; T.ov = null; T.gfx = null; T.mpMask = ''; T.mpEdit = false; T.mpGen = 0;
-  T.fleet = null; T.otNodes = null; T.otNodesWant = false; T.otPick = ''; T.otLook = null; T.otCarry = ''; T.otAllow = ''; T.otGen = 0;
+  T.mp = null; T.ov = null; T.gfx = null; T.mpMask = ''; T.mpEdit = false; T.mpWant = -1; T.mpGen = 0;
+  T.fleet = null; T.otNodes = null; T.otNodesWant = false; T.otPick = ''; T.otLook = null; T.otCarry = ''; T.otAllow = ''; T.otAllowShown = null; T.otGen = 0;
 
   // -- Mapping and graphics --
   function mpOn() { return (!T.mods || modOn('mapper')) && !(T.mp && !T.mp.why && T.mp.enabled === false); }
@@ -6872,24 +6872,42 @@
   function mpPost(body, key, said) { setSend(key, '/api/mapper', body, 'mp', function (r) { T.mp = r; return [said]; }); }
   function ovPost(body, key, said) { setSend(key, '/api/overlay', body, 'mp', function (r) { T.ov = r; return [said]; }); }
   function gfxPost(body, key, said) { setSend(key, '/api/graphics', body, 'mp', function (r) { T.gfx = r; return [said]; }); }
-  function mpGot(r) { T.mp = readOr(T.mp, r); if (r.ok && !(r.data.edit && r.data.edit.on)) T.mpEdit = false; }
+  function mpGot(r) {
+    T.mp = readOr(T.mp, r);
+    var on = !!(r.ok && r.data.edit && r.data.edit.on);
+    if (r.ok && !on) T.mpEdit = false;
+    // (an On asked here whose answer was lost, a timeout: the node's read says it took it, so they are this page's)
+    else if (on && T.mpWant === T.mpGen && mpHere()) T.mpEdit = true;
+  }
   function mpHere() { return T.page === 'mapping' && setVisible(); }
-  // The outlines on the display are this page's only from the node's yes until the page, the Setup tab or the browser
-  // tab is left: then they are turned off again (as Off does), so the room is never left with them over the show.
-  // Outlines turned on elsewhere (the classic page, a controller's mapping mode) are left as they are.
+  // The outlines on the display are this page's from its On (asked, or the node's read after it) until the page, the
+  // Setup tab or the browser tab is left, the page reloaded or closed, or another page opened (a row to the classic
+  // panel, another node): then they are turned off again, as Off does, so the room is never left with them over the
+  // show. The Off is sent with keepalive, so it goes out while the page goes away (the same headers as api()). Outlines
+  // turned on elsewhere (the classic page, a controller's mapping mode) are left as they are, and the row says so.
+  // Not covered (PANEL.md): a role taken away meanwhile (the node refuses a Guest's Off) and a lost connection.
+  function mpOffNow() {
+    try {
+      fetch('/api/mapper', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' },
+        body: JSON.stringify({ action: 'edit', on: false }) }).catch(function () {});
+    } catch (e) { /* no fetch: nothing more can be done as the page goes */ }
+  }
   function mpLeave() {
+    var asked = T.mpWant === T.mpGen;
     T.mpGen++;
-    if (!T.mpEdit) return;
+    T.mpWant = -1;
+    if (!T.mpEdit && !asked) return;
     T.mpEdit = false;
-    api('POST', '/api/mapper', { action: 'edit', on: false }, SET_POST_MS);
+    mpOffNow();
   }
   function mpEditPost(v) {
     var gen = T.mpGen;
+    T.mpWant = v ? gen : -1;
     setSend('mpedit', '/api/mapper', { action: 'edit', on: v }, 'mp', function (r) {
       T.mp = r;
       if (!v) T.mpEdit = false;
       else if (gen === T.mpGen && mpHere()) T.mpEdit = true;
-      else api('POST', '/api/mapper', { action: 'edit', on: false }, SET_POST_MS);      // (left while it was asked: off again)
+      else mpOffNow();       // (left while it was asked: off again)
       return [v ? 'The outlines are on the display.' : 'The outlines are off.'];
     });
   }
@@ -6928,12 +6946,14 @@
     var free = ook ? (ov.choices || []).filter(function (n) { return !masks.some(function (m) { return m.file === n; }); }) : [];
     var full = ook && masks.length >= ov.max;
     if (free.indexOf(T.mpMask) < 0) T.mpMask = free[0] || '';
-    var top = [btnRow({ key: 'mp-save', name: 'Save the mapping', line: !ok ? '' : on ? 'As the name above. ' + sets.length + ' of ' + lim + ' saved' : 'Projection mapping is off on this node',
+    var top = [btnRow({ key: 'mp-save', name: 'Save mapping', line: !ok ? '' : on ? 'As the name above. ' + sets.length + ' of ' + lim + ' saved' : 'Projection mapping is off on this node',
       lineCls: 'nx-st2', btns: [{ t: 'Save', id: 'nxmpsave', cls: 'nx-pri', na: offWhy, off: !ok || !!T.busy.mpsave, busy: !!T.busy.mpsave, press: mpSave }] })];
     var mpick = selOf('nxmpmaskpick', 'Picture for the new mask', free.length && !full ? free.map(function (n) { return [n, n]; })
       : [['', !ook ? 'Reading...' : full ? 'The masks are full' : 'No PNG left in the Library']], T.mpMask, function (v) { T.mpMask = v; drawSetup(); }, !free.length || full || !!T.busy.ovadd);
     top.push(btnRow({ key: 'mp-maskpick', name: 'Mask picture', cls: 'nx-advsel', ctl: mpick }));
-    top.push(btnRow({ key: 'mp-maskadd', name: 'Add a mask', line: full ? 'At most ' + ov.max + '. Remove one first.' : 'A PNG, transparent where the picture shows', lineCls: 'nx-st2',
+    var addLine = full ? 'At most ' + ov.max + '. Remove one first.' : !ook ? '' : ov.on || !masks.length ? 'It goes on the output at once, transparent where the picture shows'
+      : 'Added on, shown once the masks are on';
+    top.push(btnRow({ key: 'mp-maskadd', name: 'Add a mask', line: addLine, lineCls: 'nx-st2',
       btns: [{ t: 'Add', id: 'nxmpmaskadd', cls: 'nx-pri', off: !T.mpMask || full || !!T.busy.ovadd, busy: !!T.busy.ovadd, press: function () {
         var file = T.mpMask, b = { add: file };
         if (!file) return;
@@ -6958,13 +6978,16 @@
         setAsk({ key: 'mp-on', over: true, what: 'Turn the mapping off?', why: 'The picture goes back to the whole screen at once, unbent.', yes: 'Turn off', keep: 'Keep it on',
           no: 'The mapping is as it was.', from: 'nxmpon', line: 'mp' }, go);
       }, offWhy, !!T.busy.mpon) }));
-      mr.push(btnRow({ key: 'mp-edit', name: 'Outlines on the display', line: 'Each surface outlined over the picture, to place it', lineCls: 'nx-st2', ctl: onOff('nxmpedit', 'Outlines on the display', !!(d.edit && d.edit.on), function (v) {
+      var eon = !!(d.edit && d.edit.on);
+      var eline = !eon ? 'On the display: each surface outlined over the picture, to place it' : T.mpEdit ? 'On the display from here: turned off when this page is left'
+        : 'On the display, turned on elsewhere: left on when this page is left. Off turns them off';
+      mr.push(btnRow({ key: 'mp-edit', name: 'Outlines', line: eline, lineCls: (eon && !T.mpEdit ? 'nx-warn ' : '') + 'nx-st2', ctl: onOff('nxmpedit', 'Outlines on the display', eon, function (v) {
         if (v === !!(d.edit && d.edit.on) || pgNa('mp', mpOff())) return;
         if (!v) { mpEditPost(false); return; }
         setAsk({ key: 'mp-edit', over: true, what: 'Show the outlines on the display?', why: 'They are drawn over the picture in the room until they are turned off, or this page is left.',
           yes: 'Show them', keep: 'Not now', no: 'Nothing was changed.', from: 'nxmpedit', line: 'mp' }, function () { mpEditPost(true); });
       }, offWhy, !!T.busy.mpedit) }));
-      mr.push(btnRow({ key: 'mp-remote', name: 'Controllers may adjust it', line: 'A MIDI controller or OSC enters mapping mode and nudges corners', lineCls: 'nx-st2', ctl: onOff('nxmpremote', 'Controllers may adjust the mapping', !!rc.allow, function (v) {
+      mr.push(btnRow({ key: 'mp-remote', name: 'Controllers', line: 'May adjust it: a MIDI controller or OSC enters mapping mode and nudges corners', lineCls: 'nx-st2', ctl: onOff('nxmpremote', 'Controllers may adjust the mapping', !!rc.allow, function (v) {
         if (v === !!rc.allow || pgNa('mp', mpOff() || mpOwner())) return;
         setSend('mpremote', '/api/mapper/remote', { allow: v }, 'mp', function (r) { T.mp = r; return [v ? 'A MIDI controller or OSC can now enter mapping mode.' : 'Controllers cannot change the mapping.']; });
       }, offWhy || ow, !!T.busy.mpremote) }));
@@ -6976,7 +6999,7 @@
     else if (!sets.length) sr.push(actRow({ key: 'mp-sets', name: 'None yet', line: 'Save the mapping at the top of the page' }));
     sets.forEach(function (n, i) {
       var key = 'mp-set-' + n, sb = !!T.busy.mpset;
-      sr.push(btnRow({ key: key, name: String(n), line: 'Saved mapping', btns: [
+      sr.push(btnRow({ key: key, name: String(n), line: 'Saved mapping', cls: 'nx-stack', btns: [
         { t: 'Load', id: 'nxmpload-' + i, label: 'Load ' + n, na: offWhy, off: sb, press: function () {
           if (pgNa('mp', mpOff())) return;
           setAsk({ key: key, over: true, what: 'Load ' + n + '?', why: 'It takes the place of the ' + plural(d.surfaces.length, 'surface') + ' in use now' + (d.on ? ', on the wall at once' : '') + '. Save them first to keep them.',
@@ -7015,7 +7038,11 @@
       for (var k = 1; k <= Math.max(have, mine); k++) ch.push([String(k), 'Source ' + k + (k === 1 ? ' (the player)' : '') + (k > have ? ', not running now' : '')]);
       var ssel = selOf('nxmpsrc-' + i, 'What ' + s.name + ' shows', ch, String(mine), function (v) {
         if (pgNa('mp', mpOff())) { drawSetup(); return; }
-        if (+v !== mine) mpPost({ action: 'source', id: s.id, source: +v }, 'mpsrc', s.name + ' shows Source ' + v + '.');
+        if (+v === mine) return;
+        var go = function () { mpPost({ action: 'source', id: s.id, source: +v }, 'mpsrc', s.name + ' shows Source ' + v + '.'); };
+        if (!d.on) { go(); return; }
+        setAsk({ key: 'mp-src-' + s.id, over: true, what: 'Show Source ' + v + ' on ' + s.name + '?', why: 'Its part of the picture on the wall changes at once.', yes: 'Show it', keep: 'Keep',
+          no: 'Nothing was changed.', from: 'nxmpsrc-' + i, line: 'mp' }, go);
       }, !!T.busy.mpsrc);
       if (offWhy) naMark(ssel, offWhy);
       sf.push(btnRow({ key: 'mp-src-' + s.id, name: 'Shows', cls: 'nx-advsel', ctl: ssel }));
@@ -7040,7 +7067,12 @@
               no: 'Nothing was removed.', from: 'nxmpmrm-' + i, line: 'mp' }, function () { ovPost({ remove: m.file }, 'ovrm', m.file + ' is out of the masks.'); });
           } }] }));
         mk.push(btnRow({ key: 'mp-mo-' + m.file, name: 'Shown', ctl: onOff('nxmpmask-' + i, 'Mask ' + m.file, !!m.on, function (v) {
-          if (v !== !!m.on) ovPost({ mask: m.file, mask_on: v }, 'ovmask', m.file + (v ? ' is on.' : ' is off.'));
+          if (v === !!m.on) return;
+          var go = function () { ovPost({ mask: m.file, mask_on: v }, 'ovmask', m.file + (v ? ' is on.' : ' is off.')); };
+          var only = ov.on && masks.filter(function (x) { return x.on; }).length === 1;
+          if (v || !only) { go(); return; }
+          setAsk({ key: 'mp-mo-' + m.file, over: true, what: 'Turn ' + m.file + ' off?', why: 'It is the only mask shown: light falls again, at once, where it kept it off.', yes: 'Turn off', keep: 'Keep it on',
+            no: 'The masks are as they were.', from: 'nxmpmask-' + i, line: 'mp' }, go);
         }, '', !!T.busy.ovmask) }));
       });
     }
@@ -7060,7 +7092,7 @@
         gr.push(btnRow({ key: 'mp-g-' + it.id, name: String(it.name), line: (it.kind === 'logo' ? 'Logo' : 'Text') + ' · ' + gfxWords(it), lineCls: ((it.status || {}).state === 'error' ? 'nx-warn ' : '') + 'nx-st2',
           ctl: onOff('nxmpgfx-' + it.slot, 'Show ' + it.name, on, function (v) { if (v !== on) gfxPost({ id: it.id, on: v }, 'gfx', it.name + (v ? ' is shown.' : ' is hidden.')); }, '', !!T.busy.gfx) }));
       });
-      gr.push(btnRow({ key: 'mp-g-remote', name: 'Controllers may push text', line: 'OSC may set the text of a graphic', lineCls: 'nx-st2', ctl: onOff('nxmpgfxremote', 'Controllers may push text', !!g.controllers_text, function (v) {
+      gr.push(btnRow({ key: 'mp-g-remote', name: 'OSC text', line: 'Controllers may push text: OSC sets the text of a graphic', lineCls: 'nx-st2', ctl: onOff('nxmpgfxremote', 'Controllers may push text', !!g.controllers_text, function (v) {
         if (v === !!g.controllers_text || pgNa('mp', mpOwner())) return;
         setSend('gfxremote', '/api/graphics/remote', { allow: v }, 'mp', function () { return [v ? 'OSC can now put a line of text on the screen.' : 'OSC can no longer put text on the screen.']; });
       }, ow, !!T.busy.gfxremote) }));
@@ -7070,9 +7102,21 @@
   $('nxmpname').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); mpSave(); } });
 
   // -- Other nodes --
-  var OT_LOOK = { on: 'On: this node tells other nodes it is here, and looks for them', off: 'Off: this node neither tells other nodes it is here nor looks for them',
-    'no-avahi': 'On, but other nodes are not told it is here: its announcing service (avahi) is not installed',
-    'avahi-stopped': 'On, but other nodes are not told it is here: its announcing service (avahi) is stopped' };
+  // (the states of mctl/fleet.py's announcement; any other is said in the node's own words, its detail)
+  var OT_LOOK = { announcing: 'On: this node tells other nodes it is here, and looks for them', off: 'Off: this node neither tells other nodes it is here nor looks for them' };
+  function otLookWords(dv) {
+    if (dv.on && dv.state === 'off') return 'On: starting';                  // (just switched on: the node announces within seconds)
+    if (OT_LOOK[dv.state] && (dv.state === 'off') === !dv.on) return OT_LOOK[dv.state];
+    return (dv.on ? 'On. ' : 'Off. ') + endStop(dv.detail || String(dv.state || ''));
+  }
+  // the trust between nodes as read: not on this node (404), or over plain http (403: hand-overs need https)
+  function otFleetGot(r) {
+    if (r.status === 404) return { gone: true, why: 'Nodes that open each other are not on this node.' };
+    if (r.status === 403 && /secure connection/.test(String(r.data.error || ''))) {
+      return { gone: true, https: true, why: 'Nodes that open each other work over the secure connection only: open this node\'s https address.' };
+    }
+    return readOr(T.fleet && !T.fleet.gone ? T.fleet : null, r);
+  }
   // (said as what happens to a person who comes over, as the classic page says it)
   var OT_THERE = { full: 'Someone from here keeps their role there', live: 'Someone from here runs the show there, not settings', none: 'Someone from here needs its PIN' };
   var OT_HERE = { full: 'Someone from it keeps their role here', live: 'Someone from it runs the show here, not settings', none: 'Someone from it needs this node\'s PIN' };
@@ -7081,7 +7125,7 @@
   // left. (Not when the browser tab is only hidden: the fingerprint is read on the other node's own panel, often in
   // another tab, and nothing runs on the node meanwhile.)
   function otForget() { T.otGen++; T.otLook = null; T.otCarry = ''; $('nxotprint').value = ''; }
-  function otLeave() { otForget(); T.otPick = ''; T.otAllow = ''; $('nxotallowprint').value = ''; }
+  function otLeave() { otForget(); T.otPick = ''; T.otAllow = ''; T.otAllowShown = null; $('nxotallowprint').value = ''; }
   function otAgain() { T.otNodesWant = true; }     // (the nodes on the network are read again with the next read)
   function otTrusted(f) {                    // the nodes trusted here: on the signed list, or accepted by fingerprint
     var me = f.self && f.self.id, rows = [], seen = {}, acc = {};
@@ -7103,11 +7147,12 @@
     var look = T.otLook && T.otLook.id === T.otPick ? T.otLook : null, dv = nok ? nd.discovery || {} : {};
     // Add a node: one found on this network that answers over a secure connection, its fingerprint asked of it and
     // typed back as read on its own panel, and what someone from it gets here
-    var none = !f || !nd ? 'Looking...' : !fok ? 'Not on this node' : !nok ? 'This node could not say' : !dv.on ? 'Looking for other nodes is off' : 'None waiting to be trusted';
+    var none = !f || !nd ? 'Looking...' : !fok ? (f.https ? 'Needs the secure connection' : f.gone ? 'Not on this node' : 'This node could not say') : !nok ? 'This node could not say' : !dv.on ? 'Looking for other nodes is off' : 'None waiting to be trusted';
     var psel = selOf('nxotpick', 'A node on this network', cands.length ? [['', 'Choose a node']].concat(cands.map(function (n) { return [n.id, String(n.name || 'a node') + ' (' + nodeWhere(n) + ')']; })) : [['', none]],
       T.otPick, function (v) { T.otPick = v; otForget(); drawSetup(); }, !fok || !cands.length || !!T.busy.otlook || !!T.busy.ottrust);
     var add = [btnRow({ key: 'ot-pick', name: 'Found', cls: 'nx-advsel', ctl: psel })];
-    add.push(btnRow({ key: 'ot-ask', name: 'Ask it for its fingerprint', line: look ? 'Check it on ' + look.name + '\'s own panel, Setup, Other nodes' : 'Over the checked connection', lineCls: 'nx-st2',
+    add.push(btnRow({ key: 'ot-ask', name: 'Ask the node', line: look ? 'Type it below as ' + look.name + '\'s own panel shows it. If they differ, stop: it is not that node'
+      : 'For its fingerprint, over the checked connection', lineCls: (look ? 'nx-warn ' : '') + 'nx-st2',
       btns: [{ t: 'Ask', id: 'nxotask', cls: 'nx-pri', off: !T.otPick || !!T.busy.otlook, busy: !!T.busy.otlook, press: function () {
         var id = T.otPick;
         if (!id) return;
@@ -7116,10 +7161,10 @@
         setSend('otlook', '/api/fleet/accepted/look', { id: id }, 'ot', function (r) {
           if (gen !== T.otGen || T.page !== 'others' || T.otPick !== id) return null;      // (another node chosen, or the page left, meanwhile)
           T.otLook = { id: id, name: String(r.name || 'that node'), print: String(r.fingerprint || '') };
-          return ['Type the fingerprint below as ' + T.otLook.name + '\'s own panel shows it. If they differ, stop: it is not that node.'];
+          return [T.otLook.name + ' gave its fingerprint. Compare it with ' + T.otLook.name + '\'s own panel.'];
         });
       } }] }));
-    add.push(actRow({ key: 'ot-print', name: 'It says', line: look ? look.print : '', lineCls: 'nx-st2' }));
+    add.push(actRow({ key: 'ot-print', name: 'It says', line: look ? look.print : '', lineCls: 'nx-fp' }));
     fillIn($('nxotadd'), add);
     $('nxotprint').disabled = !look || !!T.busy.ottrust;
     var csel = selOf('nxotcarry', 'When someone from it opens this node', [['', 'Choose']].concat(OT_CARRY), T.otCarry, function (v) { T.otCarry = v; drawSetup(); }, !look || !!T.busy.ottrust);
@@ -7140,9 +7185,11 @@
       if (f.removed_from_cluster) notes.push('Another node removed this node from the cluster. It works on its own, and other nodes ask for its PIN.');
       if (f.deny_problem) notes.push('The list of removed nodes has a problem: ' + endStop(f.deny_problem));
       if (f.list_problem) notes.push(endStop(f.list_problem));
-      sr.push(actRow({ key: 'ot-notes', name: 'Notices', line: notes.join(' ') || 'None', lineCls: (notes.length ? 'nx-warn ' : '') + 'nx-st2' }));
-      sr.push(actRow({ key: 'ot-self', name: 'Fingerprint', line: f.self && f.self.fingerprint ? String(f.self.fingerprint) : 'None yet', lineCls: 'nx-st2' }));
-      sr.push(btnRow({ key: 'ot-accept', name: 'Accept devices from other nodes', line: f.accept ? 'A device signed in on a node trusted here opens this node without its PIN' : 'Every device pairs here with this node\'s own PIN',
+      // (one notice a row, each read whole, as the classic page lists them; an unchanged list is drawn as it was)
+      if (!notes.length) sr.push(actRow({ key: 'ot-notes', name: 'Notices', line: 'None', lineCls: 'nx-whole' }));
+      notes.forEach(function (n, i) { sr.push(actRow({ key: 'ot-note-' + i, name: notes.length > 1 ? 'Notice ' + (i + 1) : 'Notice', line: n, lineCls: 'nx-warn nx-whole' })); });
+      sr.push(actRow({ key: 'ot-self', name: 'Fingerprint', line: f.self && f.self.fingerprint ? String(f.self.fingerprint) : 'None yet', lineCls: 'nx-fp' }));
+      sr.push(btnRow({ key: 'ot-accept', name: 'Accept devices', line: 'From other nodes: ' + (f.accept ? 'a device signed in on a node trusted here opens this node without its PIN' : 'none; every device pairs here with this node\'s own PIN'),
         lineCls: 'nx-st2', ctl: onOff('nxotaccept', 'Accept devices from other nodes', !!f.accept, function (v) {
           if (v === !!f.accept) return;
           var go = function () { setSend('otaccept', '/api/fleet/accept', { on: v }, 'ot', function () { return [v ? 'This node accepts devices from the nodes it trusts.' : 'This node no longer accepts devices from other nodes.']; }); };
@@ -7160,7 +7207,7 @@
     var lr = [];
     if (!nok) lr.push(actRow({ key: 'ot-look', name: 'Looking', line: nd ? nd.why : 'Reading...', lineCls: (nd ? 'nx-warn ' : '') + 'nx-st2' }));
     else {
-      lr.push(btnRow({ key: 'ot-look', name: 'Looking', line: (OT_LOOK[dv.state] || (dv.on ? 'On' : 'Off')) + (dv.detail && !OT_LOOK[dv.state] ? '. ' + endStop(dv.detail) : ''), lineCls: 'nx-st2',
+      lr.push(btnRow({ key: 'ot-look', name: 'Looking', line: otLookWords(dv), lineCls: (OT_LOOK[dv.state] || (dv.on && dv.state === 'off') ? '' : 'nx-warn ') + 'nx-st2',
         ctl: onOff('nxotdisc', 'Looking for other nodes', !!dv.on, function (v) {
           if (v === !!dv.on) return;
           var go = function () { setSend('otdisc', '/api/nodes/discovery', { on: v }, 'ot', function () { otAgain(); return [v ? 'This node looks for other nodes now.' : 'This node no longer looks for other nodes.']; }); };
@@ -7195,22 +7242,25 @@
           });
         });
       } });
-      tl.push(btnRow({ key: key, name: n.name, line: n.how, lineCls: 'nx-st2', btns: btns }));
+      tl.push(btnRow({ key: key, name: n.name, line: n.how, lineCls: 'nx-st2', cls: 'nx-stack', btns: btns }));
     });
     fillIn($('nxottrusted'), tl);
     // removed from this cluster: Allow again (a removal picked from a menu, its fingerprint typed back), each removal,
     // and Allow again everything a node removed (asked)
     var removed = fok && Array.isArray(f.removed) ? f.removed : [], rmById = {};
     removed.forEach(function (x) { rmById[String(x.n)] = x; });
-    if (T.otAllow && !rmById[T.otAllow]) { T.otAllow = ''; $('nxotallowprint').value = ''; }
-    var pickN = T.otAllow || (removed.length ? String(removed[0].n) : '');
+    if (!rmById[T.otAllow]) T.otAllow = removed.length ? String(removed[0].n) : '';
+    // (the fingerprint typed is for the removal picked: any change of the pick, by hand or by a read, empties it)
+    if (T.otAllowShown !== null && T.otAllowShown !== T.otAllow) $('nxotallowprint').value = '';
+    T.otAllowShown = T.otAllow;
     var asel = selOf('nxotallowpick', 'The removed node to allow again', removed.length ? removed.map(function (x) { return [String(x.n), String(x.name || 'a node')]; }) : [['', fok ? 'None removed' : '']],
-      pickN, function (v) { if (v !== T.otAllow) $('nxotallowprint').value = ''; T.otAllow = v; drawSetup(); }, !removed.length || !!T.busy.otallow);
-    fillIn($('nxotallow'), [btnRow({ key: 'ot-allowpick', name: 'Allow again', cls: 'nx-advsel', ctl: asel })]);
+      T.otAllow, function (v) { T.otAllow = v; drawSetup(); }, !removed.length || !!T.busy.otallow);
+    fillIn($('nxotallow'), [btnRow({ key: 'ot-allowpick', name: 'Removed node', cls: 'nx-advsel', ctl: asel })]);
     $('nxotallowprint').disabled = !removed.length || !!T.busy.otallow;
-    var rr = [btnRow({ key: 'ot-allowgo', name: 'Allow it again here', line: 'Then it opens this node again once it is on the fleet list or accepted again', lineCls: 'nx-st2',
+    var rr = [btnRow({ key: 'ot-allowgo', name: 'Allow again', line: 'Here: it opens this node again once it is on the fleet list or accepted again', lineCls: 'nx-st2',
       btns: [{ t: 'Allow', id: 'nxotallowgo', cls: 'nx-pri', off: !removed.length || !!T.busy.otallow, busy: !!T.busy.otallow, press: function () {
-        var x = rmById[pickN], typed = $('nxotallowprint').value;
+        var fl = T.fleet, x = (fl && !fl.why && Array.isArray(fl.removed) ? fl.removed : []).filter(function (r) { return String(r.n) === T.otAllow; })[0];
+        var typed = $('nxotallowprint').value;
         if (!x) return;
         if (!typed.trim()) { setSaid('ot', ['Type the fingerprint ' + String(x.name || 'that node') + '\'s own panel shows first.', true]); return; }
         setSend('otallow', '/api/fleet/allow', { n: x.n, epoch: x.epoch, typed: typed }, 'ot', function () {
@@ -7225,7 +7275,7 @@
       if (x.from_peer && x.by && peers.indexOf(x.by) < 0) peers.push(x.by);
     });
     peers.forEach(function (by, i) {
-      rr.push(btnRow({ key: 'ot-by-' + by, name: 'Everything ' + by + ' removed', line: 'Allowed again on this node only', lineCls: 'nx-st2', btns: [{ t: 'Allow again', id: 'nxotallowby-' + i,
+      rr.push(btnRow({ key: 'ot-by-' + by, name: by, line: 'Everything it removed, allowed again on this node only', lineCls: 'nx-st2', cls: 'nx-stack', btns: [{ t: 'Allow again', id: 'nxotallowby-' + i,
         off: !!T.busy.otallowby, busy: !!T.busy.otallowby, press: function () {
           setAsk({ key: 'ot-by-' + by, over: true, what: 'Allow again everything ' + by + ' removed?', why: 'Each node it removed may open this node again once it is trusted here.', yes: 'Allow again', keep: 'Keep',
             no: 'Nothing was changed.', from: 'nxotallowby-' + i, line: 'ot' }, function () {
@@ -7235,13 +7285,15 @@
     });
     fillIn($('nxotremoved'), rr);
   }
-  // the fleet list: its two files chosen together, within the node's sizes; one that replaces a held list is asked
+  // the fleet list: its two files chosen together, within the node's sizes (mctl/fleetlist.py: the list at most 65536
+  // bytes, the signature at most 2048 characters of base64); one that replaces a held list is asked, the question
+  // saying what this list says of itself (the node checks its signature on loading)
   $('nxotfile').addEventListener('change', function () {
     var files = Array.prototype.slice.call(this.files || []);
     this.value = '';
     var json = files.filter(function (x) { return /\.json$/i.test(x.name); }), sig = files.filter(function (x) { return /\.sig$/i.test(x.name); });
     if (json.length !== 1 || sig.length !== 1) { setSaid('ot', ['Choose the two files together: fleet.json and fleet.sig.', true]); return; }
-    if (json[0].size > 65536 || sig[0].size > 8192) { setSaid('ot', ['Those files are larger than a fleet list can be.', true]); return; }
+    if (json[0].size > 65536 || sig[0].size > 2048) { setSaid('ot', ['Those files are larger than a fleet list can be.', true]); return; }
     Promise.all([json[0].text(), sig[0].text()]).then(function (txt) {
       if (T.page !== 'others') return;
       var go = function () {
@@ -7253,7 +7305,12 @@
       };
       var held = T.fleet && !T.fleet.why && T.fleet.list;
       if (!held) { go(); return; }
-      setAsk({ key: 'ot-list', over: true, what: 'Load this fleet list?', why: 'It takes the place of "' + String(held.name || 'the fleet list') + '", serial ' + held.serial + ': a node on that one and not on this one is no longer trusted here.',
+      var nw = null;
+      try { nw = JSON.parse(txt[0]); } catch (e) { nw = null; }
+      var what = nw && typeof nw === 'object' && nw.serial !== undefined ? '"' + String(nw.name || 'A fleet list') + '", serial ' + nw.serial + (nw.issued ? ', signed ' + nw.issued : '')
+        + (Array.isArray(nw.nodes) ? ', naming ' + plural(nw.nodes.length, 'node') : '') : '';
+      setAsk({ key: 'ot-list', over: true, what: 'Load ' + json[0].name + '?', why: (what ? 'It says it is ' + what + '. ' : '') + 'The node checks its signature first. It takes the place of "' + String(held.name || 'the fleet list') + '", serial '
+        + held.serial + ': a node on that one and not on this one is no longer trusted here.',
         yes: 'Load', keep: 'Keep the old one', no: 'The fleet list is as it was.', from: 'nxotload', line: 'ot' }, go);
     }, function () { setSaid('ot', ['Those files could not be read. Choose them again.', true]); });
   });

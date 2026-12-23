@@ -475,10 +475,13 @@ class SetupBasicsTwoTest(unittest.TestCase):
         # nor the outlines on the display turned on there, D172)
         self.assertIn("if (document.visibilityState === 'hidden') { strobeLetGo(); miLeave(); mpLeave(); return; }", js)
         self.assertIn("api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);", js)
-        self.assertIn("api('POST', '/api/mapper', { action: 'edit', on: false }, SET_POST_MS);", js)
+        # (the outlines' Off goes out with keepalive, so it is sent on a reload, a closed tab or another page too)
+        self.assertIn("fetch('/api/mapper', { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' },", js)
+        self.assertIn("body: JSON.stringify({ action: 'edit', on: false }) }).catch(function () {});", js)
+        self.assertIn("else if (on && T.mpWant === T.mpGen && mpHere()) T.mpEdit = true;", js)
         # (and another node's fingerprint, asked or typed, D172)
         self.assertIn("function otForget() { T.otGen++; T.otLook = null; T.otCarry = ''; $('nxotprint').value = ''; }", js)
-        self.assertIn("function otLeave() { otForget(); T.otPick = ''; T.otAllow = ''; $('nxotallowprint').value = ''; }", js)
+        self.assertIn("function otLeave() { otForget(); T.otPick = ''; T.otAllow = ''; T.otAllowShown = null; $('nxotallowprint').value = ''; }", js)
 
     def test_no_dialog_of_the_browser_and_no_markup_written(self):
         js = code(read("next.js"))
@@ -538,10 +541,11 @@ class SetupAdvancedThreeTest(unittest.TestCase):
                              ("{ list: txt[0], sig: txt[1] }", "{ list: t[0], sig: t[1] }"), ("{ by: by }", "{ by: by }")):
             self.assertIn(mine, js, mine)
             self.assertIn(theirs, app, theirs)
-        # the fleet list's two files are held to the classic panel's sizes
-        for size in ("json[0].size > 65536 || sig[0].size > 8192",):
-            self.assertIn(size, js)
-            self.assertIn(size, app)
+        # the fleet list's two files are held to the node's own sizes (the classic panel lets a signature of 8192 bytes
+        # through, which the node then refuses)
+        from mctl import fleetlist
+        self.assertEqual((fleetlist.MAX_BYTES, fleetlist.MAX_SIG_TEXT), (65536, 2048))
+        self.assertIn("json[0].size > 65536 || sig[0].size > 2048", js)
 
     def test_what_is_left_to_the_classic_panel_is_one_row_away(self):
         mp, ot = self.page("mapping"), self.page("others")
@@ -566,10 +570,15 @@ class SetupAdvancedThreeTest(unittest.TestCase):
                      "'Remove ' + s.name + '?'", "'Hide ' + s.name + '?'", "'Turn the masks off?'", "'Take ' + m.file + ' out of the masks?'",
                      "'Replace ' + name + '?'", "'Stop accepting devices from other nodes?'", "'Stop looking for other nodes?'",
                      "'Stop trusting ' + n.name + ' here?'", "'Remove ' + n.name + ' from this cluster?'", "'Allow again everything ' + by + ' removed?'",
-                     "'Load this fleet list?'"):
+                     "'Load ' + json[0].name + '?'", "'Show Source ' + v + ' on ' + s.name + '?'", "'Turn ' + m.file + ' off?'"):
             self.assertIn("what: " + what, part, what)
-        self.assertEqual(part.count("setAsk({"), 15)
-        self.assertEqual(part.count("over: true"), 15)          # (laid over the rows under it: nothing moves)
+        self.assertEqual(part.count("setAsk({"), 17)
+        self.assertEqual(part.count("over: true"), 17)          # (laid over the rows under it: nothing moves)
+        # the one mask shown, turned off, is asked as the masks off are; a source changed only while mapping is on
+        self.assertIn("var only = ov.on && masks.filter(function (x) { return x.on; }).length === 1;", part)
+        self.assertIn("if (!d.on) { go(); return; }", part)
+        # the fleet list's question says what the list being loaded says of itself, not only the one held
+        self.assertIn("why: (what ? 'It says it is ' + what + '. ' : '') + 'The node checks its signature first.", part)
         # Hide all is the emergency: never asked
         self.assertIn("press: function () { gfxPost({ all: false }, 'gfxall', 'Every graphic is hidden.'); }", part)
         # the nodes on the network are read on opening, after a change of trust and on Look again only (a read may scan)
@@ -582,3 +591,63 @@ class SetupAdvancedThreeTest(unittest.TestCase):
         self.assertIn("#nxpg-mapping .nx-act:not(.nx-advsel) .nx-n i, #nxpg-others .nx-act:not(.nx-advsel) .nx-n i {", css)
         for page in ("mapping", "others"):
             self.assertRegex(self.page(page), r'<div class="nx-padmsg" id="nx(mp|ot)msg" role="status" aria-live="polite"></div>')
+
+
+class SetupAdvancedThreeFixesTest(unittest.TestCase):
+    """D172 after review: fingerprints and notices read whole, short names, the true state of the outlines, the words of
+    the node's own states, and Allow again tied to what is picked."""
+
+    def part(self):
+        js = read("next.js")
+        return js[js.index("// ---- Setup, Advanced: Mapping and graphics, and Other nodes (D172) ----"):js.index("// ---- the back key (D163) ----")]
+
+    def test_fingerprints_are_whole_in_mono_with_their_room_kept(self):
+        part, css = self.part(), read("next.css")
+        self.assertIn("add.push(actRow({ key: 'ot-print', name: 'It says', line: look ? look.print : '', lineCls: 'nx-fp' }));", part)
+        self.assertIn("line: f.self && f.self.fingerprint ? String(f.self.fingerprint) : 'None yet', lineCls: 'nx-fp' }));", part)
+        rule = css[css.index("#nxpg-others .nx-row.nx-act .nx-n i.nx-fp {"):]
+        rule = rule[:rule.index("}")]
+        for want in ("height: auto;", "min-height: 64px;", "var(--nx-mono)", "white-space: normal;", "overflow: visible;", "word-break: normal;",
+                     "-webkit-line-clamp: none;"):
+            self.assertIn(want, rule)
+        # (after the 379 px rule that clamps the page's lines to two, so it wins there too)
+        self.assertGreater(css.index("#nxpg-others .nx-row.nx-act .nx-n i.nx-fp {"), css.index("#nxpg-mapping .nx-act:not(.nx-advsel) .nx-n i, #nxpg-others"))
+        # the guidance stays while a fingerprint is shown, in the row above it
+        self.assertIn("line: look ? 'Type it below as ' + look.name + '\\'s own panel shows it. If they differ, stop: it is not that node'", part)
+        # the two fields are told apart
+        ot = read("next.html")
+        self.assertIn('aria-label="Fingerprint of the node to trust"', ot)
+        self.assertIn('aria-label="Fingerprint of the removed node to allow again"', ot)
+
+    def test_each_notice_is_a_row_read_whole(self):
+        part, css = self.part(), read("next.css")
+        self.assertIn("notes.forEach(function (n, i) { sr.push(actRow({ key: 'ot-note-' + i,", part)
+        self.assertNotIn("notes.join(", part)
+        self.assertIn("#nxpg-others .nx-row.nx-act .nx-n i.nx-whole {", css)
+
+    def test_names_fit_at_320_and_two_button_rows_stack(self):
+        part, css = self.part(), read("next.css")
+        for name in ("'Outlines'", "'Controllers'", "'OSC text'", "'Accept devices'", "'Ask the node'", "'Save mapping'", "'Removed node'", "'Allow again'"):
+            self.assertIn("name: " + name, part)
+            self.assertLessEqual(len(name) - 2, 15, name)
+        for gone in ("'Outlines on the display', line", "'Controllers may adjust it'", "'Controllers may push text', line", "'Accept devices from other nodes', line"):
+            self.assertNotIn("name: " + gone, part)
+        self.assertEqual(part.count("cls: 'nx-stack'"), 3)          # (saved mappings, trusted nodes, a node's removals)
+        self.assertIn(".nx .nx-row.nx-stack > .nx-n { flex: 1 1 100%; }", css)
+
+    def test_mapping_off_and_the_node_states_say_what_the_node_says(self):
+        part = self.part()
+        self.assertIn("var MP_OFF = 'Projection mapping is off on this node. The owner switches it on under Setup.';", part)
+        from mctl import fleet
+        keys = re.search(r"var OT_LOOK = \{ (\w+): .*?, (\w+): ", part).groups()
+        self.assertEqual(keys, ("announcing", "off"))
+        self.assertTrue(set(keys) <= set(fleet.STATES))
+        # over plain http the trust is not read (403): the page says why, not that it is missing
+        self.assertIn("if (r.status === 403 && /secure connection/.test(String(r.data.error || ''))) {", part)
+
+    def test_allow_again_sends_what_is_picked_now(self):
+        part = self.part()
+        self.assertIn("if (!rmById[T.otAllow]) T.otAllow = removed.length ? String(removed[0].n) : '';", part)
+        self.assertIn("if (T.otAllowShown !== null && T.otAllowShown !== T.otAllow) $('nxotallowprint').value = '';", part)
+        self.assertIn(".filter(function (r) { return String(r.n) === T.otAllow; })[0];", part)
+        self.assertNotIn("pickN", part)

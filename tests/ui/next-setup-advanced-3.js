@@ -62,6 +62,16 @@ function narrowMenus(sel) {                // the menus too narrow to show the w
   });
   return out;
 }
+function clipped(sel) {                    // the lines cut, across or down: what is shown whole has nothing hidden
+  const out = [];
+  document.querySelectorAll(sel).forEach((e) => {
+    if (!e.getClientRects().length) { out.push('not shown: ' + sel); return; }
+    if (e.scrollHeight > e.clientHeight + 1) out.push('cut down ' + e.clientHeight + '/' + e.scrollHeight + ': ' + e.textContent.slice(0, 40));
+    if (e.scrollWidth > e.clientWidth + 1) out.push('cut across ' + e.clientWidth + '/' + e.scrollWidth + ': ' + e.textContent.slice(0, 40));
+    if (e.getBoundingClientRect().right > window.innerWidth + 1) out.push('off the side: ' + e.textContent.slice(0, 40));
+  });
+  return out;
+}
 function small(sel) {                      // the controls smaller than a finger (44 px)
   const out = [];
   document.querySelectorAll(sel).forEach((e) => {
@@ -74,9 +84,9 @@ function small(sel) {                      // the controls smaller than a finger
 /* eslint-enable no-undef */
 
 // the ids and fingerprints of the faked nodes (fingerprints as handover.fingerprint writes them)
-const SELF = 'a'.repeat(32), N2 = 'b'.repeat(32), N3 = 'c'.repeat(32), N4 = 'd'.repeat(32), N9 = 'e'.repeat(32);
+const SELF = 'a'.repeat(32), N2 = 'b'.repeat(32), N3 = 'c'.repeat(32), N4 = 'd'.repeat(32), N5 = 'f'.repeat(32), N9 = 'e'.repeat(32);
 const print = (ch) => (ch.repeat(4) + ' ').repeat(16).trim();
-const PRINT = { [SELF]: print('1'), [N2]: print('2'), [N3]: print('3'), [N4]: print('4'), [N9]: print('9') };
+const PRINT = { [SELF]: print('1'), [N2]: print('2'), [N3]: print('3'), [N4]: print('4'), [N5]: print('5'), [N9]: print('9') };
 const same = (typed, id) => typed.toLowerCase().replace(/[\s:-]/g, '') === PRINT[id].replace(/ /g, '');
 
 async function check(o) {
@@ -148,13 +158,15 @@ async function check(o) {
     fake.ov = { file: '', on: true, max: 8, masks: [{ file: 'mask-a.png', on: true, missing: false }], status: { state: 'on', count: 1, message: '' }, choices: ['mask-a.png', 'mask-b.png'] };
     fake.gfx = { on: true, available: true, controllers_text: false, max_items: 8, max_on: 2,
       items: [{ id: 'g1', slot: 1, name: 'DJ name', kind: 'text', on: true, status: { state: 'on' } }, { id: 'g2', slot: 2, name: 'Club logo', kind: 'logo', on: false, status: { state: 'off' } }] };
-    fake.fleet = { accept: true, self: { id: SELF, name: 'node-01', fingerprint: PRINT[SELF] }, banner: [],
+    fake.fleet = { accept: true, self: { id: SELF, name: 'node-01', fingerprint: PRINT[SELF] },
+      banner: [{ text: 'node-02 removed node-09 from this cluster at 21:14 on 22 December, and every node that trusts node-02 was told of it' }],
+      list_problem: 'the fleet list held here was signed by a root this node does not know, so it is not used',
       list: { name: 'Leyline', serial: 3, issued: '2026-12-01', nodes: [{ id: SELF, name: 'node-01', carry: 'full' }, { id: N2, name: 'node-02', carry: 'live' }] },
       accepted: [{ id: N3, name: 'node-03', carry: 'full' }], removed: [{ n: 1, name: 'node-09', by: 'node-02', epoch: 2, from_peer: true }] };
     fake.fleetGone = false;
-    fake.nodes = { self: { id: SELF, name: 'node-01' }, discovery: { on: true, state: 'on', detail: '' }, scanning: false, error: null,
+    fake.nodes = { self: { id: SELF, name: 'node-01' }, discovery: { on: true, state: 'announcing', detail: 'This node tells the local network its name, model and version.' }, scanning: false, error: null,
       nodes: [{ id: N2, name: 'node-02', address: '192.168.0.42', port: 443, https: true }, { id: N3, name: 'node-03', address: '192.168.0.43', port: 443, https: true },
-        { id: N4, name: 'node-04', address: '192.168.0.44', port: 443, https: true }, { id: N9, name: 'node-99', address: '192.168.0.99', port: 80, https: false }] };
+        { id: N4, name: 'node-04', address: '192.168.0.44', port: 443, https: true }, { id: N5, name: 'node-05', address: '192.168.0.45', port: 443, https: true }, { id: N9, name: 'node-99', address: '192.168.0.99', port: 80, https: false }] };
     fake.nodesReads = 0;
   };
   resetFakes();
@@ -206,7 +218,8 @@ async function check(o) {
     });
     await pg.route(/\/api\/nodes(\/discovery)?(\?|$)/, (route) => {
       const q = route.request();
-      if (q.method() === 'POST') { const on = q.postDataJSON().on; fake.nodes.discovery = { on: on, state: on ? 'on' : 'off', detail: '' }; return json(route, fake.nodes.discovery); }
+      // (as the node answers: the switch at once, the announcement's state a few seconds later)
+      if (q.method() === 'POST') { const on = q.postDataJSON().on; fake.nodes.discovery = { on: on, state: 'off', detail: '' }; return json(route, fake.nodes.discovery); }
       fake.nodesReads++;
       return json(route, Object.assign({}, fake.nodes, { nodes: fake.nodes.discovery.on ? fake.nodes.nodes : [] }));
     });
@@ -312,10 +325,40 @@ async function check(o) {
     assert.deepStrictEqual(taken(), [['/api/mapper', { action: 'edit', on: false }]]);
     await open(page, 'mapping');
     await until(async () => (await page.getAttribute('#nxmpedit button[data-v="false"]', 'aria-pressed')) === 'true' || 'on', 'the outlines are off');
-    // outlines turned on elsewhere are left on when the page is left
+    const outlinesOn = async () => {
+      await until(async () => (await page.getAttribute('#nxmpedit button[data-v="false"]', 'aria-pressed')) === 'true' || 'on', 'the outlines are off first');
+      await asked(page, '#nxmpedit button[data-v="true"]', 'mp-edit');
+      await yes(page, 'mp-edit');
+      await says(page, 'The outlines are on the display.');
+      assert.deepStrictEqual(taken(), [['/api/mapper', { action: 'edit', on: true }]]);
+      assert.match(await text(page, '[data-key="mp-edit"] i'), /^On the display from here: turned off when this page is left$/);
+    };
+    // the browser tab hidden: off again
+    await outlinesOn();
+    await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    await until(async () => sent.length === 1 || sent, 'a hidden tab turns the outlines off');
+    assert.deepStrictEqual(taken(), [['/api/mapper', { action: 'edit', on: false }]]);
+    await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); });
+    // the Setup tab left: off again
+    await outlinesOn();
+    await page.click('#nxtab-play');
+    await until(async () => sent.length === 1 || sent, 'leaving Setup turns the outlines off');
+    assert.deepStrictEqual(taken(), [['/api/mapper', { action: 'edit', on: false }]]);
+    await page.click('#nxtab-setup');
+    await open(page, 'mapping');
+    // a reload (the page goes): off again, sent with keepalive as it goes (the fake keeps what the node was told)
+    await outlinesOn();
+    await page.reload();
+    await ready(page);
+    await until(async () => fake.mp.edit.on === false || 'still on', 'a reload turns the outlines off');
+    taken();
+    await open(page, 'mapping');
+    // outlines turned on elsewhere: shown as they are, said so, and left on when the page is left
     fake.mp.edit.on = true;
     await page.click('#nxsetback');
     await open(page, 'mapping');
+    await until(async () => /^On the display, turned on elsewhere: left on when this page is left\. Off turns them off$/.test(await text(page, '[data-key="mp-edit"] i')) || await text(page, '[data-key="mp-edit"] i'), 'outlines from elsewhere are said');
+    assert.notStrictEqual(await page.getAttribute('#nxmpedit button[data-v="false"]', 'aria-disabled'), 'true', 'Off is there for them');
     await page.click('#nxsetback');
     await pause(400);
     assert.deepStrictEqual(taken(), [], 'outlines turned on elsewhere are not turned off');
@@ -352,6 +395,10 @@ async function check(o) {
     await says(page, 'mask-b.png is off.');
     assert.deepStrictEqual(taken(), [['/api/overlay', { mask: 'mask-b.png', mask_on: false }]]);
     assert.deepStrictEqual(await at(page, ROWS('mapping')), box, 'a mask off moves nothing');
+    await asked(page, '#nxmpmask-0 button[data-v="false"]', 'mp-mo-mask-a.png', 'Turn mask-a.png off?It is the only mask shown: light falls again, at once, where it kept it off.');
+    await keepIt(page, 'mp-mo-mask-a.png');
+    await says(page, 'The masks are as they were.');
+    assert.deepStrictEqual(taken(), [], 'Keep sent nothing');
     await asked(page, '#nxmpovon button[data-v="false"]', 'mp-ov', 'Turn the masks off?Light falls again, at once, where the masks kept it off.');
     await yes(page, 'mp-ov');
     await says(page, 'The masks are off.');
@@ -379,7 +426,7 @@ async function check(o) {
     await open(page, 'mapping');
     await greyed(page, '#nxmpon button[data-v="false"]', 'the mapping is greyed with the module off');
     await page.click('#nxmpon button[data-v="false"]', { force: true });
-    await says(page, 'Projection mapping is off on this node. More in the classic panel, below, switches it on.');
+    await says(page, 'Projection mapping is off on this node. The owner switches it on under Setup.');
     await greyed(page, '#nxmpsave', 'Save is greyed with the module off');
     assert.strictEqual(await page.isDisabled('#nxmpname'), true);
     assert.deepStrictEqual(taken(), [], 'nothing refused was sent');
@@ -398,8 +445,10 @@ async function check(o) {
     assert.strictEqual(await text(page, '#nxotself [data-key="ot-self"] i'), PRINT[SELF], 'this node\'s fingerprint, whole');
     // the menu holds the nodes not trusted yet that answer over a secure connection
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxotpick option')).map((x) => [x.value, x.textContent])),
-      [['', 'Choose a node'], [N4, 'node-04 (192.168.0.44)']]);
-    await greyed(page, '#nxotask', 'Ask waits for a node').catch(() => {});
+      [['', 'Choose a node'], [N4, 'node-04 (192.168.0.44)'], [N5, 'node-05 (192.168.0.45)']]);
+    // each notice of the node a row, read whole
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxotself [data-key^="ot-note-"] b')).map((b) => b.textContent)), ['Notice 1', 'Notice 2']);
+    assert.match(await text(page, '[data-key="ot-note-1"] i'), /^The fleet list held here was signed by a root this node does not know, so it is not used\.$/);
     assert.strictEqual(await page.isDisabled('#nxotask'), true, 'Ask waits for a node');
     box = await at(page, ROWS('others'));
     await page.selectOption('#nxotpick', N4);
@@ -424,12 +473,27 @@ async function check(o) {
     await page.selectOption('#nxotpick', N4);
     await page.click('#nxotask');
     await until(async () => (await text(page, '#nxotadd [data-key="ot-print"] i')) === PRINT[N4] || 'not asked', 'asked again');
+    // a fingerprint that is not that node's: the node refuses it, in its words, and nothing is trusted
+    await page.fill('#nxotprint', PRINT[N5]);
+    await page.selectOption('#nxotcarry', 'live');
+    await page.click('#nxottrustgo');
+    await until(async () => /^The fingerprint typed does not match that node's key/.test(await text(page, '#nxotmsg')) || await text(page, '#nxotmsg'), 'a wrong fingerprint is refused');
+    assert.deepStrictEqual(taken(), [['/api/fleet/accepted/look', { id: N4 }], ['/api/fleet/accepted', { id: N4, carry: 'live', typed: PRINT[N5] }]]);
+    assert.strictEqual(fake.fleet.accepted.some((n) => n.id === N4), false);
+    // another node picked between Ask and Trust: what was asked, typed and chosen is forgotten
+    await page.selectOption('#nxotpick', N5);
+    assert.deepStrictEqual([await page.inputValue('#nxotprint'), await text(page, '#nxotadd [data-key="ot-print"] i'), await page.inputValue('#nxotcarry'), await page.isDisabled('#nxottrustgo')],
+      ['', '\u00a0', '', true], 'a pick changed clears the fingerprint asked and typed and the choice');
+    await page.selectOption('#nxotpick', N4);
+    await page.click('#nxotask');
+    await until(async () => (await text(page, '#nxotadd [data-key="ot-print"] i')) === PRINT[N4] || 'not asked', 'asked once more');
+    taken();
     await page.fill('#nxotprint', PRINT[N4]);
     await page.selectOption('#nxotcarry', 'live');
     const reads = fake.nodesReads;
     await page.click('#nxottrustgo');
     await says(page, 'node-04 is trusted here now.');
-    assert.deepStrictEqual(taken(), [['/api/fleet/accepted/look', { id: N4 }], ['/api/fleet/accepted', { id: N4, carry: 'live', typed: PRINT[N4] }]]);
+    assert.deepStrictEqual(taken(), [['/api/fleet/accepted', { id: N4, carry: 'live', typed: PRINT[N4] }]]);
     await until(async () => fake.nodesReads === reads + 1 || fake.nodesReads, 'the nodes are read again after a change of trust');
     assert.strictEqual(await page.inputValue('#nxotprint'), '', 'the field is emptied');
     // accepting devices: off asked; a press that changes no trust does not read the network
@@ -461,6 +525,11 @@ async function check(o) {
     assert.deepStrictEqual(taken(), [['/api/fleet/remove', { id: N2 }]]);
     // Allow again: the removal from a menu, its fingerprint typed back
     await page.selectOption('#nxotallowpick', '1');
+    await page.fill('#nxotallowprint', PRINT[N4]);
+    await page.click('#nxotallowgo');
+    await until(async () => /^The fingerprint typed does not match that node's key/.test(await text(page, '#nxotmsg')) || await text(page, '#nxotmsg'), 'a wrong fingerprint is refused for Allow again');
+    assert.deepStrictEqual(taken(), [['/api/fleet/allow', { n: 1, epoch: 2, typed: PRINT[N4] }]]);
+    assert.strictEqual(fake.fleet.removed.some((r) => r.n === 1), true, 'nothing was allowed again');
     await page.fill('#nxotallowprint', PRINT[N9]);
     await page.click('#nxotallowgo');
     await says(page, 'node-09 is allowed again here. It opens this node again once it is on the fleet list or accepted again.');
@@ -469,7 +538,8 @@ async function check(o) {
     const list = JSON.stringify({ name: 'Leyline', serial: 4, issued: '2026-12-22', nodes: [{ id: SELF, name: 'node-01', carry: 'full' }] });
     await page.setInputFiles('#nxotfile', [{ name: 'fleet.json', mimeType: 'application/json', buffer: Buffer.from(list) }, { name: 'fleet.sig', mimeType: 'text/plain', buffer: Buffer.from('c2ln') }]);
     await until(async () => await page.$('[data-keep="ot-list"]') !== null || 'no question', 'a newer list is asked');
-    assert.strictEqual(await text(page, '[data-key="ot-list"] .nx-q'), 'Load this fleet list?It takes the place of "Leyline", serial 3: a node on that one and not on this one is no longer trusted here.');
+    assert.strictEqual(await text(page, '[data-key="ot-list"] .nx-q'), 'Load fleet.json?It says it is "Leyline", serial 4, signed 2026-12-22, naming 1 node. The node checks its signature first. '
+      + 'It takes the place of "Leyline", serial 3: a node on that one and not on this one is no longer trusted here.');
     await yes(page, 'ot-list');
     await says(page, 'The fleet list "Leyline", serial 4, is loaded.');
     assert.deepStrictEqual(taken(), [['/api/fleet/list', { list: list, sig: 'c2ln' }]]);
@@ -508,6 +578,12 @@ async function check(o) {
           await until(async () => (await text(page, '#nxotadd [data-key="ot-print"] i')) === PRINT[N4] || 'not asked', 'asked at ' + w);
         }
         if (w < 480) assert.deepStrictEqual(await page.evaluate(narrowMenus, '#nxpg-' + p + ' select'), [], p + ': each menu shows its value at ' + w + ' px');
+        if (p === 'others' && w < 480) {
+          const parts = '[data-key="ot-print"] i, [data-key="ot-self"] i, #nxotself [data-key^="ot-note-"] i, #nxottrusted .nx-row b, #nxotremoved .nx-row b';
+          assert.deepStrictEqual(await page.evaluate(clipped, parts), [], 'fingerprints, notices and names are whole at ' + w + ' px');
+          assert.strictEqual(await text(page, '[data-key="ot-print"] i'), PRINT[N4]);
+        }
+        if (p === 'mapping' && w < 480) assert.deepStrictEqual(await page.evaluate(clipped, '#nxmpsets .nx-row b'), [], 'saved mappings are whole at ' + w + ' px');
         const sel = '#nxpg-' + p + ' .nx-row .nx-n b, #nxpg-' + p + ' .nx-btn, #nxpg-' + p + ' .nx-seg button, #nxpg-' + p + ' select';
         assert.deepStrictEqual(await page.evaluate(cutOrOut, sel), [], p + ' at ' + w + ' px');
         assert.deepStrictEqual(await page.evaluate(small, '#nxpg-' + p + ' .nx-btn, #nxpg-' + p + ' .nx-seg, #nxpg-' + p + ' select, #nxpg-' + p + ' input[type="text"]'), [], p + ': every control a finger\'s size at ' + w + ' px');

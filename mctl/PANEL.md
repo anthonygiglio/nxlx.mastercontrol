@@ -1069,18 +1069,29 @@ Setup:
   The last two Advanced pages (D172) are drawn as those of D169 and D170, every call one the classic panel makes, of the
   same shape. Mapping and graphics opens for an Operator and the Owner (a Guest and remote support as an Operator get
   the row greyed); the masks and the graphics work with the mapper module off, the mapping's rows then greyed, saying
-  so. Other nodes is the Owner's and not through remote support, as the classic page `nodes`. Setup reads every second
-  while the node is building the mapping, combining masks or building a graphic.
+  so ("Projection mapping is off on this node. The owner switches it on under Setup."). Other nodes is the Owner's and
+  not through remote support, as the classic page `nodes`. Setup reads every second while the node is building the
+  mapping, combining masks or building a graphic. Names are short enough to be read whole at 320 px (Outlines,
+  Controllers, OSC text, Accept devices), the detail in the second line; a row of a name and two buttons (a saved
+  mapping, a trusted node, a node's removals; `.nx-stack`) has the name on its own line under 480 px, wrapped, the
+  buttons under it.
   - **Mapping and graphics** (`#nxpg-mapping`): at the top, Save as (`#nxmpname`, 40 characters, `POST /api/mapper`
     `save`; a name saved already asks Replace first) and Add a mask (`#nxmpmaskpick`, a menu of the Library's PNG
-    pictures that are not masks yet; `POST /api/overlay` `add`, the first one with `on: true`). Mapping (`GET
+    pictures that are not masks yet; `POST /api/overlay` `add`, the first one with `on: true`; the node adds a mask on,
+    so the row says it goes on the output at once). Mapping (`GET
     /api/mapper`, every 3 seconds): the state, Mapping on and off (`action: on`; off asked: the picture goes back to the
-    whole screen at once), Outlines on the display (`action: edit`; on asked; outlines this page turned on are turned off
-    when the page, the Setup tab or the browser tab is left, and only those), Controllers may adjust it (`POST
+    whole screen at once), Outlines on the display (`action: edit`; on asked; outlines this page turned on, by its yes
+    or by the read after an On whose answer was lost, are turned off when the page, the Setup tab or the browser tab is
+    left, the page reloaded or closed, or another page opened, such as a row to the classic panel or another node: the
+    Off is a `fetch` with `keepalive` and the panel's headers, sent as the page goes; outlines turned on elsewhere are
+    shown as on, the row saying they were turned on elsewhere and stay, with Off there for them). Known limits: a role
+    taken away while they are on (the node refuses a Guest's Off) and a lost connection leave them on the display until
+    Off is pressed again, here or in the classic panel. Controllers may adjust it (`POST
     /api/mapper/remote` `allow`, the Owner's). Saved mappings: Load (`load`, asked, naming how many surfaces it
     replaces) and Delete (`delete`, asked). Surfaces: each with its kind, Shown (`show`; hiding asked while the mapping
-    is on), the source it shows (`source`, only when the renderer plays more than one source) and Remove (`remove`,
-    asked). Masks (`GET /api/overlay`): all on or off (`on`; off asked), each with Shown (`mask`, `mask_on`) and Remove
+    is on), the source it shows (`source`, only when the renderer plays more than one source; asked while the mapping is
+    on) and Remove (`remove`, asked). Masks (`GET /api/overlay`): all on or off (`on`; off asked), each with Shown
+    (`mask`, `mask_on`; off asked when it is the only mask shown, as the masks off are) and Remove
     (`remove`, asked; the picture stays in the Library). Graphics (`GET /api/graphics`): what shows, Hide all (`all:
     false`, never asked: it takes light away), each graphic on or off (`id`, `on`), and Controllers may push text
     (`POST /api/graphics/remote` `allow`, the Owner's). Then Mask order (`#nxmpmaskorder`, `/#classic=shape/picture`),
@@ -1090,18 +1101,25 @@ Setup:
     and graphics. The owner lets controllers in."
   - **Other nodes** (`#nxpg-others`), the Owner's, not through remote support: Add a node at the top: Found (`#nxotpick`,
     the nodes on the network, over https, not trusted yet), Ask (`POST /api/fleet/accepted/look` `id`), what it says
-    its fingerprint is, the fingerprint typed as its own panel shows it (`#nxotprint`, never filled in from the
-    answer), what someone from it gets here (`#nxotcarry`) and Trust (`POST /api/fleet/accepted` `id`, `carry`,
+    its fingerprint is (`.nx-fp`: whole at every width from 320 px, in mono, wrapping between its groups, four lines of
+    room kept for it, so nothing moves when it comes; the row above keeps "If they differ, stop" while it is shown),
+    the fingerprint typed as its own panel shows it (`#nxotprint`, never filled in from the answer; any change of the
+    node picked empties it, with the answer and the choice below), what someone from it gets here (`#nxotcarry`) and Trust (`POST /api/fleet/accepted` `id`, `carry`,
     `typed`; the node checks the fingerprint). What was asked or typed is forgotten when the page or the Setup tab is
     left, and kept while the browser tab is hidden, since the fingerprint is read on the other node's panel. This node
-    (`GET /api/fleet`, every 30 seconds; a node with no hand-overs says so): its notices, its own fingerprint, Accept
-    devices from other nodes (`POST /api/fleet/accept` `on`; off asked) and the fleet list, loaded from its two files
-    together (`#nxotfile`, `POST /api/fleet/list` `list`, `sig`; asked when it replaces one held). Looking for other
-    nodes (`GET /api/nodes`, read on opening, after a change of trust and on Look again only): Looking on and off (`POST
+    (`GET /api/fleet`, every 30 seconds; a node with no hand-overs says so, and over plain http, a 403, it says they
+    work over the secure connection only): its notices, one a row, each read whole (`.nx-whole`), its own fingerprint
+    (`.nx-fp`), Accept devices from other nodes (`POST /api/fleet/accept` `on`; off asked) and the fleet list, loaded
+    from its two files together (`#nxotfile`, at most 65536 bytes and a signature of 2048 characters, as
+    `mctl/fleetlist.py`; `POST /api/fleet/list` `list`, `sig`; asked when it replaces one held, the question saying the
+    name, serial, date and nodes the new file says it has, the node checking its signature). Looking for other
+    nodes (`GET /api/nodes`, read on opening, after a change of trust and on Look again only; the announcement's state in
+    `mctl/fleet.py`'s words): Looking on and off (`POST
     /api/nodes/discovery` `on`; off asked) and the nodes on this network. Trusted nodes: each with Stop trusting (`POST
     /api/fleet/accepted/remove`, asked) and Remove from this cluster (`POST /api/fleet/remove`, asked; it says how many
     devices were signed out). Removed from this cluster: Allow again (`#nxotallowpick`, the fingerprint typed back in
-    `#nxotallowprint`, `POST /api/fleet/allow` `n`, `epoch`, `typed`) and, for removals another node sent, Allow again
+    `#nxotallowprint`, emptied whenever the removal picked changes, by hand or by a read; the press sends the removal
+    picked then; `POST /api/fleet/allow` `n`, `epoch`, `typed`) and, for removals another node sent, Allow again
     everything it removed (`POST /api/fleet/allow/by` `by`, asked). Then Render nodes (`#nxotrender`,
     `/#classic=render`) and Nodes in step (`#nxotsync`, `/#classic=sync`), their classic pages.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
