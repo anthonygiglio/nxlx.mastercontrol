@@ -958,7 +958,18 @@ class Api:
                 "screen": self.screen.brief(),           # the mode in use, the one asked for, and why they differ (D90)
                 "renderer": self.renderer.brief(),       # which program draws, the one chosen, and why they differ (D95)
                 "presence": self.presence.view(device),  # who is connected and what changed last, as this device may be told (D126)
-                "graphics_on": graphics_showing(self.settings)}   # how many graphics (text, logos) are on the screen; for every role's header (D129)
+                "graphics_on": graphics_showing(self.settings),   # how many graphics (text, logos) are on the screen; for every role's header (D129)
+                # the build of the panel's files the node serves now (mctl/webapp.py): an open panel that was served
+                # another one loads itself again at a calm moment
+                "build": self._panel_build()}
+
+    def _panel_build(self):
+        """The build of the panel's files (set by the server, which knows the folder), or None."""
+        made = getattr(self, "panel_build", None)
+        try:
+            return made() if callable(made) else None
+        except Exception:
+            return None
 
     def access_on_screen(self):
         """True while the PIN or join codes are drawn on the display (on request, or the first-run screen)."""

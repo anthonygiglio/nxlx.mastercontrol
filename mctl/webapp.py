@@ -9,7 +9,11 @@ Three things are made here, because each depends on something only the running n
 * the service worker (`/sw.js`): the file in mctl/web with the name of the release written into it, so that a new
   release is a new worker and a new cache, and the old cache is deleted
 * two lines of the page's head: `theme-color` (the colour a browser gives its own bar and the status bar) and the
-  iPhone's status bar style
+  iPhone's status bar style; and, on the body, `data-look="night"` in a night look (the primary button is an outline
+  there, mctl/web/next.css)
+* the build of the panel's files (`build`): a name that changes whenever a file the panel is served from changes. The
+  new panel's page carries the one it was served with (BUILD_MARK) and the status the one served now, so a panel left
+  open notices a new release and loads itself again (mctl/web/next.js)
 
 The colour is the look's page colour (`bg`), a checked `#rrggbb` (themes.py), checked again here before it is written.
 A browser reads the manifest when the panel is saved and most keep what they read: an app saved under one look keeps
@@ -23,6 +27,8 @@ import hashlib
 import json
 import os
 import re
+import threading
+import time
 
 from . import __version__, icon, themes
 
@@ -41,6 +47,63 @@ FALLBACK = "#121214"                  # the page colour of the look the node com
 THEME_META = b'<meta name="theme-color" content="#121214">'
 BAR_META = b'<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
+BODY_TAG = b"<body>"
+BUILD_MARK = b"__BUILD__"             # in mctl/web/next.html (meta nxlx-build), where the build of the panel goes
+BUILD_LOOK_SECONDS = 2.0              # the files are looked at (stat) at most this often; read again only when one changed
+_builds = {}                          # web_dir -> [looked at (monotonic), what the files looked like, the build]
+_builds_lock = threading.Lock()
+
+
+def is_night(theme):
+    """A night look (its id starts with "night"): a block of the text colour would light a dark room there."""
+    tid = theme.get("id") if isinstance(theme, dict) else None
+    return isinstance(tid, str) and tid.startswith("night")
+
+
+def _panel_files(web_dir):
+    try:
+        names = sorted(os.listdir(web_dir))
+    except OSError:
+        return ()
+    out = []
+    for name in names:
+        path = os.path.join(web_dir, name)
+        try:
+            st = os.lstat(path)
+        except OSError:
+            continue
+        if os.path.isfile(path) and not os.path.islink(path):
+            out.append((name, st.st_size, st.st_mtime_ns))
+    return tuple(out)
+
+
+def build(web_dir, clock=time.monotonic):
+    """The build of the panel's files at the top of web_dir (the pages, their scripts and style sheets; the fonts
+    are named by their checksum and left out): the version and a short checksum of the files, which changes with
+    any file even when the version number was not raised. Looked at no more than every BUILD_LOOK_SECONDS; the files
+    are read again only when one of them changed."""
+    now = clock()
+    with _builds_lock:
+        kept = _builds.get(web_dir)
+        if kept is not None and now - kept[0] < BUILD_LOOK_SECONDS:
+            return kept[2]
+    files = _panel_files(web_dir)
+    if kept is not None and kept[1] == files:
+        name = kept[2]
+    else:
+        h = hashlib.sha256()
+        for fname, _size, _mtime in files:
+            h.update(fname.encode("utf-8", "surrogateescape") + b"\0")
+            try:
+                with open(os.path.join(web_dir, fname), "rb") as f:
+                    h.update(f.read())
+            except OSError:
+                h.update(b"-")
+            h.update(b"\0")
+        name = "%s-%s" % (__version__, h.hexdigest()[:12])
+    with _builds_lock:
+        _builds[web_dir] = [now, files, name]
+    return name
 
 
 def ground(theme):
@@ -84,6 +147,8 @@ def head(body, theme):
     # white text could not be read, so "default": the system's own light bar with dark text, the page below it.
     if not is_dark(colour):
         body = body.replace(BAR_META, BAR_META.replace(b"black-translucent", b"default"), 1)
+    if is_night(theme):
+        body = body.replace(BODY_TAG, b'<body data-look="night">', 1)
     return body
 
 

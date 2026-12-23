@@ -150,6 +150,22 @@ async function check(o) {
     assert.strictEqual(await page.textContent('#nxfxhead'), 'FX slot 1');
     assert.strictEqual(await page.textContent('#nxfxname'), 'Select an FX');
     assert.strictEqual(await page.isHidden('#nxfxset'), true, 'an empty slot opens on the list');
+    // between the header and the list only the message line's one line (a phone showed a band of about 55 px)
+    const fxBand = () => page.evaluate(() => Math.round(document.getElementById('nxfxlist').getBoundingClientRect().top - document.querySelector('#nxfxsheet > .nx-hd').getBoundingClientRect().bottom));
+    assert((await fxBand()) <= 16, 'the band under the popup\'s header is the message line: ' + await fxBand() + ' px');
+    {
+      // a sentence longer than the line is read whole over the top of the list, and the list does not move
+      const top = await page.evaluate(() => document.getElementById('nxfxlist').getBoundingClientRect().top);
+      const said = await page.evaluate(() => {
+        const m = document.getElementById('nxfxmsg'), was = m.textContent;
+        m.textContent = 'The node could not put this FX on, as nothing is on the screen now: play a clip, a still or a shader first, then try again.';
+        const r = { lines: Math.round(m.getBoundingClientRect().height / 16), cut: m.scrollHeight > m.clientHeight + 1, top: document.getElementById('nxfxlist').getBoundingClientRect().top };
+        m.textContent = was;
+        return r;
+      });
+      assert(said.lines >= 2 && !said.cut, 'a long sentence is read whole: ' + JSON.stringify(said));
+      assert.strictEqual(said.top, top, 'the list does not move for it');
+    }
     await pause(200);
     assert.deepStrictEqual(taken(), [], 'a tap within half a second of the opening takes nothing');
     const list = await page.evaluate(() => Array.from(document.querySelectorAll('#nxfxlist [data-id]')).map((b) => b.getAttribute('data-id')));

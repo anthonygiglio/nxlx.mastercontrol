@@ -6,6 +6,9 @@ What makes them: mpv, which every node has already (the node has no ffmpeg progr
 standard library only, with no imaging library). One run of mpv opens the file, takes one frame (a tenth of the way
 into a clip, on the keyframe before it; the picture of a still), scales it to fit THUMB_SIDE x THUMB_SIDE and writes it
 as a JPEG with its image output (`--vo=image`). Nothing is drawn on the screen and the player is not asked anything.
+The image output writes a frame at its display size (an anamorphic DVD of 720 x 480 is shown 853 wide), so the frame
+is made of square pixels before it is fitted (`GRAPH`). A clip that gives no picture a tenth of the way in (a length
+the file gets wrong, a seek past its end, a frame there mpv cannot write) is tried once more from its start.
 
 Off the playback path:
 * one file at a time, in a thread of its own, from a short queue that listings fill (`token`, at most MAX_QUEUE
@@ -19,7 +22,8 @@ Off the playback path:
   and done later (at the back of the queue once it was stopped twice).
 
 What a failure does. A file gets no picture for good (until it changes, also after a restart) only when mpv itself
-ended with an error on a file that could be read, or wrote a picture that is not a small JPEG, or when a still is too
+ended with an error on a file that could be read, or wrote a picture that is not a small JPEG (for a clip, at both
+of its starts), or when a still is too
 large or of a kind that cannot be sized; each is said once in the journal. Anything else is passing (mpv ran out of
 time or could not start, the file could not be read, as when a drive is pulled, the state folder could not be written,
 a fault of this code): the file is tried again at a later listing, after a wait that grows, TRIES times at most while
@@ -65,7 +69,8 @@ MAX_QUEUE = 50                      # files waiting; more are queued by later li
 MAX_FILES = 3000
 MAX_BYTES = 48 * 1024 * 1024
 MAX_FAILED = 5000                   # failures kept; the oldest are forgotten (and so tried once more)
-FAILED_VERSION = 2                  # raised by a release that should try every recorded failure again
+FAILED_VERSION = 3                  # raised by a release that should try every recorded failure again (3: square
+                                    # pixels and the second try from the start)
 TRIES = 3                           # passing failures of one file while the panel runs
 RETRY_WAITS = (30.0, 120.0, 480.0)  # seconds before the next try, after the 1st, 2nd and 3rd passing failure
 MAX_RETRY = 2000                    # files with passing failures remembered; the oldest are forgotten
@@ -217,18 +222,24 @@ def _child_setup():
         pass
 
 
-def mpv_args(mpv_bin, path, outdir):
+# Fit the stored frame first (cheap), make its pixels square (sar is 1 when the file says nothing), then fit again,
+# so the display size the image output writes is within THUMB_SIDE x THUMB_SIDE.
+GRAPH = ("scale={s}:{s}:force_original_aspect_ratio=decrease,scale=iw*sar:ih,setsar=1,"
+         "scale={s}:{s}:force_original_aspect_ratio=decrease").format(s=THUMB_SIDE)
+
+
+def mpv_args(mpv_bin, path, outdir, start=True):
     """mpv's arguments for one thumbnail: a list, never a shell; no configuration, scripts or playlists; one decoding
     thread and one filter thread (the filter graph's threads otherwise follow the number of processors, and so does
-    its memory); the path after --."""
+    its memory); the path after --. A clip starts a tenth of the way in, or at its start when `start` is False."""
     args = [mpv_bin, "--no-config", "--really-quiet", "--no-terminal", "--no-audio", "--ao=null", "--hwdec=no",
             "--vd-lavc-threads=1", "--hr-seek=no", "--load-scripts=no", "--ytdl=no", "--osc=no",
             "--load-unsafe-playlists=no", "--access-references=no", "--sub-auto=no", "--audio-file-auto=no",
             "--frames=1",
-            "--vf=lavfi=graph=[scale=%d:%d:force_original_aspect_ratio=decrease]:o=[threads=1]" % (THUMB_SIDE, THUMB_SIDE),
+            "--vf=lavfi=graph=[%s]:o=[threads=1]" % GRAPH,
             "--vo=image", "--vo-image-format=jpg", "--vo-image-jpeg-quality=%d" % JPEG_QUALITY,
             "--vo-image-outdir=" + outdir]
-    if path.lower().endswith(VIDEO_EXTENSIONS):
+    if start and path.lower().endswith(VIDEO_EXTENSIONS):
         args.append("--start=10%")      # past a fade from black at the start, on the keyframe before it (no hr-seek)
     return args + ["--", path]
 
@@ -718,19 +729,30 @@ class Thumbs:
             self._say_once("folder", "thumbnails: the folder cannot be written: %s" % e)
             return PASSING, 0, ""
         try:
-            ran = self._run_fn(mpv_args(self.mpv_bin, path, work), JOB_SECONDS)
-            ran = {True: "ok", False: "failed"}.get(ran, ran)
-            if ran == "stopped":
-                return DROPPED, 0, ""
-            if ran == "again":
-                return AGAIN, 0, ""
-            if ran == "failed":
-                return (FAILED, 0, "mpv could not read it") if _readable(path, key) else (PASSING, 0, "")
-            if ran != "ok":                         # out of time, could not start
-                return PASSING, 0, ""
-            data = self._result(work)
-            if data is None:
-                return FAILED, 0, "mpv wrote no small JPEG"
+            # a clip a tenth of the way in, then from its start when that gave no picture; a still once
+            starts = (True, False) if path.lower().endswith(VIDEO_EXTENSIONS) else (False,)
+            for start in starts:
+                for name in os.listdir(work):       # what the first try left
+                    _unlink([os.path.join(work, name)])
+                ran = self._run_fn(mpv_args(self.mpv_bin, path, work, start=start), JOB_SECONDS)
+                ran = {True: "ok", False: "failed"}.get(ran, ran)
+                if ran == "stopped":
+                    return DROPPED, 0, ""
+                if ran == "again":
+                    return AGAIN, 0, ""
+                if ran == "failed":
+                    if not _readable(path, key):
+                        return PASSING, 0, ""
+                    outcome = (FAILED, 0, "mpv could not read it")
+                    continue
+                if ran != "ok":                     # out of time, could not start
+                    return PASSING, 0, ""
+                data = self._result(work)
+                if data is not None:
+                    break
+                outcome = (FAILED, 0, "mpv wrote no small JPEG")
+            else:
+                return outcome
             try:
                 tmp = os.path.join(work, "thumb.jpg")
                 with open(tmp, "wb") as f:

@@ -183,7 +183,9 @@ Every page is built from these (D42, D43, D50, D52); the helpers are in `app.js`
 | Cursor kept | `keepCursor` | a card that is rebuilt gives the cursor back to the control that had it, and a field its text | |
 | No redraw under a hand | `asking`, `inUse` | a card that polls waits while a question is open in it, a field has the cursor or a slider is held | |
 
-Buttons: plain (outline), `on` (chosen: a block of the area's colour), `pri` (the primary action: filled like chosen),
+Buttons: plain (outline), `on` (chosen: a block of the area's colour), `pri` (the primary action: filled like chosen;
+in the new panel, section 18, the primary button is filled with the text colour, once in a view, an outline of it in a
+night look, and the area's colour is never a button's fill),
 `danger` (the problem colour), `small`, `big` (56 px), `back`, `linkish` (a text button), `segbtn` (a segment of a row of
 choices). A pad is its own button (`.pad`). The pad editor is a sheet from the bottom (`.picker .sheet`, `role="dialog"`).
 
@@ -667,6 +669,18 @@ Setup:
   node's name and OK or CHECK (`GET /api/health`, `overall`; CHECK at once while the player is not running).
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
+- **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
+  written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
+  and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never
+  loads its files again by itself, loads itself again when the two differ, at a calm moment only: no popup, More or
+  question open, no finger or key down and nothing pressed for 3 s, no field or menu with the cursor, no file being
+  added and no Startup change waiting to be saved. The status line says "The node has a new release of the panel.
+  Loading it..." first, and the page loads 2.5 s later if it is still calm; anything in between waits for the next
+  calm moment. The open tab is kept (it is in the address).
+- **The browser's bars**: the page's `theme-color` is set to the place bar's colour at each change of area, and the
+  page under the panel (which the panel covers whole) has that colour too, so Safari on an iPhone and Chrome on Android
+  colour the room of the status bar with the open area's colour in every look (an iPhone kept Play's colour over
+  Control and Setup).
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
   in the address (`#play`). Setup is built (D162). The arrows move along the tabs (Left and Up back, Right and Down on),
   Home and End to the ends. From 1200 px the tablist is the rail: it is put first in the panel then, so the keyboard
@@ -709,7 +723,8 @@ Setup:
   node's `loop`, `stop` and `hold`, for a clip or a still) beside Clear pad (`#nxpadclear`), which asks in place
   (`#nxpadask`, Keep and Clear); the kinds Clips, Stills, Inputs and Shaders (`#nxpadkinds`; `GET /api/media`, a still
   being a picture file, `GET /api/ndi`, `GET /api/shaders` with the preset a shader starts with, `#nxpadpreset`); and
-  the list (`#nxpadlist`), where a tap chooses a row. Nothing is written before Save: one `POST /api/pads` in the form
+  the list (`#nxpadlist`), where a tap chooses a row; between the kinds and the list only the message line's one line
+  of 16 px. Nothing is written before Save: one `POST /api/pads` in the form
   this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open. A row of Clips or
   Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166).
 - **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
@@ -729,7 +744,9 @@ Setup:
   what was last read: the slots, an open popup, the Strobe and a hold stay; the caption says "not read now" (its line
   keeps its room) and the status line says why, once. A change the node has not answered in 10 seconds is given up
   and said at its control. A refusal is said in the slot's line for five seconds and in the status line.
-- **A slot's popup** (`#nxfxsheet`, over the whole panel from the top; Close, Escape): an empty slot opens on the list
+- **A slot's popup** (`#nxfxsheet`, over the whole panel from the top; Close, Escape; under the header only the
+  message line's one line, `#nxfxmsg`, whose sentence, when it is longer, is laid over the top of the list on the
+  popup's colour while it is said, so it is read whole and the list does not move): an empty slot opens on the list
   of the node's FX (`#nxfxlist`, from its library; the Strobe's own filter left out; one that flashes only where the node
   allows it; one the node cannot use shown and not offered); a slot with an FX opens on On and Off (`#nxfxonoff`), Mix
   (`#nxfxmix`, 0 to 100%), Speed for one that moves and its own controls by type (`#nxfxctls`), then Change FX
@@ -821,7 +838,7 @@ Setup:
   an Owner, OSC open to every address; and every projector that does not answer ("No answer: ..." from `GET
   /api/projectors`), that row with Try again (`POST /api/projector {id, action: state}`) for an Operator and an Owner
   (a projector that answers with a warning has none). What Try again said stays only while its row is there with the
-  sentence it was pressed on. The sentences wrap: this part grows and shrinks with what the node says. Presets (`#nxpresets`, two columns): the Room's scenes from `GET /api/room`, each with what it does in
+  sentence it was pressed on. The sentences wrap: this part grows and shrinks with what the node says. Presets (`#nxpresets`, two columns, one under 600 px so what a preset does is read whole on its two lines): the Room's scenes from `GET /api/room`, each with what it does in
   the node's terms ("Main wall on, HDMI 1 · plays pad A1"), the last applied pressed (the Room's job), applied on a tap
   with `POST /api/room/scene {scene}`; how the node says it went in the line under them (`#nxpresetmsg`). They are made
   and changed in Setup, not here. Projectors (`#nxprojs`): a row each, the name, a line with the power, the input and a
@@ -990,12 +1007,14 @@ columns, the presets beside the projectors, with Needs attention across the top;
 projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two
 lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`, `tests/ui/next-wide.js` and
-`tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
+`tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`, `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
+the primary button and a new release, D168) and `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no
 ffmpeg, no imaging library): one frame, a tenth of the way into a clip (the keyframe before it) or the picture of a
-still, fitted into 320 by 320 px and written as a JPEG of quality 75 (`--vo=image`). One file at a time, in a thread
+still, made of square pixels (mpv writes a frame at its display size, so an anamorphic DVD of 720 x 480 came out 378
+px wide and got none) and fitted into 320 by 320 px, written as a JPEG of quality 75 (`--vo=image`). A clip that
+gives no picture a tenth of the way in (mpv's error there, or no small JPEG) is tried once more from its start. One file at a time, in a thread
 of its own, at nice 19 and SCHED_IDLE, `oom_score_adj` 1000, one decoding thread and one filter thread, software
 decoding, no address-space ceiling (one fails by the number of processors), 15 seconds at most; nothing starts until
 transitions (`transitions.busy()`) have been quiet for 5 seconds, and a job running when one begins is stopped and
@@ -1004,10 +1023,11 @@ BMP) first so that mpv stays under about 200 MB: one over 40 megapixels or over 
 channels, 16-bit samples four times, a BMP five channels: 32 megapixels of RGB, 24 of RGBA, 19 of a BMP), or one whose
 header cannot be read, gets none. A listing (`GET /api/pads`, `GET /api/media`) never waits: it names what is made and
 queues at most 50 more; later listings queue the rest. A file gets no picture for good (until it changes) only when
-mpv ends with its own error on a file that can be read, or writes no small JPEG; each such file is one line in the
+mpv ends with its own error on a file that can be read, or writes no small JPEG (a clip at both starts); each such file is one line in the
 journal. A timeout, a file that cannot be read (a drive pulled), a state folder that cannot be written or a fault of
 the code is tried again at later listings after 30 s, 2 and 8 minutes, three times at most while the panel runs, and is
-not kept. The failures in the index carry a version (`failed_version`); a release that raises it tries them again. The
+not kept. The failures in the index carry a version (`failed_version`, 3 since the square pixels and the second
+start); a release that raises it tries them again. The
 cache is `thumbs/` in the state folder, named by a hash of the file's real path, size and modified time (not the
 inode, which an exFAT drive changes at each mount), with an index written at most every 5 seconds or 20 changes and at
 stop (a temporary file, synced, then renamed; a write that fails is one line in the journal, then again when it works

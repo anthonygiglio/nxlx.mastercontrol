@@ -392,7 +392,8 @@ async function check(o) {
           const kinds = document.getElementById('nxpadkinds').getBoundingClientRect(), list = document.getElementById('nxpadlist').getBoundingClientRect();
           return Math.round(list.top - kinds.bottom);
         });
-        assert(gap <= 40, at('the selector\'s list starts under its kinds, ' + k) + ': ' + gap);
+        // (the band between them is the message line's one line of 16 px and no more: a phone showed 33 to 50 px)
+        assert(gap <= 16, at('the selector\'s list starts under its kinds, ' + k) + ': ' + gap);
         assert.deepStrictEqual(await page.evaluate(() => { const s = document.getElementById('nxpadsheet').getBoundingClientRect(); return [s.width <= window.innerWidth, s.height <= window.innerHeight]; }), [true, true], at('the selector is inside the window'));
       }
       await page.click('#nxpadkinds [data-k="clips"]');

@@ -177,7 +177,8 @@ async function check(o) {
     mine.group = r.data.groups.filter((g) => g.name === 'Control wall')[0].id;
     for (const s of [{ name: 'Control show', groups: [{ group: mine.group, power: 'on' }], box: { action: 'leave' } },
       { name: 'Control dark', groups: [{ group: mine.group, power: 'off' }], box: { action: 'leave' } },
-      { name: 'Control quiet', groups: [{ group: mine.group, power: 'leave', sound: 'mute' }], box: { action: 'stop' } }]) {
+      { name: 'Control quiet', groups: [{ group: mine.group, power: 'leave', sound: 'mute' }], box: { action: 'stop' } },
+      { name: 'Control long', groups: [{ group: 'all', power: 'on', picture: 'unmute', sound: 'mute' }], box: { action: 'stop' } }]) {
       r = await post('/api/room', { scene: s });
       assert.strictEqual(r.status, 200, 'the preset is made: ' + JSON.stringify(r.data));
       mine.scenes.push(r.data.scenes.filter((x) => x.name === s.name)[0].id);
@@ -200,6 +201,22 @@ async function check(o) {
     assert.strictEqual(await text(page, '#nxpreset-' + SHOW + ' small'), 'Control wall on');
     assert.strictEqual(await text(page, '#nxpreset-' + DARK + ' small'), 'Control wall off');
     assert.strictEqual(await text(page, '#nxpreset-' + QUIET + ' small'), 'Control wall sound muted · the node stops');
+    // what a long preset does is read whole on its two lines on a phone, and every tile keeps one height
+    {
+      const LONG = mine.scenes[3];
+      assert.strictEqual(await text(page, '#nxpreset-' + LONG + ' small'), 'All projectors on, picture shown, sound muted · the node stops');
+      for (const w of [390, 360, 320]) {
+        await page.setViewportSize({ width: w, height: 844 });
+        await pause(100);
+        const t = await page.evaluate((id) => {
+          const s = document.querySelector('#nxpreset-' + id + ' small');
+          return { cut: s.scrollHeight > s.clientHeight + 1, lines: Math.round(s.scrollHeight / 20), heights: Array.from(document.querySelectorAll('#nxpresets .nx-preset')).map((b) => Math.round(b.getBoundingClientRect().height)) };
+        }, LONG);
+        assert(!t.cut && t.lines <= 2, 'the long preset is read whole at ' + w + ': ' + JSON.stringify(t));
+        assert.strictEqual(new Set(t.heights).size, 1, 'every tile has one height at ' + w + ': ' + JSON.stringify(t.heights));
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
     // -- the projectors, each with its state and On and Off --
     const mineRows = async (pg) => (await (pg || page).evaluate(rows)).filter((x) => x[0] === NA || x[0] === NB);
     await until(async () => JSON.stringify(await mineRows()) === JSON.stringify([[NA, 'On', 'On'], [NB, 'Off', 'Off']]) || await mineRows(), 'A on, B off');

@@ -222,7 +222,9 @@ async function check(o) {
       'the preset stands in the row of the ending, which a shader does not have');
     {
       const gap = await page.evaluate(() => Math.round(document.getElementById('nxpadmsg').getBoundingClientRect().top - document.getElementById('nxpadkinds').getBoundingClientRect().bottom));
-      assert(gap <= 12, 'no empty band between the kinds and the message line: ' + gap + ' px');
+      assert(gap <= 0, 'no empty band between the kinds and the message line: ' + gap + ' px');
+      const band = await page.evaluate(() => Math.round(document.getElementById('nxpadlist').getBoundingClientRect().top - document.getElementById('nxpadkinds').getBoundingClientRect().bottom));
+      assert(band <= 16, 'between the kinds and the list only the message line, 16 px: ' + band + ' px');
     }
     tops.push(['shaders', await listTop()]);
     await page.click('#nxpadkinds [data-k="inputs"]');
