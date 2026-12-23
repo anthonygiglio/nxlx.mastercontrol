@@ -94,6 +94,9 @@
   // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
   // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
   var asked = 0;
+  // Answers are numbered in the order they come back (heard): "connected again" and "pads could not be read" are
+  // put in order by these numbers, never by the clock, so two in the same millisecond keep their order.
+  var heard = 0;
   // ms, if given: a request the node has not answered in that time is given up, and is answered as a lost connection.
   // keep: a POST that changes nothing a read shows (the Strobe's hold and its renewals, five a second), so the reads
   // asked before it are still drawn.
@@ -117,7 +120,7 @@
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
-        if (S.away) { S.away = false; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
+        if (S.away) { S.away = false; S.backAt = ++heard; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
         if (r.status === 401) toClassic();
         return { ok: r.ok, status: r.status, data: data || {} };
       });
@@ -734,12 +737,22 @@
   // leaves free. Less, Escape and a tap anywhere else close it; a tap on the pads or FX that closes it does nothing
   // else, so a pad under the finger is not played by it, while the strip, the tabs and that line act at once (D164).
   function morePlace() {
-    var now = $('nxnow'), at = $('nxpadbox').getClientRects().length ? $('nxpadbox') : $('nxm-fx');
-    $('nxmorebox').style.setProperty('--nx-moretop', Math.round(at.getBoundingClientRect().top - now.getBoundingClientRect().top) + 'px');
+    var now = $('nxnow'), box = $('nxmorebox'), pads = $('nxpadbox').getClientRects().length > 0, at = pads ? $('nxpadbox') : $('nxm-fx');
+    box.style.setProperty('--nx-moretop', Math.round(at.getBoundingClientRect().top - now.getBoundingClientRect().top) + 'px');
+    box.style.removeProperty('--nx-moremin');
+    // (a row of pads the box covers in part is covered whole, so no pad's name shows under its edge (a tablet upright
+    // has tall pads): the box is made as tall as the foot of the lowest pad it reaches. The pads do not move)
+    if (!pads || box.hidden || !box.getClientRects().length) return;
+    var b = box.getBoundingClientRect(), low = b.bottom;
+    Array.prototype.forEach.call($('nxpads').children, function (p) {
+      var r = p.getBoundingClientRect();
+      if (r.height && r.top < b.bottom - 0.5 && r.bottom > low) low = r.bottom;
+    });
+    if (low > b.bottom + 0.5) box.style.setProperty('--nx-moremin', Math.ceil(low - b.top) + 'px');
   }
   function moreSet(open, focus) {
-    if (open) morePlace();
     $('nxmorebox').hidden = !open;
+    if (open) morePlace();
     $('nxmore').setAttribute('aria-expanded', open ? 'true' : 'false');
     setText($('nxmore'), open ? 'Less' : 'More');
     if (focus) $('nxmore').focus({ preventScroll: true });
@@ -789,8 +802,52 @@
   var NDI_PAD_GUEST = 'This pad plays an NDI source. Ask an operator to start it.';
   var RENDER_PAD_GUEST = 'This pad cues a render node. Ask an operator to start it.';
   var PADS_UNREAD = 'Pads could not be read. Trying again.';
-  var P = { banks: [], ndi: {}, render: {}, bank: 0, sheet: null, holding: null, failed: false };
-  function padsGot(d) { P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {}; if (P.bank >= P.banks.length) P.bank = 0; }
+  var P = { banks: [], ndi: {}, render: {}, thumbs: {}, bank: 0, sheet: null, holding: null, failed: false };
+  function padsGot(d) {
+    P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {};
+    P.thumbs = d.thumbs && typeof d.thumbs === 'object' ? d.thumbs : {};
+    if (P.bank >= P.banks.length) P.bank = 0;
+    picRetry();
+  }
+  // The picture of a clip or a still (D166). The node makes them by itself, one at a time, and names the ones it has
+  // made with a key (GET /api/pads `thumbs`, GET /api/media `thumb` of each file); the address carries that key, so
+  // the browser keeps the picture and asks again only for a file that changed. A picture is put over the whole of
+  // its holder, under its words, and shown once it has loaded: it takes no room, so one that comes late moves
+  // nothing, and one that does not load is taken away and leaves the plain tile: it is asked for once more after the
+  // next read of a list (the node may have made it since), then not again while the page is open.
+  // A failure is counted once per address and list read, so the same clip on two pads still gets its one more try.
+  var PIC_BAD = {};                         // address -> {n: list reads it did not load in, read: the last of them, wait}
+  var picReads = 0;                         // list reads so far
+  function picRetry() {
+    picReads++;
+    Object.keys(PIC_BAD).forEach(function (src) { if (PIC_BAD[src].n < 2) PIC_BAD[src].wait = false; });
+  }
+  function thumbSrc(file, key) {
+    return file && typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? '/api/media/thumb?name=' + encodeURIComponent(file) + '&v=' + key : '';
+  }
+  function picSet(holder, src) {
+    var bad = src ? PIC_BAD[src] : null, want = bad && (bad.n >= 2 || bad.wait) ? '' : src;
+    if ((holder.getAttribute('data-pic') || '') === want) return;
+    holder.setAttribute('data-pic', want);
+    var old = holder.querySelector('img.nx-thumb');
+    if (old) old.remove();
+    holder.classList.remove('nx-pic');
+    if (!want) return;
+    var img = el('img', 'nx-thumb', null, { alt: '', 'aria-hidden': 'true', draggable: 'false', decoding: 'async' });
+    img.addEventListener('load', function () { if (img.parentNode === holder) holder.classList.add('nx-pic'); });
+    img.addEventListener('error', function () {
+      var was = PIC_BAD[src];
+      if (!was || was.read !== picReads) PIC_BAD[src] = { n: (was ? was.n : 0) + 1, read: picReads, wait: true };
+      if (img.parentNode === holder) { img.remove(); holder.classList.remove('nx-pic'); holder.setAttribute('data-pic', ''); }
+    });
+    img.src = src;
+    holder.insertBefore(img, holder.firstChild);
+  }
+  function picBox(file, key) {             // the picture's own box at the start of a row of clips or stills
+    var box = el('span', 'nx-lt', null, { 'aria-hidden': 'true' });
+    picSet(box, thumbSrc(file, key));
+    return box;
+  }
   function padShader(pad) { return !pad.file && typeof pad.shader === 'string' && pad.shader ? pad.shader : ''; }
   function padNdi(pad) { return !pad.file && !padShader(pad) && typeof pad.ndi === 'string' && /^[0-9a-f]{12}$/.test(pad.ndi) ? pad.ndi : ''; }
   function padRender(pad) { return !pad.file && !padShader(pad) && !padNdi(pad) && pad.render && typeof pad.render === 'object' && /^[0-9a-f]{8}$/.test(pad.render.node || '') ? pad.render : null; }
@@ -903,8 +960,11 @@
     var none = !pads.length, note = $('nxpadsnote');
     note.hidden = !(P.failed && none);
     setText(note, P.failed && none ? PADS_UNREAD : '');
-    if (P.failed && !none && !P.saidFailed) say(PADS_UNREAD, true);
-    P.saidFailed = P.failed;
+    // (said once a fault; not while the node cannot be reached, as that line says more, and not for a read that failed
+    // before the node was back, so "Connected again." stays; a fault that goes on after it is said at its next read)
+    if (S.away) P.saidFailed = false;
+    if (P.failed && !none && !P.saidFailed && !S.away && P.failedAt > (S.backAt || 0)) { say(PADS_UNREAD, true); P.saidFailed = true; }
+    if (!P.failed) P.saidFailed = false;
     var cap = $('nxpadscap'), capText = mayAssign() ? 'Pads · hold to assign' : 'Pads';
     if (cap.textContent !== capText) {
       cap.textContent = '';
@@ -942,6 +1002,7 @@
       var btn = box.children[i];
       if (!btn) return;
       var on = !padEmpty(pad) && padPlaying(pad, pl), label = btn.getAttribute('data-says') + (on ? ', playing' : '') + (mayAssign() ? '. Hold to assign.' : '.');
+      picSet(btn, pad.file ? thumbSrc(pad.file, P.thumbs[pad.file]) : '');      // a clip or a still only: a shader, NDI and a cue keep the plain tile
       btn.classList.toggle('nx-on', on);
       if (btn.getAttribute('aria-pressed') !== (on ? 'true' : 'false')) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
@@ -960,7 +1021,7 @@
     return api('GET', '/api/pads').then(function (r) {
       padsAsked = false;
       if (r.ok) { P.failed = false; padsGot(r.data); }
-      else if (r.status !== 401) P.failed = true;     // (401: on its way to the classic panel)
+      else if (r.status !== 401) { P.failed = true; P.failedAt = ++heard; }     // (401: on its way to the classic panel)
       drawPads();
       if (L.item) drawItem();             // the menus of Add to a pad
     });
@@ -996,8 +1057,9 @@
     if (k === 'clips' || k === 'stills') {
       if (!s.media) return 'Loading the files...';
       if (!s.media.ok) return sentence(s.media.data.error || 'The files could not be read') + '.';
-      var files = (s.media.data.files || []).filter(function (f) { return IMAGE.test(f) === (k === 'stills'); });
-      return files.length ? files.map(function (f) { return { id: f, name: stem(f), meta: base(f) }; }) : k === 'stills' ? 'No stills on the node yet.' : 'No clips on the node yet.';
+      var files = (s.media.data.files || []).filter(function (f) { return IMAGE.test(f) === (k === 'stills'); }), pics = {};
+      (Array.isArray(s.media.data.details) ? s.media.data.details : []).forEach(function (d) { if (d && d.thumb) pics[d.name] = d.thumb; });
+      return files.length ? files.map(function (f) { return { id: f, name: stem(f), meta: base(f), pic: pics[f] || '' }; }) : k === 'stills' ? 'No stills on the node yet.' : 'No clips on the node yet.';
     }
     if (k === 'shaders') {
       if (!s.shaders) return 'Loading the shaders...';
@@ -1055,6 +1117,7 @@
     rows.forEach(function (x, at) {
       var on = !!s.pick && s.pick.kind === s.kind && s.pick.id === x.id, here = !!was && was.kind === s.kind && was.id === x.id;
       var row = el('button', 'nx-row' + (on ? ' nx-sel' : ''), null, { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'data-id': x.id, disabled: x.off ? '' : null });
+      if (x.pic !== undefined) row.appendChild(picBox(x.id, x.pic));
       row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
       row.appendChild(here ? el('span', 'nx-chip nx-on', 'On this pad') : el('span', 'nx-chev', on ? 'Selected' : 'Select'));
       row.addEventListener('click', function () {
@@ -1073,7 +1136,7 @@
     var got = function (r) { if (P.sheet === s) { s[key] = r; drawSheet(); } };
     if (key === 'shaders') api('GET', '/api/shaders').then(got);
     else if (key === 'ndi') api('GET', '/api/ndi').then(got);
-    else api('GET', '/api/media').then(got);
+    else api('GET', '/api/media').then(function (r) { if (r.ok) picRetry(); got(r); });
   }
   function padSheetOpen(b, i, from, key) {
     var pad = ((P.banks[b] || {}).pads || [])[i];
@@ -1953,7 +2016,7 @@
     if (L.asked) { L.again = true; if (said) L.againSaid = said; return; }
     L.asked = true;
     L.again = false;
-    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
+    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; if (r.ok) picRetry(); }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
       api('GET', '/api/inputs', null, LIB_MS).then(function (r) { L.inputs = r; })];
     if (canLive()) asks.push(api('GET', '/api/ndi', null, LIB_MS).then(function (r) { L.ndi = r; }));
     else L.ndi = null;
@@ -2045,7 +2108,7 @@
     $('nxstoreline').title = sl[1];
     $('nxstoreline').className = 'nx-m' + (sl[2] ? ' ' + sl[2] : '');
     var rows = libRows(k), list = $('nxliblist');
-    var key = JSON.stringify([k, rows.map(function (x) { return [x.key, x.name, x.meta, x.note, x.off, !x.note && libPlaying(x, pl)]; })]);
+    var key = JSON.stringify([k, rows.map(function (x) { return [x.key, x.name, x.meta, x.note, x.off, !x.note && libPlaying(x, pl), x.raw && x.raw.thumb]; })]);
     if (list.getAttribute('data-key') === key) return;
     var at = document.activeElement, focused = at && at.parentNode === list ? at.getAttribute('data-key') : null;
     list.setAttribute('data-key', key);
@@ -2054,6 +2117,7 @@
       if (x.note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [x.note]])); list.appendChild(line); return; }
       var on = libPlaying(x, pl);
       var row = el('button', 'nx-row', null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
+      if (x.kind === 'clips' || x.kind === 'stills') row.appendChild(picBox(x.id, x.raw && x.raw.thumb));
       row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
       row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
       row.addEventListener('click', function () { itemOpen(x, row); });

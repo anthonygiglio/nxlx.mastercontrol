@@ -237,4 +237,5 @@ signal.signal(signal.SIGTERM, _end)
 try:
     httpd.serve_forever()
 finally:
+    api.thumbs.stop()           # the thumbnails' worker and the mpv it may be running (D166)
     player.stop()

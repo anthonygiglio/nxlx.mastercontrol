@@ -300,6 +300,7 @@ class Api:
         self.request = threading.local()    # what the server knows about the request being handled on this thread: .secure
         self._last_play = None    # the body of the last play of Source 1 (a clip, a pad, a list...), in memory only, never saved: Play after Stop
         self.capture = None       # Capture or None (live input from a USB capture device)
+        self.thumbs = None        # thumbs.Thumbs or None (D166): the pictures of clips and stills; set in server.build
         self.ndi = None           # ndi.Input or None (the NDI helper's client; D62)
         self.ndisc = None         # ndiscovery.Manager or None (the NDI discovery server's supervisor; D85)
         self._ndi_loading = threading.local()     # .on while this thread loads the NDI pipe itself
@@ -1211,6 +1212,16 @@ class Api:
                     details.append({"name": name, "size": st.st_size, "modified": int(st.st_mtime)})
                 except OSError:
                     pass
+        if self.thumbs is not None and self.thumbs.enabled:     # D166: the key of each picture that is made, for its address
+            made = {}
+            for d in details:
+                t = self.thumb_token(d["name"], root)
+                if t:
+                    d["thumb"] = made[d["name"]] = t
+            for g in groups or ():
+                for f in g["files"]:
+                    if f["name"] in made:
+                        f["thumb"] = made[f["name"]]
         out = {"files": [d["name"] for d in details], "details": details, "free": self._free_at(root),
                "max_upload": MAX_UPLOAD_BYTES, "usb": self.usb_drives(), "media_drive": media_drive,
                "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb"}
@@ -1489,6 +1500,36 @@ class Api:
         finally:
             self._upload_lock.release()
 
+    def thumb_token(self, name, root=None):
+        """The key of the thumbnail of the clip or still `name` (D166) when it is made, else None (and it is asked for)."""
+        if self.thumbs is None or not self.thumbs.enabled or not self._thumb_kind(name):
+            return None
+        try:
+            return self.thumbs.token(os.path.realpath(self.resolve_media(name, os.path.realpath(root) if root else None)))
+        except ApiError:
+            return None
+
+    @staticmethod
+    def _thumb_kind(name):
+        return isinstance(name, str) and name.lower().endswith(VIDEO_EXTENSIONS + IMAGE_EXTENSIONS)
+
+    def media_thumb(self, name):
+        """(jpeg bytes, key) of the thumbnail of a clip or a still of the media library (GET /api/media/thumb, D166).
+        The name is resolved as a play is (resolve_media): only a file of the media folder, never a path outside it."""
+        if self.thumbs is None or not self.thumbs.enabled:
+            raise ApiError(404, "this node makes no thumbnails")
+        if not self._thumb_kind(name):
+            raise bad("only clips and stills have thumbnails")
+        path = os.path.realpath(self.resolve_media(name))
+        got = self.thumbs.read(path)
+        if got is None:
+            raise ApiError(404, "no thumbnail yet")
+        return got
+
+    def _thumb_forget(self, path):
+        if self.thumbs is not None:
+            self.thumbs.forget(os.path.realpath(path))
+
     def graphics_thumb(self, name):
         try:
             return self.graphics.thumbnail(name)
@@ -1634,10 +1675,12 @@ class Api:
             root = os.path.realpath(self._media_now()[0])
             path = self._real_media_file(name, root)
             using = self._pads_using(name, os.path.realpath(path), root)       # counted before the file is gone
+            real = os.path.realpath(path)
             try:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
+            self._thumb_forget(real)            # its thumbnail goes with it (D166)
         return {"deleted": name, "pads_using": len(using)}
 
     def rename_media(self, body, device, client):
@@ -1674,6 +1717,7 @@ class Api:
             else:
                 os.unlink(src)
             self._fsync_dir(os.path.dirname(dst))
+            self._thumb_forget(src)             # the new name gets a thumbnail of its own (D166)
         answer = folder + "/" + new if folder is not None else new
         with self.settings.lock:  # pads that used the old name follow the file, each in its own spelling
             for b, i in using:
@@ -1690,6 +1734,16 @@ class Api:
         "from"}}}. A pad stores the id alone (D62); a Guest, who has no NDI page, gets no such list and no addresses
         (he sees a pad's label like anyone, and the editor fills it with the source's name)."""
         out = {"banks": self.settings.data["pads"]["banks"]}
+        if self.thumbs is not None and self.thumbs.enabled:
+            # D166: {file: key} for each clip or still of a pad whose thumbnail is made (a Guest sees them too: the
+            # pads show them). The rest are asked for, and come in a later answer.
+            thumbs, root = {}, os.path.realpath(self._media_now()[0])
+            for b in out["banks"]:
+                for p in b.get("pads", []):
+                    f = p.get("file") if isinstance(p, dict) else None
+                    if f and f not in thumbs:
+                        thumbs[f] = self.thumb_token(f, root)
+            out["thumbs"] = {f: t for f, t in thumbs.items() if t}
         if not policy.is_guest(device):
             from . import ndi as ndi_mod
             held = {self.pad_ndi(p) for b in out["banks"] for p in b["pads"]} - {None}
