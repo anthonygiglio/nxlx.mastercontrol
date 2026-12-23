@@ -577,7 +577,7 @@ jobs:
 
   panel-ui:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45       # about thirty now that the new panel is driven too (28m40s on 2026-12-22)
+    timeout-minutes: 45       # the classic panel; the new panel's checks are in panel-next-ui (D163)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -617,6 +617,34 @@ jobs:
           name: ui-mockups
           path: ${{ runner.temp }}/ui-mockups/
           if-no-files-found: warn
+      - uses: ./.github/actions/apt-cache-save
+        if: always()   # also when the job failed, so the packages already downloaded are kept
+        with:
+          packages: mpv
+
+  # The new panel (D155 to D163): every tests/ui/next-*.js check against a harness of its own, beside panel-ui (D163)
+  panel-next-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: ./.github/actions/apt-cache
+        with:
+          packages: mpv
+      - name: Install mpv and a browser
+        timeout-minutes: 10
+        run: |
+          tools/ci-apt.sh mpv
+          mkdir /tmp/pw && cd /tmp/pw && npm init -y >/dev/null && npm install playwright@1.56.1 pngjs@7.0.0
+          npx playwright install --with-deps chromium
+      - name: Drive the new panel in a browser
+        run: NODE_PATH=/tmp/pw/node_modules node tests/ui/panel-next.test.js
       - uses: ./.github/actions/apt-cache-save
         if: always()   # also when the job failed, so the packages already downloaded are kept
         with:

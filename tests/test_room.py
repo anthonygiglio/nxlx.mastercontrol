@@ -98,10 +98,21 @@ class ValidateTest(unittest.TestCase):
                     {"group": "all", "power": "off", "sound": "mute"}, "all"):
             self.refused({"scenes": [self.scene(groups=[row])]})
 
+    def test_a_scene_plays_any_pad_of_a_bank(self):
+        # D163: the new panel's preset lists every pad that holds something, pads 13 to 16 among them (D156), so a
+        # scene takes every pad a bank has, by the node's own count, and no pad past it
+        from mctl.settings import PADS_PER_BANK
+        self.assertEqual(PADS_PER_BANK, 16)
+        for pad in ([0, 0], [0, 11], [0, 12], [2, PADS_PER_BANK - 1]):
+            box = room.validate({"scenes": [self.scene(box={"action": "pad", "pad": pad})]})["scenes"][0]["box"]
+            self.assertEqual(box, {"action": "pad", "pad": pad})
+        for pad in ([0, PADS_PER_BANK], [0, -1], [10, 0]):
+            self.refused({"scenes": [self.scene(box={"action": "pad", "pad": pad})]})
+
     def test_the_box_does_only_what_is_on_the_list(self):
         self.assertEqual(sorted(room.BOX), ["blackout", "file", "leave", "pad", "stop", "stream", "vibes", "vibes_stop"])
         for box in ({"action": "reboot"}, {"action": "file", "file": "../etc/passwd"}, {"action": "file", "file": "notes.txt"},
-                    {"action": "file", "file": "a.mp4", "loop": "yes"}, {"action": "pad", "pad": [0]}, {"action": "pad", "pad": [0, 12]},
+                    {"action": "file", "file": "a.mp4", "loop": "yes"}, {"action": "pad", "pad": [0]}, {"action": "pad", "pad": [0, 16]},
                     {"action": "pad", "pad": [True, 1]}, {"action": "stream"}, {"action": ["stop"]}, "stop"):
             self.refused({"scenes": [self.scene(box=box)]})
         ok = room.validate({"scenes": [self.scene(box={"action": "file", "file": "a.mp4", "extra": 1})]})["scenes"][0]["box"]

@@ -34,6 +34,7 @@ import uuid
 
 from . import locks, projector as projector_mod
 from .api import ApiError, MEDIA_EXTENSIONS, bad, valid_ref
+from .settings import PADS_PER_BANK
 
 MAX_GROUPS = 8
 MAX_SCENES = 24
@@ -74,7 +75,7 @@ def _box_file(b):
 def _box_pad(b):
     pad = b.get("pad")
     if (not isinstance(pad, list) or len(pad) != 2 or not all(isinstance(x, int) and not isinstance(x, bool) for x in pad)
-            or not (0 <= pad[0] <= 9 and 0 <= pad[1] <= 11)):
+            or not (0 <= pad[0] <= 9 and 0 <= pad[1] < PADS_PER_BANK)):      # every pad of a bank (D156, D163)
         raise RoomError("pad must be [bank, index]")
     return {"pad": list(pad)}
 

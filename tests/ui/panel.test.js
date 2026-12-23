@@ -6501,48 +6501,8 @@ function startServer(env) {          // env: more for the harness's environment 
       await page.setViewportSize({ width: 1280, height: 800 });
     }
 
-    {
-      // The new panel beside this one (D155, tests/ui/next-frame.js): the switch in Setup and the way back, the four tabs,
-      // the node button, the strip. On pages of its own, with this device's cookies, so this page is where it was.
-      await require('./next-frame').check({ browser, base, cookies: await page.context().cookies() });
-      console.log('new panel frame: the switch, the tabs, the node button, the strip');
-    }
-
-    {
-      // Play of the new panel, the Live page (D156 to D158, tests/ui/next-live.js): the Now panel with More, banks of 16 pads,
-      // tap and hold, the source selector, a real Guest. It puts back the pads, the transition and the volume it changed.
-      await require('./next-live').check({ browser, base, cookies: await page.context().cookies() });
-      console.log('new panel Play: the Now panel, 16 pads a bank, tap and hold, the source selector, a Guest');
-    }
-
-    {
-      // Play of the new panel, the FX page (D160, tests/ui/next-fx.js): the slots the node reports, a slot's popup, On and
-      // Off as Mix 0, Clear slot with its question, the chain faked as the New renderer's, the Strobe, a real Guest. It
-      // takes its effect off and puts back the Strobe's settings and the guests' lock.
-      await require('./next-fx').check({ browser, base, cookies: await page.context().cookies() });
-      console.log('new panel Play, FX: the slots, the popup, Mix, Clear slot, the chain, the Strobe, a Guest');
-    }
-
-    {
-      // The Library of the new panel (D159, tests/ui/next-library.js): the kinds, Add at the top, an item over the whole
-      // panel, Play now, Add to a pad, Rename, Delete with its question, a real Guest. It deletes only the file it added,
-      // and puts back the pad and the transition it changed.
-      await require('./next-library').check({ browser, base, cookies: await page.context().cookies() });
-      console.log('new panel Library: the kinds, Add, an item, Play now, Add to a pad, Rename, Delete, a Guest');
-    }
-
-    {
-      // Control of the new panel (D161, tests/ui/next-control.js): what needs attention, the presets, each projector's On
-      // and Off on the fake projectors, All on, All off with its question, a refusal, remote support, an Operator and a
-      // real Guest. It removes its projectors, group and presets, and puts back the modules and the guests' lock.
-      await require('./next-control').check({ browser, base, cookies: await page.context().cookies(), ports: info.projector_ports });
-      console.log('new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles');
-      // Setup of the new panel, its Basics (D162, tests/ui/next-setup-basics.js): the two lists, Startup, Schedule, Updates
-      // and System, the questions in place, the roles. It puts back the schedule, the start-up setting, the modules, its
-      // devices and the guests' lock; the network is never touched.
-      await require('./next-setup-basics').check({ browser, base, cookies: await page.context().cookies() });
-      console.log('new panel Setup: Basics and Advanced, Startup, Schedule, Updates, System, the questions, the roles');
-    }
+    // The new panel (D155 to D163, the tests/ui/next-*.js checks) has its own entry point and CI job:
+    // tests/ui/panel-next.test.js in panel-next-ui, so neither job comes near its time limit.
 
     {
       // A file of the page that the box does not deliver (D68, tests/ui/delivery.js): asked for again, and said when it

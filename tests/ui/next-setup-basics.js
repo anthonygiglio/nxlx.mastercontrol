@@ -152,7 +152,7 @@ async function check(o) {
     assert.strictEqual(lists.folds, 0, 'nothing in Setup opens or closes: Advanced is in plain view');
     assert(lists.basics.concat(lists.advanced).every((r) => r[3]), 'every row is shown');
     const built = lists.basics.filter((r) => r[1] === 'BUTTON').map((r) => r[0]);
-    assert.deepStrictEqual(built, ['Schedule', 'Startup', 'Updates', 'System'], 'the pages built here');
+    assert.deepStrictEqual(built, BASICS, 'every Basics row is a page here (D163: tests/ui/next-setup-basics-2.js holds the four that had been classic)');
     assert(lists.basics.filter((r) => r[1] === 'A').every((r) => /^\/#classic=[a-z]+$/.test(r[2])), 'the other Basics open their classic page');
     assert(lists.advanced.every((r) => r[1] === 'A' && /^\/#classic=[a-z/]+$/.test(r[2]) && r[4] === 'Classic'), 'every Advanced row opens its classic page and says so');
     assert.strictEqual(await page.textContent('#nxclassic b'), 'Classic panel', 'the Classic panel row stays');
@@ -655,7 +655,8 @@ async function check(o) {
       try {
         await pg.goto(base + '/next.html#setup');
         await ready(pg);
-        await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['schedule', 'false'], ['startup', 'false'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'an Operator: no Updates');
+        // (Projectors and Presets: their features are off on this node, which an Operator does not switch on; the network is the Owner's)
+        await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['projectors', 'true'], ['presets', 'true'], ['schedule', 'false'], ['access', 'false'], ['startup', 'false'], ['network', 'true'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'an Operator: no Updates');
         await pg.click('#nxset-updates', { force: true });   // (aria-disabled: it takes the tap, to say why)
         await says('Updates are installed by the owner.', 5000, pg);
         assert.strictEqual(await pg.isVisible('#nxpg-updates'), false);
@@ -761,10 +762,10 @@ async function check(o) {
       try {
         await pg.goto(base + '/next.html#setup');
         await ready(pg);
-        await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['schedule', 'true'], ['startup', 'true'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'a Guest: System only');
+        await until(async () => JSON.stringify(await rowState(pg)) === JSON.stringify([['projectors', 'true'], ['presets', 'true'], ['schedule', 'true'], ['access', 'true'], ['startup', 'true'], ['network', 'true'], ['updates', 'true'], ['system', 'false']]) || await rowState(pg), 'a Guest: System only');
         await pg.click('#nxset-startup', { force: true });
         assert.match(await status(pg), /^Ask an operator: startup is set by staff\.$/);
-        // a Classic row this role does not open stays in place, greyed, and says why; one every device has opens
+        // a row this role does not open stays in place, greyed, and says why; a Classic row every device has opens
         assert.deepStrictEqual([await pg.getAttribute('#nxset-network', 'aria-disabled'), await pg.getAttribute('#nxadv-output', 'aria-disabled')], ['true', 'false']);
         await pg.click('#nxset-network', { force: true });
         await says('The owner sets the network.', 5000, pg);

@@ -348,6 +348,28 @@
       if (after) after(d); else render();
     });
   }
+  // A visit from the new panel (D163): one way back to it, for that visit only. A session of the classic panel opened
+  // any other way has no such line.
+  function visitBanner() {
+    if (!S.visit) return null;
+    return h('div', { class: 'support-banner visit-banner', id: 'visitbar', role: 'status' },
+      h('span', { text: 'Opened from the new panel.' }),
+      h('a', { class: 'btn small', id: 'visitback', href: '/next.html#setup', text: 'Back to the new panel', onclick: visitLeave }));
+  }
+  // Came from the new panel in this tab: back in this tab's history to where it was, past this visit's own steps,
+  // rather than a new step on top (and the address itself if the history has no such step)
+  function visitLeave(e) {
+    if (!S.visitBack) return;
+    e.preventDefault();
+    S.visitLeaving = true;
+    visitStep();
+  }
+  function visitStep() {
+    clearTimeout(S.visitTimer);
+    S.visitTimer = setTimeout(function () { location.href = '/next.html#setup'; }, 1500);
+    history.back();
+  }
+  window.addEventListener('pagehide', function () { clearTimeout(S.visitTimer); S.visitLeaving = false; });
   function tzBanner() {
     if (!tzMismatch() || tzSkipped()) return null;
     var b = browserZone();
@@ -9450,7 +9472,7 @@
     S.menu = menuKey();
     markArea();
     // (one message line for the whole build, above its columns: say() writes to the first it finds)
-    app.appendChild(h('div', { class: 'shell wsp', id: 'wsp' }, supportBanner(), tzBanner(),
+    app.appendChild(h('div', { class: 'shell wsp', id: 'wsp' }, supportBanner(), visitBanner(), tzBanner(),
       h('div', { class: 'frame' }, c.head, c.side, c.sub,
         h('main', { class: 'ws', id: 'wsmain', 'data-screen': c.key, tabindex: -1 },
           h('div', { id: 'msg', class: 'msg' + (S.msgErr ? ' err' : ''), role: 'status', text: S.msg }), desk),
@@ -9507,8 +9529,13 @@
     // and the choice of panel is kept, so the node's address still opens the new panel. A page this device does not
     // have opens the Setup index.
     var visit = /^#classic=([a-z]+(?:\/[a-z]+)?)$/.exec(location.hash);
-    if (visit) history.replaceState(null, '', location.pathname);
+    if (visit) {
+      history.replaceState(null, '', location.pathname);
+      S.visit = visit[1];
+      try { S.visitBack = sessionStorage.getItem('mctl.visit') === '1'; sessionStorage.removeItem('mctl.visit'); } catch (e) { S.visitBack = false; }
+    }
     window.addEventListener('popstate', function (e) {     // the phone's back gesture: from a page of Setup to the index
+      if (S.visitLeaving) { visitStep(); return; }         // (on the way back to the new panel: through this visit's steps)
       if (!S.device) return;
       var id = (e.state && e.state.sys) || null;
       if (id) { S.tab = 'system'; S.sys = id; S.msg = ''; S.sysFrom = null; }       // (the ids are those of the old System pages; render() finds the page that is a column of an area)

@@ -223,8 +223,9 @@ class SixteenTest(ServerBase):
 
     def test_every_controller_still_counts_twelve_pads_a_bank(self):
         """No mapping moved: what a controller's number 13 played before D156 it plays now (pad 1 of bank B). MIDI, DMX,
-        a Room scene and the autostart do not reach pads 13 to 16 until their layouts are drawn again; OSC passes the
-        pad's number on as it always did, so the numbers the node used to refuse now play the fourth row."""
+        and DMX do not reach pads 13 to 16 until their layouts are drawn again; a Room scene and the autostart take every
+        pad of a bank (D163: the new panel's preset lists them all); OSC passes the pad's number on as it always did, so
+        the numbers the node used to refuse now play the fourth row."""
         notes = {e["number"]: (e["bank"], e["index"]) for e in midi.builtin_map() if e["kind"] == "note" and e["action"] == "pad"}
         self.assertEqual((notes[36], notes[47], notes[48], notes[71]), ((0, 0), (0, 11), (1, 0), (2, 11)))
         self.assertEqual(len(notes), 36)
@@ -237,9 +238,11 @@ class SixteenTest(ServerBase):
             self.assertIn('{"pad": [pad // 12, pad % 12]}', f.read(), "the DMX pad channel: 36 pads, 12 a bank")
         self.assertEqual((dmx.PAD_STEP, dmx.PADS), (6, 36))
         self.assertEqual([dmx.pad_of(v) for v in (5, 6, 77, 78, 221, 222)], [None, 0, 11, 12, 35, None], "value 78 is pad 13 of 36: bank B, pad 1")
+        # (a Room scene's pad is any pad of a bank since D163, as the new panel's preset lists every pad that holds
+        # something; tests/test_room.py holds its limits)
+        self.assertEqual(room._box_pad({"pad": [0, 12]}), {"pad": [0, 12]})
         with self.assertRaises(room.RoomError):
-            room._box_pad({"pad": [0, 12]})
-        self.assertEqual(room._box_pad({"pad": [0, 11]}), {"pad": [0, 11]})
+            room._box_pad({"pad": [0, settings.PADS_PER_BANK]})
         # (the pad that plays at power-up is no controller: the Startup menu lists every pad that holds something, so
         # it takes all 16; tests/test_autostart.py holds its limits)
         self.assertEqual(autostart.validate({"mode": "pad", "pad": [0, 15]}, self.settings.data["autostart"])["pad"], [0, 15])

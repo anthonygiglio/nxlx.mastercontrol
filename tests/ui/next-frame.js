@@ -136,7 +136,7 @@ async function check(o) {
       assert.strictEqual(await page.getAttribute('#nxtab-' + tab, 'aria-selected'), 'true');
       // (Play, the Library and Control are built: tests/ui/next-live.js, next-library.js and next-control.js hold them.
       // A screen that is not built yet says so and has the way back)
-      if (line) assert(line.test(await page.textContent('#nx-' + tab + ' > .nx-note')), name + ' says what is coming: ' + await page.textContent('#nx-' + tab + ' > .nx-note'));
+      if (line) assert(line.test(await page.textContent('#nxsetnote')), name + ' says what is coming, on its list: ' + await page.textContent('#nxsetnote'));
       else if (tab === 'library') assert.strictEqual(await page.isVisible('#nxlibkinds') && await page.isVisible('#nxliblist'), true, 'the Library has its kinds and its list');
       else if (tab === 'control') assert.strictEqual(await page.isVisible('#nxneedslist') && await page.isVisible('#nxpresets') && await page.isVisible('#nxprojs'), true, 'Control has what needs attention, the presets and the projectors');
       else assert.strictEqual(await page.isVisible('#nxnow') && await page.isVisible('#nxpads'), true, 'Play has the Now panel and the pads');

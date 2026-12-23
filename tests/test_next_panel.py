@@ -101,7 +101,14 @@ class NextFilesTest(unittest.TestCase):
                                  ("GET", "/api/schedule"), ("POST", "/api/schedule"), ("GET", "/api/system"), ("POST", "/api/system/clock"),
                                  ("GET", "/api/timezone"), ("POST", "/api/timezone"), ("GET", "/api/system/update"), ("POST", "/api/system/update"),
                                  ("POST", "/api/system/update/rollback"), ("POST", "/api/player/restart"),
-                                 ("POST", "/api/access/screen"), ("POST", "/api/logout")})
+                                 ("POST", "/api/access/screen"), ("POST", "/api/logout"),
+                                 # Setup (D163): Projectors, Presets (and the streams a preset may play), Users and access, Network
+                                 ("POST", "/api/projectors"), ("POST", "/api/room"), ("GET", "/api/streams"),
+                                 ("GET", "/api/access"), ("POST", "/api/access/code"), ("POST", "/api/access/controller"),
+                                 ("GET", "/api/devices"), ("POST", "/api/devices/invite"), ("POST", "/api/devices/revoke"),
+                                 ("POST", "/api/pin/show"), ("POST", "/api/pin/rotate"), ("POST", "/api/pin/unlock"), ("POST", "/api/guests"),
+                                 ("GET", "/api/network"), ("POST", "/api/network/plan"), ("POST", "/api/network/apply"),
+                                 ("POST", "/api/network/confirm"), ("POST", "/api/network/revert"), ("POST", "/api/network/scan")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
@@ -148,10 +155,13 @@ class NextFilesTest(unittest.TestCase):
         self.assertIsNotNone(endings)
         self.assertEqual(re.findall(r'data-e="(\w+)"', sheet), re.findall(r'"(\w+)"', endings.group(1)))
         self.assertRegex(sheet, r'id="nxpadask"[^>]* hidden>')
-        # the preset row keeps its room on every kind (made invisible, never taken out), and the pads' description of
-        # the ways to the selector is in the page and shown nowhere
-        self.assertRegex(sheet, r'<label class="nx-sl nx-off" id="nxpadpresetrow" for="nxpadpreset">')
-        self.assertRegex(read("next.css"), r"\.nx-sl\.nx-off \{ visibility: hidden; \}")
+        # the preset of Shaders stands in the row of a clip's ending, which a shader does not have, so no row is kept
+        # empty between the header and the list (D163); the pads' description of the ways to the selector is in the page
+        # and shown nowhere
+        row = sheet[sheet.index('id="nxpadrow"'):sheet.index('id="nxpadask"')]
+        self.assertRegex(row, r'<label class="nx-sl" id="nxpadpresetrow" for="nxpadpreset" hidden>')
+        self.assertLess(row.index('id="nxpadpresetrow"'), row.index('id="nxpadend"'))
+        self.assertIn("$('nxpadend').hidden = s.kind === 'shaders';", read("next.js"))
         self.assertRegex(play, r'<p id="nxpadhow" hidden>Hold the pad, or open its context menu, to choose its source\.</p>')
 
     def test_the_library_has_its_kinds_add_at_the_top_and_an_item_popup(self):
@@ -171,7 +181,10 @@ class NextFilesTest(unittest.TestCase):
         add = item[item.index('id="nxitemaddrow"'):item.index('id="nxitemedit"')]
         self.assertEqual(re.findall(r'<select[^>]* id="(\w+)"', add), ["nxitembank", "nxitempad"])
         # (and in Setup: an old start script's name and a schedule entry's note, D162)
-        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxstpreset", "nxitemname", "nxscpreset", "nxsclabel"])
+        # (and the names and addresses of Setup's projectors, presets, groups and network, D163: things the node cannot know)
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxitemname",
+                                                                                 "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname"])
+        self.assertEqual(re.findall(r'<input type="password"[^>]* id="(\w+)"', text), ["nxnetpass", "nxpjpw"])
         for row in ("nxitemnamerow", "nxitemask"):
             self.assertRegex(item, r'id="%s"[^>]* hidden>' % row)
         # the delete question: the confirming Delete first, Keep last (where the opening Delete was), and two lines
@@ -240,17 +253,25 @@ class NextFilesTest(unittest.TestCase):
         self.assertNotIn("aria-expanded", setup)
         # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
         built = re.findall(r'<button type="button" class="nx-row" role="listitem" id="nxset-(\w+)" data-page="(\w+)">', setup)
-        self.assertEqual(built, [("schedule", "schedule"), ("startup", "startup"), ("updates", "updates"), ("system", "system")])
+        self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system"])
+        self.assertTrue(all(b == p for b, p in built))
         links = re.findall(r'<a class="nx-row" role="listitem" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
-        self.assertEqual(len(links), 12)
+        self.assertEqual(len(links), 8)
+        # each new page ends with one row to its classic page, for what is rare or risky there (D163)
+        more = re.findall(r'<a class="nx-row" id="(nx\w+more)" href="/#classic=([a-z]+)" data-visit>', setup)
+        self.assertEqual(more, [("nxpjmore", "projectors"), ("nxpsmore", "room"), ("nxacmore", "access"), ("nxnetmore", "network"), ("nxsymore", "health")])
         self.assertEqual({c for _, c in links}, {"Classic"})
         for page, _ in links:          # each names a classic page (or a screen of an area) that exists
             if "/" in page:
                 self.assertIn("'%s'" % page.split("/")[1], read("app.js"))
             else:
                 self.assertRegex(read("app.js"), r"\{ id: '%s'," % page)
-        for p in ("startup", "schedule", "updates", "system"):
+        for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network"):
             self.assertRegex(setup, r'<div class="nx-pg" id="nxpg-%s" hidden>' % p)
+        # the note about the preview stands on the list only, not under a page
+        self.assertEqual(setup.count('id="nxsetnote"'), 1)
+        self.assertLess(setup.index('id="nxsetlist"'), setup.index('id="nxsetnote"'))
+        self.assertLess(setup.index('id="nxsetnote"'), setup.index('id="nxsetpage"'))
         # Startup: Cancel and Save at the top, then the line kept for what they say; the options in a box that keeps its
         # room; the values the node knows (clips, pads, seconds) are menus
         st = setup[setup.index('id="nxpg-startup"'):setup.index('id="nxpg-schedule"')]
@@ -347,3 +368,80 @@ class NextServedTest(RealPanel):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SetupBasicsTwoTest(unittest.TestCase):
+    """Projectors, Presets, Users and access and Network (D163): what the files hold; the browser test holds the rest."""
+
+    def test_each_page_has_its_add_at_the_top(self):
+        text = read("next.html")
+        for page, first in (("projectors", "nxpjadd"), ("presets", "nxpsadd"), ("access", "nxactop"), ("network", "nxnettop")):
+            pg = text[text.index('id="nxpg-%s"' % page):]
+            pg = pg[:pg.index('<div class="nx-pg"') if '<div class="nx-pg"' in pg[1:] else len(pg)]
+            ids = re.findall(r' id="(\w+)"', pg)
+            self.assertEqual(ids[0], first, page + ": its Add or its actions come first, under the title")
+
+    def test_the_popups_have_cancel_and_save_at_the_top(self):
+        text = read("next.html")
+        for sheet, cancel, save in (("nxpjform", "nxpjcancel", "nxpjsave"), ("nxpjnames", "nxpjnamescancel", "nxpjnamessave"),
+                                    ("nxpsform", "nxpscancel", "nxpssave"), ("nxgpform", "nxgpcancel", "nxgpsave")):
+            part = text[text.index('id="%s"' % sheet):]
+            head = part[:part.index('</div>')]
+            self.assertIn('id="%s"' % cancel, head, sheet)
+            self.assertIn('id="%s"' % save, head, sheet)
+            self.assertLess(head.index(cancel), head.index(save))
+        part = text[text.index('id="nxpjctl"'):]
+        self.assertIn('id="nxpjctlclose"', part[:part.index('</div>\n    <div class="nx-padmsg"')])
+
+    def test_the_pin_is_shown_no_longer_than_in_the_classic_panel(self):
+        ms = lambda name: int(re.search(r"var PIN_SHOW_MS = (\d+);", read(name)).group(1))
+        self.assertEqual(ms("next.js"), ms("app.js"))
+        js = read("next.js")
+        self.assertIn("T.pinTimer = setTimeout(function () { T.pin = null; drawSetup(); }, PIN_SHOW_MS);", js)
+        self.assertNotIn("localStorage.setItem('mctl.pin", js)
+
+    def test_the_network_keeps_the_servers_revert_and_reads_a_waiting_change_each_second(self):
+        js = read("next.js")
+        self.assertIn("'/api/network/apply'", js)
+        self.assertIn("'/api/network/revert'", js)
+        self.assertIn("'/api/network/confirm'", js)
+        # (the confirmation is refused through remote support, as the node refuses it, and said before it is sent)
+        from mctl import support
+        self.assertIn(("POST", "/api/network/confirm"), support.REMOTE_DENY)
+        self.assertIn("'Not through remote support: someone at the studio confirms it.'", js)
+
+    def test_names_take_what_the_node_takes_and_the_network_uses_its_terms(self):
+        from mctl import room
+        text = read("next.html")
+        for field in ("nxpsname", "nxgpname"):
+            self.assertIn('id="%s" maxlength="%d"' % (field, room.NAME_MAX), text, field)
+        for row, words in (("nxnetprefixrow", "Prefix length"), ("nxnetgwrow", "Gateway"), ("nxnetdnsrow", "DNS servers")):
+            self.assertRegex(text, r'id="%s" for="\w+" hidden><span>%s</span>' % (row, words))
+        js = read("next.js")
+        self.assertIn("['linklocal', 'Link-local (direct cable)'], ['share', 'DHCP server']", js)
+        for word in ("Router", "Name servers", "Serve addresses", "Direct cable'"):
+            self.assertNotIn(word, text + js, word)
+
+    def test_nothing_secret_stays_in_a_page_that_is_left(self):
+        js = read("next.js")
+        self.assertIn("function pgLeave() { pgHideAll(); acForget(); }", js)
+        self.assertIn("['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });", js)
+        self.assertIn("window.addEventListener('pagehide', acForget);", js)
+
+    def test_no_dialog_of_the_browser_and_no_markup_written(self):
+        js = code(read("next.js"))
+        for word in ("confirm(", "prompt(", "alert("):
+            self.assertNotRegex(js, r"(?<![\w.])" + re.escape(word), word)
+
+    def test_the_back_key_and_the_way_back_from_a_classic_visit(self):
+        js = read("next.js")
+        self.assertIn("window.addEventListener('popstate'", js)
+        self.assertIn("history[push ? 'pushState' : 'replaceState']", js)
+        app = read("app.js")
+        self.assertIn("h('a', { class: 'btn small', id: 'visitback', href: '/next.html#setup', text: 'Back to the new panel', onclick: visitLeave })", app)
+        # (a visit from the new panel goes back in this tab's history; the mark is for this tab only)
+        self.assertIn("sessionStorage.setItem('mctl.visit', '1')", js)
+        self.assertIn("S.visitBack = sessionStorage.getItem('mctl.visit') === '1'; sessionStorage.removeItem('mctl.visit');", app)
+        self.assertNotIn("localStorage.setItem('mctl.visit", js)
+        self.assertIn("S.visit = visit[1];", app)
+        self.assertRegex(app, r"supportBanner\(\), visitBanner\(\), tzBanner\(\),")

@@ -479,7 +479,9 @@
       var file = choose('Clip to play', media.map(function (n) { return [n, n]; }), b.file, function (v) { b.file = v; }, 'roomsfile');
       var loop = choose('At the end of the clip', [['1', 'Loop the clip'], ['0', 'Play it once']], b.loop ? '1' : '0', function (v) { b.loop = v === '1'; }, 'roomsloop');
       var bank = choose('Bank', (c.state.banks || []).map(function (x, i) { return [i, x.name]; }), b.bank, function (v) { b.bank = parseInt(v, 10); }, 'roomsbank');
-      var index = choose('Pad', Array.apply(null, Array(12)).map(function (_, i) { return [i, 'Pad ' + (i + 1)]; }), b.index, function (v) { b.index = parseInt(v, 10); }, 'roomspad');
+      // (every pad of a bank, as many as the node's banks have: 16 since D156)
+      var perBank = Math.max.apply(null, [12].concat((c.state.banks || []).map(function (x) { return (x.pads || []).length; })));
+      var index = choose('Pad', Array.apply(null, Array(perBank)).map(function (_, i) { return [i, 'Pad ' + (i + 1)]; }), b.index, function (v) { b.index = parseInt(v, 10); }, 'roomspad');
       var stream = choose('Stream to play', (streams || []).map(function (x) { return [x.id, x.name]; }), b.stream, function (v) { b.stream = v; }, 'roomsstream');
       function params() {
         file.hidden = loop.hidden = b.action !== 'file';
