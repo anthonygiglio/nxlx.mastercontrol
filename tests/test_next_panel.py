@@ -242,7 +242,7 @@ class NextFilesTest(unittest.TestCase):
     def test_setup_has_basics_and_advanced_in_plain_view_and_its_pages(self):
         text = read("next.html")
         setup = text[text.index('id="nx-setup"'):text.index('</main>')]
-        rows = lambda part: re.findall(r'class="nx-row" role="listitem" id="nx(?:set|adv)-(\w+)"[^>]*>\s*<span class="nx-n"><b>([^<]+)</b>',
+        rows = lambda part: re.findall(r'class="nx-row" id="nx(?:set|adv)-(\w+)"[^>]*>\s*<span class="nx-n"><b>([^<]+)</b>',
                                        setup[setup.index('id="%s"' % part):])
         basics = rows("nxbasics")[:8]
         self.assertEqual([n for _, n in basics], ["Projectors", "Presets", "Schedule", "Users and access", "Startup", "Network", "Updates", "System"])
@@ -252,10 +252,10 @@ class NextFilesTest(unittest.TestCase):
         self.assertNotIn("<details", setup)            # Advanced is not hidden or folded
         self.assertNotIn("aria-expanded", setup)
         # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
-        built = re.findall(r'<button type="button" class="nx-row" role="listitem" id="nxset-(\w+)" data-page="(\w+)">', setup)
+        built = re.findall(r'<button type="button" class="nx-row" id="nxset-(\w+)" data-page="(\w+)">', setup)
         self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system"])
         self.assertTrue(all(b == p for b, p in built))
-        links = re.findall(r'<a class="nx-row" role="listitem" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
+        links = re.findall(r'<a class="nx-row" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
         self.assertEqual(len(links), 8)
         # each new page ends with one row to its classic page, for what is rare or risky there (D163)
         more = re.findall(r'<a class="nx-row" id="(nx\w+more)" href="/#classic=([a-z]+)" data-visit>', setup)
@@ -323,7 +323,10 @@ class NextFilesTest(unittest.TestCase):
         # the fonts are the two the node serves, under the names the classic sheet uses
         self.assertEqual(sorted(re.findall(r"url\((/fonts/[^)]+)\)", css)), sorted(re.findall(r"url\((/fonts/[^)]+)\)", read("app.css"))))
         self.assertNotRegex(css, r"url\((?!/fonts/)")
-        self.assertNotIn("position: fixed", css)          # the panel is a size container: see the top of the sheet
+        # the panel is a size container (see the top of the sheet): only the panel itself and the status bar's bar,
+        # which is outside it, are pinned to the window (D164); nothing in the panel is
+        fixed = [sel.strip() for sel in re.findall(r"([^{}]+)\{[^{}]*position:\s*fixed", css)]
+        self.assertEqual(fixed, [".nx-sbar", ".nx"])
 
     def test_the_style_sheet_closes_every_block_it_opens(self):
         depth = 0
