@@ -282,11 +282,12 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 @media (min-width: 760px) { .nx .nx-seg#nxmode button { min-width: 72px; } }
 /* (how to assign is left out of the caption where its line has no room for it) */
 @media (max-width: 559px) { .nx-capmore { display: none; } }
-/* (under 380 Live and FX and the four banks take the line: the caption is kept for a screen reader only) */
-@media (max-width: 379px) {
-  .nx .nx-seg#nxmode button { min-width: 48px; }
+/* (under 440 Live, FX and Controls and the four banks take the line: the caption is kept for a screen reader only,
+      D167; under 380 the three are narrower) */
+@media (max-width: 439px) {
   .nx-hd .nx-cap#nxpadscap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+@media (max-width: 379px) { .nx .nx-seg#nxmode button { min-width: 48px; } }
 @media (min-width: 760px) and (min-aspect-ratio: 4/3) and (max-width: 999px) { .nx-capmore { display: none; } }
 #nxm-live, #nxm-live > .nx-hd { display: contents; }
 .nx-hd .nx-cap#nxpadscap { grid-column: 2; grid-row: 2; }

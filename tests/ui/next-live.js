@@ -503,8 +503,8 @@ async function check(o) {
     assert.strictEqual(await page.textContent('#nxmore'), 'More');
     assert.deepStrictEqual(await page.evaluate(places), first, 'closing More puts everything back');
 
-    // -- Play has two pages, Live and FX (FX has its own test, next-fx.js); Live is back as it was --
-    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxmode button')).map((b) => b.textContent)), ['Live', 'FX'], 'Play has Live and FX');
+    // -- Play has three pages, Live, FX and Controls (each has its own test, next-fx.js and next-controls.js); Live is back as it was --
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxmode button')).map((b) => b.textContent)), ['Live', 'FX', 'Controls'], 'Play has Live, FX and Controls');
     await page.click('#nxmode [data-m="fx"]');
     assert.strictEqual(await page.isHidden('#nxm-live'), true);
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('.nx-mode')).filter((x) => !x.hidden).map((x) => x.id)), ['nxm-fx'], 'one page of Play is shown');
@@ -546,11 +546,11 @@ async function check(o) {
           whole: n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1,
           inBox: r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= Math.max(box.bottom, innerHeight) + 1,
           inView: r.right <= innerWidth && r.bottom <= innerHeight,
-          // (under 380 the caption is kept for a screen reader only: D164)
-          lines, cap: innerWidth >= 380 ? [c.textContent.startsWith('Pads') && c.textContent.indexOf('could') < 0, Math.round(cr.height), c.scrollWidth <= c.clientWidth] : [c.textContent.indexOf('could') < 0],
+          // (under 440 the caption is kept for a screen reader only: D164, D167)
+          lines, cap: innerWidth >= 440 ? [c.textContent.startsWith('Pads') && c.textContent.indexOf('could') < 0, Math.round(cr.height), c.scrollWidth <= c.clientWidth] : [c.textContent.indexOf('could') < 0],
         };
       });
-      assert.deepStrictEqual(got, { whole: true, inBox: true, inView: true, lines: 1, cap: w >= 380 ? [true, 16, true] : [true] }, w + 'x' + h + ': the failure reads whole on one line in the pads\' place, the caption is one whole line');
+      assert.deepStrictEqual(got, { whole: true, inBox: true, inView: true, lines: 1, cap: w >= 440 ? [true, 16, true] : [true] }, w + 'x' + h + ': the failure reads whole on one line in the pads\' place, the caption is one whole line');
       await fp.unroute('**/api/pads', fail);
       await fp.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16 && document.getElementById('nxpadsnote').hidden, null, { timeout: 3000 })
         .catch(() => { throw new Error('the pads are asked for again at the next poll'); });

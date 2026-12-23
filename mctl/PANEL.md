@@ -962,8 +962,8 @@ landscape from 760 px (a Fire tablet or an iPad on its side) the column takes th
 strip; from 1200 px the tabs are a rail of 88 px on the left and the strip keeps the foot, which keeps its own box.
 Landscape is a window at least 4 wide for 3 tall (`min-aspect-ratio: 4/3`), not `orientation`: the keyboard of an
 upright tablet of 800 x 1280 leaves it upright. A wide upright window (1200 x 1300) has the upright Play. Under 380
-the strip is 13 px with smaller gaps, the output tile is left out of the Now panel and the caption is kept for a
-screen reader only; under 760 what plays has two lines of 16 px. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
+the strip is 13 px with smaller gaps and the output tile is left out of the Now panel; under 440 the pads' caption is
+kept for a screen reader only (Live, FX and Controls and the banks take its line, D167); under 760 what plays has two lines of 16 px. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
 has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
