@@ -140,8 +140,10 @@ async function check(o) {
     assert.strictEqual(pic.headers()['content-type'], 'image/jpeg');
     assert.strictEqual(pic.headers()['cache-control'], 'private, max-age=31536000, immutable', 'a picture asked for by its key is kept');
 
-    // -- a picture that comes late moves nothing, and a missing one leaves the plain tile --
+    // -- a picture that comes late moves nothing, and a missing one leaves the plain tile; the missing still is on two
+    // pads here (the empty pad holds it for this part), and each gets its one more try --
     {
+      assert.strictEqual(await post('/api/pads', { bank: BANK, index: EMPTY, label: 'Still again', file: STILL_FILE, ending: 'loop' }), 200);
       const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
       await ctx.addCookies(cookies);
       const page = await ctx.newPage();
@@ -158,6 +160,13 @@ async function check(o) {
       await page.route('**/api/media/thumb*', slow);
       await page.goto(base + '/next.html#play');
       await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxpads .nx-pad').length === 16, null, { timeout: 10000 });
+      await page.evaluate((name) => {        // each time a pad is given the missing still's picture to load
+        window.nxStillTries = [];
+        new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach((n) => {
+          if (n.nodeType === 1 && n.matches('img.nx-thumb') && n.src.includes('name=' + encodeURIComponent(name))) window.nxStillTries.push(n.parentNode.id);
+        }))).observe(document.getElementById('nxpads'), { childList: true, subtree: true });
+      }, STILL_FILE);
+      const tries = (i) => page.evaluate((id) => window.nxStillTries.filter((t) => t === id).length, 'nxpad-' + i);
       await page.click('#nxbank button[data-bank="' + BANK + '"]');
       await page.waitForFunction((i) => !!document.querySelector('#nxpad-' + i + ' img.nx-thumb'), CLIP, { timeout: 10000 });
       const early = await page.evaluate(rects);
@@ -178,14 +187,20 @@ async function check(o) {
         await page.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16, null, { timeout: 10000 });
         await pause(800);
       };
+      const first = [await tries(STILL), await tries(EMPTY)];
+      assert(first[0] >= 1 && first[0] <= 2 && first[1] >= 1 && first[1] <= 2, 'each pad tried it once (twice if the pads were read again soon after loading): ' + first);
       await relist();
-      await until('the missing picture asked for once more after the lists were read', async () => asked.filter((n) => n === STILL_FILE).length === 2, 5000);
+      await until('the missing picture asked for once more after the lists were read', async () => asked.filter((n) => n === STILL_FILE).length >= 2, 5000);
+      await until('both pads with it tried it once more', async () => (await tries(STILL)) === 2 && (await tries(EMPTY)) === 2, 5000);
+      const once = asked.filter((n) => n === STILL_FILE).length;
       await relist();
       await relist();
-      assert.strictEqual(asked.filter((n) => n === STILL_FILE).length, 2, 'then not again while the page is open');
+      assert.strictEqual(asked.filter((n) => n === STILL_FILE).length, once, 'then not again while the page is open');
+      assert.deepStrictEqual([await tries(STILL), await tries(EMPTY)], [2, 2], 'on neither pad');
       assert.deepStrictEqual(await page.evaluate(rects), early, 'and nothing moved');
       await page.unroute('**/api/media/thumb*', slow);
       await ctx.close();
+      assert.strictEqual(await post('/api/pads', { bank: BANK, index: EMPTY, label: '', file: '', ending: 'loop' }), 200);
     }
 
     // -- one page asks the node for each picture once: drawn again (another bank and back, a list read), it comes

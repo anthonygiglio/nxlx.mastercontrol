@@ -1394,6 +1394,8 @@ def main(argv=None):
             api.leases.stop()
         if api.capture:
             api.capture.stop()
+        if api.thumbs is not None:
+            api.thumbs.stop()       # the mpv making a picture, then the index (D166)
         ndi_stop.set()
         api.sound.stop()
         if api.ndi:

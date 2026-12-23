@@ -94,6 +94,9 @@
   // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
   // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
   var asked = 0;
+  // Answers are numbered in the order they come back (heard): "connected again" and "pads could not be read" are
+  // put in order by these numbers, never by the clock, so two in the same millisecond keep their order.
+  var heard = 0;
   // ms, if given: a request the node has not answered in that time is given up, and is answered as a lost connection.
   // keep: a POST that changes nothing a read shows (the Strobe's hold and its renewals, five a second), so the reads
   // asked before it are still drawn.
@@ -117,7 +120,7 @@
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
-        if (S.away) { S.away = false; S.backAt = Date.now(); if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
+        if (S.away) { S.away = false; S.backAt = ++heard; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
         if (r.status === 401) toClassic();
         return { ok: r.ok, status: r.status, data: data || {} };
       });
@@ -812,8 +815,11 @@
   // its holder, under its words, and shown once it has loaded: it takes no room, so one that comes late moves
   // nothing, and one that does not load is taken away and leaves the plain tile: it is asked for once more after the
   // next read of a list (the node may have made it since), then not again while the page is open.
-  var PIC_BAD = {};                         // address -> {n: times it did not load, wait: until the next list read}
+  // A failure is counted once per address and list read, so the same clip on two pads still gets its one more try.
+  var PIC_BAD = {};                         // address -> {n: list reads it did not load in, read: the last of them, wait}
+  var picReads = 0;                         // list reads so far
   function picRetry() {
+    picReads++;
     Object.keys(PIC_BAD).forEach(function (src) { if (PIC_BAD[src].n < 2) PIC_BAD[src].wait = false; });
   }
   function thumbSrc(file, key) {
@@ -830,7 +836,8 @@
     var img = el('img', 'nx-thumb', null, { alt: '', 'aria-hidden': 'true', draggable: 'false', decoding: 'async' });
     img.addEventListener('load', function () { if (img.parentNode === holder) holder.classList.add('nx-pic'); });
     img.addEventListener('error', function () {
-      PIC_BAD[src] = { n: (PIC_BAD[src] ? PIC_BAD[src].n : 0) + 1, wait: true };
+      var was = PIC_BAD[src];
+      if (!was || was.read !== picReads) PIC_BAD[src] = { n: (was ? was.n : 0) + 1, read: picReads, wait: true };
       if (img.parentNode === holder) { img.remove(); holder.classList.remove('nx-pic'); holder.setAttribute('data-pic', ''); }
     });
     img.src = src;
@@ -1014,7 +1021,7 @@
     return api('GET', '/api/pads').then(function (r) {
       padsAsked = false;
       if (r.ok) { P.failed = false; padsGot(r.data); }
-      else if (r.status !== 401) { P.failed = true; P.failedAt = Date.now(); }     // (401: on its way to the classic panel)
+      else if (r.status !== 401) { P.failed = true; P.failedAt = ++heard; }     // (401: on its way to the classic panel)
       drawPads();
       if (L.item) drawItem();             // the menus of Add to a pad
     });
