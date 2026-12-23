@@ -287,14 +287,28 @@
   });
   $('nxtabs').addEventListener('keydown', function (e) {       // the arrows move along the tabs, Home and End to the ends
     var at = TABS.indexOf(S.tab), to = -1;
-    if (e.key === 'ArrowRight') to = (at + 1) % TABS.length;
-    else if (e.key === 'ArrowLeft') to = (at + TABS.length - 1) % TABS.length;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') to = (at + 1) % TABS.length;          // (Up and Down for the rail)
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') to = (at + TABS.length - 1) % TABS.length;
     else if (e.key === 'Home') to = 0;
     else if (e.key === 'End') to = TABS.length - 1;
     if (to < 0) return;
     e.preventDefault();
     go(TABS[to], true);
   });
+
+  // From 1200 px the tabs are a rail on the left (next.css, D164): the tablist is put first in the panel then, so
+  // the keyboard and a screen reader meet it first, as the eye does, and it says it is vertical; under 1200 it goes
+  // back to the foot, under the strip.
+  var railAt = window.matchMedia ? window.matchMedia('(min-width: 1200px)') : null;
+  function railPlace() {
+    var tabs = $('nxtabs'), rail = !!(railAt && railAt.matches), had = tabs.contains(document.activeElement) ? document.activeElement : null;
+    if (rail && tabs.parentNode !== root) root.insertBefore(tabs, $('nxplace'));
+    else if (!rail && tabs.parentNode !== $('nxfoot')) $('nxfoot').appendChild(tabs);
+    if (rail) tabs.setAttribute('aria-orientation', 'vertical'); else tabs.removeAttribute('aria-orientation');
+    if (had && document.activeElement !== had) had.focus({ preventScroll: true });
+  }
+  railPlace();
+  if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------
   // Every "Classic panel" control is a link to /#classic: the classic panel forgets the choice when it is opened
@@ -716,11 +730,44 @@
     volWant = v;
     volSend();
   });
-  $('nxmore').addEventListener('click', function () {
-    var box = $('nxmorebox'), open = box.hidden;
-    box.hidden = !open;
+  // More (under 760 px): a box over the top of the pads, from the line under Live and FX and the banks, which it
+  // leaves free. Less, Escape and a tap anywhere else close it; a tap on the pads or FX that closes it does nothing
+  // else, so a pad under the finger is not played by it, while the strip, the tabs and that line act at once (D164).
+  function morePlace() {
+    var now = $('nxnow'), at = $('nxpadbox').getClientRects().length ? $('nxpadbox') : $('nxm-fx');
+    $('nxmorebox').style.setProperty('--nx-moretop', Math.round(at.getBoundingClientRect().top - now.getBoundingClientRect().top) + 'px');
+  }
+  function moreSet(open, focus) {
+    if (open) morePlace();
+    $('nxmorebox').hidden = !open;
     $('nxmore').setAttribute('aria-expanded', open ? 'true' : 'false');
     setText($('nxmore'), open ? 'Less' : 'More');
+    if (focus) $('nxmore').focus({ preventScroll: true });
+    // (where Play is too short for it, the open screen is scrolled so the box is in view: only there does a pad move)
+    if (open) {
+      var m = $('nxmain'), over = $('nxmorebox').getBoundingClientRect().bottom - m.getBoundingClientRect().bottom;
+      if (over > 0) m.scrollTop += Math.ceil(over);
+    }
+  }
+  function moreOpen() { return !$('nxmorebox').hidden && $('nxmore').getClientRects().length > 0; }
+  $('nxmore').addEventListener('click', function () { moreSet($('nxmorebox').hidden); });
+  window.addEventListener('resize', function () { if (moreOpen()) morePlace(); });
+  var moreShut = 0;
+  document.addEventListener('pointerdown', function (e) {
+    if (!moreOpen() || $('nxmorebox').contains(e.target) || $('nxmore').contains(e.target)) return;
+    moreSet(false);
+    if (!$('nxpadbox').contains(e.target) && !$('nxm-fx').contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    moreShut = Date.now();
+  }, true);
+  document.addEventListener('click', function (e) {      // (the click of that same tap)
+    if (moreShut && Date.now() - moreShut < 800) { moreShut = 0; e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || !moreOpen()) return;
+    e.preventDefault();
+    moreSet(false, true);
   });
   // Live and FX: one is shown. Playlist and Auto join them when they are built.
   $('nxmode').addEventListener('click', function (e) {
@@ -851,7 +898,14 @@
     var bank = P.banks[P.bank] || { pads: [] }, pads = Array.isArray(bank.pads) ? bank.pads : [];
     // (the caption's line is always there: a failed read is said on it, and asked again at the next poll)
     // (the caption: "Pads", and how to assign in a part of its own, which a phone's row leaves out: D164)
-    var cap = $('nxpadscap'), capText = P.failed ? PADS_UNREAD : mayAssign() ? 'Pads · hold to assign' : 'Pads';
+    // (pads that could not be read: said whole in the pads' place while there are none, in the status line while the
+    // last ones read are still shown)
+    var none = !pads.length, note = $('nxpadsnote');
+    note.hidden = !(P.failed && none);
+    setText(note, P.failed && none ? PADS_UNREAD : '');
+    if (P.failed && !none && !P.saidFailed) say(PADS_UNREAD, true);
+    P.saidFailed = P.failed;
+    var cap = $('nxpadscap'), capText = mayAssign() ? 'Pads · hold to assign' : 'Pads';
     if (cap.textContent !== capText) {
       cap.textContent = '';
       if (capText === 'Pads · hold to assign') { cap.appendChild(document.createTextNode('Pads')); cap.appendChild(el('span', 'nx-capmore', ' · hold to assign')); }

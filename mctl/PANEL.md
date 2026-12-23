@@ -667,16 +667,22 @@ Setup:
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
 - **Tabs** (`#nxtabs`, a tablist): Play, Library, Control, Setup, in that order; Play is open first; the open tab is
-  in the address (`#play`). Setup is built (D162).
+  in the address (`#play`). Setup is built (D162). The arrows move along the tabs (Left and Up back, Right and Down on),
+  Home and End to the ends. From 1200 px the tablist is the rail: it is put first in the panel then, so the keyboard
+  and a screen reader meet it first, and it says `aria-orientation="vertical"` (D164).
 - **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
   what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
   (`#nxnowtc`), a line of 2 px for the same (`#nxnowbar`) and a line kept for "Next: name" (`#nxnownext`, empty until
   the node says what is next). No chips. Every line has its height whatever it says. **More** (`#nxmore`, "Less" while
-  open) opens `#nxmorebox` over what is under the Now panel, so no pad moves (D164): **Transition** (`#nxtrans`:
+  open, under 760 px) opens `#nxmorebox` over the top of the pads, under the line of Live and FX and the banks, which it
+  leaves free, as small as its two lines; no pad moves (where Play is too short for it, the open screen scrolls to it).
+  Less, Escape (the focus goes back to More) and a tap anywhere else close it; a tap on the pads or FX that closes it
+  does nothing else, so no pad is played by it (D164): **Transition** (`#nxtrans`:
   Cut and Crossfade with its time as buttons, the node's other transitions in the menu `#nxtransmore`, and Time,
   `#nxtranstime`; `POST /api/mix`; only what the status names in `mix.transitions`, D157) and **Volume** (`#nxvol`, 0 to
-  the status's `player.volume_max`, 130 on a node, with a mark on the track at 100, the file's own level; `POST
-  /api/control` `volume`). Both are greyed for a Guest.
+  the status's `player.volume_max`, 130 on a node, with a mark on the track at 100, the file's own level, under the
+  thumb at 100: the slider's thumb is drawn by the sheet at 20 px in every engine, so the mark stands where it is on
+  iOS too; `POST /api/control` `volume`). Both are greyed for a Guest.
 - **Play, its pages** (`#nxmode`): Live and FX. Playlist and Auto are not in the page until they are built.
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
@@ -685,7 +691,9 @@ Setup:
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
   and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
-  told that an Operator assigns them; a watching device is told that it watches.
+  told that an Operator assigns them; a watching device is told that it watches. Pads that could not be read are said
+  whole in the pads' place, "Pads could not be read. Trying again." (`#nxpadsnote`), while there are none to show, and
+  on the status line while the last ones read are still shown; they are asked for again at the next poll (D164).
 - **The source selector of a pad** (`#nxpadsheet`, a dialog over the whole panel from the top): the pad's number and
   what it holds, Cancel and Save at the top (`#nxpadcancel`, `#nxpadsave`); Loop, Once and Once, hold (`#nxpadend`: the
   node's `loop`, `stop` and `hold`, for a clip or a still) beside Clear pad (`#nxpadclear`), which asks in place
@@ -902,20 +910,28 @@ Setup:
   again). A row opens that node as this panel's list does (a link in a new tab, or signed in by a ticket, D132), under
   the same checks of its id, port and address. One node at a time: no groups, no All nodes.
 
-Widths (D164). Upright, the column is at most 480 px under 600, 720 from 600, 960 from 1200, with the tabs under the
-strip; in landscape from 760 px (a Fire tablet or an iPad on its side) the column takes the width and the tabs stand
-beside the strip; from 1200 px the tabs are a rail of 88 px on the left and the strip keeps the foot. Under 380 the
-strip is 13 px with smaller gaps. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
+Widths (D164). They are asked of the window, which the panel spans (media queries, not container queries), so an
+engine without container queries (Safari before 16, an Android WebView before 105) lays the panel out the same.
+Upright, the column is at most 480 px under 600, 720 from 600, 960 from 1200, with the tabs under the strip; in
+landscape from 760 px (a Fire tablet or an iPad on its side) the column takes the width and the tabs stand beside the
+strip; from 1200 px the tabs are a rail of 88 px on the left and the strip keeps the foot, which keeps its own box.
+Landscape is a window at least 4 wide for 3 tall (`min-aspect-ratio: 4/3`), not `orientation`: the keyboard of an
+upright tablet of 800 x 1280 leaves it upright. A wide upright window (1200 x 1300) has the upright Play. Under 380
+the strip is 13 px with smaller gaps, the output tile is left out of the Now panel and the caption is kept for a
+screen reader only; under 760 what plays has two lines of 16 px. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
 has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
 iOS shows that colour there. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
-banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never wider than tall and never
-under 56 px, so the 16 are in view at 1024 x 600, 600 x 1024, 820 x 1180, 1180 x 820, 1440 x 900, 393 x 852 (with the
-iPhone's safe areas too), 393 x 659 (Safari with its toolbars) and 360 x 800, and Play has nothing to scroll there.
-Under 560 the caption is "Pads" alone. From 760 px the Now panel shows Transition, Time and Volume with no More: a band
-over the pads upright, a column beside them in landscape (Live or FX stands in the place of the pads; the mock-up's
-second page beside them is not built). Popups fill the panel with a column of 640 px from 760. From 760 px the
+banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never under 56 px (and, where
+the engine has `cqh`, never taller than wide). The pads' row of the grid is never less than four pads of 56 px, so
+where that does not fit (320 x 454, 640 x 360, a phone on its side) the open screen scrolls and every pad is reached;
+the 16 are in view with nothing to scroll at 1024 x 600, 600 x 1024, 820 x 1180, 800 x 1280, 1180 x 820, 1440 x 900,
+1200 x 1300, 393 x 852 (with the iPhone's safe areas too), 393 x 659 (Safari with its toolbars) and 360 x 800. Under
+560 the caption is "Pads" alone, and in landscape under 1000 too. From 760 px the Now panel shows Transition, Time and
+Volume with no More: upright a band of two lines over the pads (what plays; then Transition across, Time and Volume
+side by side), so no word is cut at 800; in landscape a column beside the pads (Live or FX stands in the place of the
+pads; the mock-up's second page beside them is not built). Popups fill the panel with a column of 640 px from 760. From 760 px the
 Library's kinds and its two buttons share a line, and Library and Control keep at most 1120 px in landscape; the
 mock-up's list beside the opened item is not built. FX is one column at every width. From 760 px Control is two
 columns, the presets beside the projectors, with Needs attention across the top; the mock-up's node name on each

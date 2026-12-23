@@ -525,21 +525,34 @@ async function check(o) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
 
-    // -- pads the node does not give: said on the caption's line, which is always there, and asked again at the next poll --
-    {
+    // -- pads the node does not give: said whole in the pads' place while there are none (D164), and asked again at
+    //    the next poll; the caption stays "Pads" on one line, at 320, 360, 393 and 820 --
+    for (const [w, h] of [[320, 568], [360, 800], [393, 852], [820, 1180]]) {
       const fp = await ctx.newPage();
+      await fp.setViewportSize({ width: w, height: h });
       watch(fp, 'Pads not read');
       const fail = (route) => route.request().method() === 'GET' ? route.fulfill({ status: 503, json: { error: 'the node is starting' } }) : route.continue();
       await fp.route('**/api/pads', fail);
       await fp.goto(base + '/next.html#play');
-      await fp.waitForFunction(() => document.getElementById('nxpadscap').textContent === 'Pads could not be read. Trying again.', null, { timeout: 10000 })
-        .catch(async () => { throw new Error('a failed read of the pads is said: ' + JSON.stringify(await fp.textContent('#nxpadscap'))); });
+      await fp.waitForFunction(() => { const n = document.getElementById('nxpadsnote'); return !n.hidden && n.textContent === 'Pads could not be read. Trying again.'; }, null, { timeout: 10000 })
+        .catch(async () => { throw new Error(w + ': a failed read of the pads is said: ' + JSON.stringify(await fp.textContent('#nxpadsnote'))); });
       assert.strictEqual(await fp.locator('#nxpads .nx-pad').count(), 0);
-      // (the caption stands in the row of Live and FX and the banks, in two lines at most: D164)
-      assert.deepStrictEqual(await fp.evaluate(() => { const c = document.getElementById('nxpadscap').getBoundingClientRect(), b = document.getElementById('nxmode').getBoundingClientRect(); return [Math.round(c.height) <= 32, c.top >= b.top && c.bottom <= b.bottom]; }),
-        [true, true], 'the words keep to the caption\'s room in its row');
+      const got = await fp.evaluate(() => {
+        const n = document.getElementById('nxpadsnote'), r = n.getBoundingClientRect(), box = document.getElementById('nxpadbox').getBoundingClientRect();
+        const c = document.getElementById('nxpadscap'), cr = c.getBoundingClientRect();
+        const range = document.createRange(); range.selectNodeContents(n);
+        const lines = new Set(Array.from(range.getClientRects()).map((x) => Math.round(x.top))).size;
+        return {
+          whole: n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight + 1,
+          inBox: r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= Math.max(box.bottom, innerHeight) + 1,
+          inView: r.right <= innerWidth && r.bottom <= innerHeight,
+          // (under 380 the caption is kept for a screen reader only: D164)
+          lines, cap: innerWidth >= 380 ? [c.textContent.startsWith('Pads') && c.textContent.indexOf('could') < 0, Math.round(cr.height), c.scrollWidth <= c.clientWidth] : [c.textContent.indexOf('could') < 0],
+        };
+      });
+      assert.deepStrictEqual(got, { whole: true, inBox: true, inView: true, lines: 1, cap: w >= 380 ? [true, 16, true] : [true] }, w + 'x' + h + ': the failure reads whole on one line in the pads\' place, the caption is one whole line');
       await fp.unroute('**/api/pads', fail);
-      await fp.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16 && document.getElementById('nxpadscap').textContent === 'Pads · hold to assign', null, { timeout: 3000 })
+      await fp.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16 && document.getElementById('nxpadsnote').hidden, null, { timeout: 3000 })
         .catch(() => { throw new Error('the pads are asked for again at the next poll'); });
       await fp.close();
     }

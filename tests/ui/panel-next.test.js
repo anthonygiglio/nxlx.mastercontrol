@@ -19,7 +19,7 @@ const CHECKS = [
   ['next-control', 'new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles'],
   ['next-setup-basics', 'new panel Setup: Basics and Advanced, Startup, Schedule, Updates, System, the questions, the roles'],
   ['next-setup-basics-2', 'new panel Setup: Projectors, Presets, Users and access, Network, the back key, the way back from a classic visit'],
-  ['next-wide', 'new panel at every width: the Fire tablet, the iPad, a laptop, the iPhone in Safari and on the Home Screen, the safe areas'],
+  ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
 ];
 
 (async () => {
