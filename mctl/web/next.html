@@ -423,14 +423,14 @@
           <!-- Output and effects: the picture (POST /api/control, /api/testpattern), FX files (GET /api/effects, POST
                /api/effects/library) and the output (GET and POST /api/output, POST /api/output/av, the Owner's) -->
           <div class="nx-pg" id="nxpg-output" hidden>
-            <div class="nx-padmsg" id="nxoutmsg" role="status" aria-live="polite"></div>
-            <h3 class="nx-cap">Picture</h3>
-            <div class="nx-rows nx-list" id="nxoutpic"></div>
-            <h3 class="nx-cap">FX files</h3>
             <div class="nx-pair">
               <button type="button" class="nx-btn nx-pri" id="nxoutfxadd">Add an FX file</button>
               <input type="file" id="nxoutfxfile" multiple hidden accept=".fs">
             </div>
+            <div class="nx-padmsg" id="nxoutmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Picture</h3>
+            <div class="nx-rows nx-list" id="nxoutpic"></div>
+            <h3 class="nx-cap">FX files</h3>
             <div class="nx-rows nx-list" id="nxoutfx"></div>
             <h3 class="nx-cap">Output</h3>
             <div class="nx-rows nx-list" id="nxoutconn"></div>

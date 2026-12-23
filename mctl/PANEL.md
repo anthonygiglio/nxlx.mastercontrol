@@ -690,7 +690,8 @@ Setup:
   Home and End to the ends. From 1200 px the tablist is the rail: it is put first in the panel then, so the keyboard
   and a screen reader meet it first, and it says `aria-orientation="vertical"` (D164).
 - **Play, the Now panel** (`#nxnow`, D158): a flat tile with the output's size (`#nxtile`, from the status's `screen`),
-  what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
+  what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`; while something plays
+  with the picture set out of sight on Setup, Output and effects, "Opacity 0%" or "Size 1%" in the place of Live, D169), the place in it
   (`#nxnowtc`), a line of 2 px for the same (`#nxnowbar`) and a line kept for "Next: name" (`#nxnownext`, empty until
   the node says what is next). No chips. Every line has its height whatever it says. **More** (`#nxmore`, "Less" while
   open, under 760 px) opens `#nxmorebox` over the top of the pads, under the line of Live and FX and the banks, which it
@@ -974,29 +975,41 @@ Setup:
   The three Advanced pages (D169) are an Operator's and the Owner's (a Guest and remote support as an Operator get the
   row greyed, saying why); a row that does not apply to the choice above it keeps its room (`.nx-row.nx-off`,
   `visibility: hidden`), so a switch moves nothing, and Off hides what depends on it. Their rows are drawn in place, as
-  the four pages above.
+  the four pages above. A line that says a state of the node (`i.nx-st2`) and each page's message line keep the room of
+  two lines at every width; under 380 px every line of these pages does, and a page's title may take two lines. Under
+  480 px a menu stands on its own line under its name, at the full width, so it shows its value (`.nx-advsel`, the
+  row's height the same whatever the value). Their questions have long words (the node's AV costs, the epilepsy
+  warning): the row keeps its place and room, hidden under the question's two buttons (the confirming one first, Keep
+  where the pressed button was), and the words are laid over the rows under it, wrapped (`.nx-qover`), so they are read
+  whole at any width and nothing moves; they are scrolled into sight as far as the buttons stay in sight. The other
+  pages' short questions are as they were.
   - **Output and effects** (`#nxpg-output`): Picture: Opacity, Size, Position X and Position Y sliders (`POST
     /api/control` with the status's `mix`, sent as they move, one request at a time and the newest value next; a double
     tap puts one back), Flip left-right, Flip upside down, Rotate (0, 90, 180, 270), Test pattern (`POST
-    /api/testpattern`), Reset picture asked in place. FX files: Add an FX file at the top of its part (`POST
+    /api/testpattern`; on over something loaded asked in place, as it stops it), Reset picture (opacity, size,
+    position, flip, rotate and the playback speed) asked in place. FX files: Add an FX file at the top of the page (`POST
     /api/effects/library` `upload`, one file after the other, the node's size limit), the count of bundled and added
     FX, and each added file with Remove asked in place (`delete`); FX are put on from Play, FX. Output, the Owner's
-    (`GET` and `POST /api/output`, `POST /api/output/av`, D128): the connector from a menu with Use, the AV output of a
+    (`GET` and `POST /api/output`, `POST /api/output/av`, D128): the connector from a menu with Use asked in place (the
+    node restarts the player at once, which reads it at its start), the AV output of a
     Pi turned on or off asked in place with what it costs, and its TV standard, shown only while it is off and can be
     turned on (its room kept); not changed through remote support. An Operator sees "The owner sets the output."
   - **Audio and tempo** (`#nxpg-audio`): Sound output, an Operator's (`GET` and `POST /api/audio`, the node's own
-    outputs, Automatic with what it is now), Test sound Left, Both and Right (`POST /api/testtone`; asked in place while
+    outputs, Automatic with what it is now; its line is the node's own note for Automatic, `automatic_note`, or none),
+    Test sound Left, Both and Right (`POST /api/testtone`; asked in place while
     something plays, as it stops it). Audio-reactive (`GET /api/sound`, read every 3 seconds): Listening (`POST
     /api/sound` `on`, the Owner's; through remote support it may be switched off, never on), its state in words, then
     only while on: Source (`POST /api/sound/source`, between the sources the Owner allowed, an Operator's too), Capture
     device and Input (menus of what the node has), Gain trim (a menu, -24 to +24 dB), To render nodes and To state
-    targets (the Owner's), and the level. Tempo: the node's clock with Tap (`POST /api/tempo/tap`, not through remote
+    targets (the Owner's), and the level. Through remote support the Owner is greyed, with the node's reason, what the
+    node refuses there: listening on, another capture device, another input while listening, the capture device as
+    the source while listening to another, and To render nodes or To state targets on. Tempo: the node's clock with Tap (`POST /api/tempo/tap`, not through remote
     support) and Ableton Link (`POST /api/tempo/link`, the Owner's; through remote support off only). The shader input
     the sound moves stays on Play, Controls.
   - **Shaders and Auto** (`#nxpg-shaders`): Add a shader file at the top (`POST /api/shaders` `upload`), the count,
     Skip heavy ones (`config` `guard`); Auto: Vary each round (`vary`) and Each shader stays (`dwell`, a menu within the
-    node's limits); Flash limit, the Owner's here (the node also takes it from an Operator): Turn off asked in place with
-    the warning about photosensitive epilepsy, Turn on at once. With shaders off on the node the controls are greyed
+    node's limits); Flash limit: Turn off, the Owner's here (the node also takes it from an Operator), asked in place
+    with the warning about photosensitive epilepsy; Turn on at once, an Operator's too. With shaders off on the node the controls are greyed
     and say so. Sets and the rotation stay in the classic page.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing

@@ -740,7 +740,10 @@
     setText($('nxtile'), used || 'Output');
     setText($('nxnowname'), name);
     $('nxnowname').title = name;
-    setText($('nxnowstate'), !loaded ? 'Stopped' : pl.paused ? 'Paused' : 'Live');
+    // (a picture set out of sight on Setup, Output and effects, says so here in the place of Live, D169: the output is
+    // black while something plays)
+    var cue = !loaded ? '' : mix.opacity === 0 ? 'Opacity 0%' : typeof mix.size === 'number' && mix.size <= 1 ? 'Size ' + mix.size + '%' : '';
+    setText($('nxnowstate'), !loaded ? 'Stopped' : cue ? cue + (pl.paused ? ', paused' : '') : pl.paused ? 'Paused' : 'Live');
     setText($('nxnowtc'), loaded && pl.duration > 0 ? clock(pl.position) + ' / ' + clock(pl.duration) : '--:-- / --:--');
     var part = loaded && pl.duration > 0 && pl.position >= 0 ? Math.min(1, pl.position / pl.duration) : 0;
     $('nxnowbar').style.width = (Math.round(part * 1000) / 10) + '%';
@@ -3993,7 +3996,7 @@
     if (p === 'access') return 'Operator: guest codes and guests. The rest is the owner\'s.';
     if (p === 'output') return 'Operator: the picture and FX files. The owner sets the output.';
     if (p === 'audio') return 'Operator: the sound output, the source and Tap. The rest is the owner\'s.';
-    if (p === 'shaders') return 'Operator: shader files and Auto. The owner sets the flash limit.';
+    if (p === 'shaders') return 'Operator: shader files and Auto. The owner turns the flash limit off.';
     return '';
   }
 
@@ -4008,6 +4011,13 @@
     drawSetup();
     var keep = document.querySelector('[data-keep="' + q.key + '"]');
     if (keep) keep.focus({ preventScroll: true });
+    // (a question laid over the rows under it: its words are scrolled into sight, as far as its buttons stay in sight)
+    var words = q.over && keep ? keep.parentNode.querySelector('.nx-q') : null;
+    if (words) {
+      var m = $('nxmain'), mr = m.getBoundingClientRect();
+      var under = words.getBoundingClientRect().bottom - mr.bottom + 8, room = keep.getBoundingClientRect().top - mr.top - 8;
+      if (under > 0 && room > 0) m.scrollTop += Math.min(under, room);
+    }
   }
   function setAskBack(said) {
     var q = T.ask;
@@ -4044,10 +4054,21 @@
     row.appendChild(keep);
     return row;
   }
+  // A question whose words are long (q.over, the Advanced pages, D169): the row stays where it is with its own room,
+  // hidden under the question's two buttons (the confirming one first, Keep where the pressed button was), and the
+  // words are laid over the rows under it, wrapped, so they are read whole at any width and nothing moves.
+  function overAsk(row, q) {
+    var a = askRow(q);
+    a.className = 'nx-ask nx-qover';
+    row.classList.add('nx-asking');
+    row.appendChild(a);
+    return row;
+  }
   // a row of a list: a name, a line and one button at its end, or the question that button asked
   function actRow(o) {
-    if (T.ask && T.ask.q.key === o.key) return askRow(T.ask.q);
-    var row = el('div', 'nx-row nx-act', null, { 'data-key': o.key });
+    var asking = T.ask && T.ask.q.key === o.key ? T.ask.q : null;
+    if (asking && !asking.over) return askRow(asking);
+    var row = el('div', 'nx-row nx-act' + (o.rowCls ? ' ' + o.rowCls : ''), null, { 'data-key': o.key });
     row.appendChild(words([[o.name], [o.line || '\u00a0', o.lineCls || '']]));
     if (o.btn) {
       var b = el('button', 'nx-btn' + (o.cls ? ' ' + o.cls : ''), o.btn, { type: 'button', id: o.id, 'aria-label': o.label || null });
@@ -4057,7 +4078,7 @@
       hand(b, 'click', o.press);
       row.appendChild(b);
     }
-    return row;
+    return asking ? overAsk(row, asking) : row;
   }
   // a list drawn again only when what it shows changed, with the cursor kept on the control that had it
   function fill(box, rows, sig) {
@@ -4761,7 +4782,8 @@
   // ---- rows with more than one button, and the popups of the four pages below ----
   // a row of a list: a name, a line, then its buttons (the last is the one a question puts Keep in the place of)
   function btnRow(o) {
-    if (T.ask && T.ask.q.key === o.key) { var a = askRow(T.ask.q); if (/\bnx-allrow\b/.test(o.cls || '')) a.classList.add('nx-tall'); return a; }
+    var asking = T.ask && T.ask.q.key === o.key ? T.ask.q : null;
+    if (asking && !asking.over) { var a = askRow(asking); if (/\bnx-allrow\b/.test(o.cls || '')) a.classList.add('nx-tall'); return a; }
     var row = el('div', 'nx-row nx-act' + (o.cls ? ' ' + o.cls : ''), null, { 'data-key': o.key });
     row.appendChild(words([[o.name], [o.line || ' ', o.lineCls || '']]));
     if (o.ctl) row.appendChild(o.ctl);
@@ -4775,7 +4797,7 @@
       hand(b, 'click', x.press);
       row.appendChild(b);
     });
-    return row;
+    return asking ? overAsk(row, asking) : row;
   }
   // a seg of choices for a row: [[value, words]], the one pressed is `on`
   function segOf(id, label, list, on, pick, na) {
@@ -5887,10 +5909,13 @@
     var tp = !!pl.test_pattern;
     rows.push(btnRow({ key: 'out-test', name: 'Test pattern', line: 'Bars in place of what plays', ctl: onOff('nxout-test', 'Test pattern', tp, function (v) {
       if (v === tp) return;
-      setSend('outtest', '/api/testpattern', { on: v }, 'out', function () { poll(); return [v ? 'The test pattern is on the screen.' : 'The test pattern is off.']; });
+      var go = function () { setSend('outtest', '/api/testpattern', { on: v }, 'out', function () { poll(); return [v ? 'The test pattern is on the screen.' : 'The test pattern is off.']; }); };
+      // (on over something loaded or playing: asked first, as it stops it, the same as a test sound)
+      if (!v || !isLoaded((S.status && S.status.player) || {})) { go(); return; }
+      setAsk({ key: 'out-test', over: true, what: 'Show the test pattern?', why: 'It stops what is playing now.', yes: 'Show it', keep: 'Not now', no: 'Nothing was changed.', from: 'nxout-test', line: 'out' }, go);
     }, '', !!T.busy.outtest) }));
-    rows.push(btnRow({ key: 'out-reset', name: 'Reset picture', line: 'Opacity, size, position, flip, rotate', btns: [{ t: 'Reset', id: 'nxout-reset', busy: !!T.busy.outreset, off: !!T.busy.outreset, press: function () {
-      setAsk({ key: 'out-reset', what: 'Reset the picture?', why: 'Opacity, size, position, flip and rotate go back to normal.', yes: 'Reset', keep: 'Keep', no: 'The picture is as it was.', from: 'nxout-reset', line: 'out' }, function () {
+    rows.push(btnRow({ key: 'out-reset', name: 'Reset picture', line: 'Opacity, size, position, flip, rotate, speed', btns: [{ t: 'Reset', id: 'nxout-reset', busy: !!T.busy.outreset, off: !!T.busy.outreset, press: function () {
+      setAsk({ key: 'out-reset', over: true, what: 'Reset the picture?', why: 'Opacity, size, position, flip, rotate and speed go back to normal.', yes: 'Reset', keep: 'Keep', no: 'The picture is as it was.', from: 'nxout-reset', line: 'out' }, function () {
         T.picWant = {};
         setSend('outreset', '/api/control', { action: 'reset' }, 'out', function () { poll(); return ['The picture is reset.']; });
       });
@@ -5912,7 +5937,7 @@
     mine.forEach(function (x, i) {
       rows.push(actRow({ key: 'fx-' + x.id, name: String(x.name || x.id), line: x.error ? String(x.error) : 'Added', lineCls: x.error ? 'nx-warn' : '',
         btn: 'Remove', id: 'nxoutfxrm-' + i, cls: 'nx-danger', label: 'Remove ' + (x.name || x.id), busy: !!T.busy.fxrm, off: !!T.busy.fxrm, press: function () {
-          setAsk({ key: 'fx-' + x.id, what: 'Remove ' + x.id + '?', why: 'A slot that holds it is cleared.', yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: 'nxoutfxrm-' + i, line: 'out' }, function () {
+          setAsk({ key: 'fx-' + x.id, over: true, what: 'Remove ' + x.id + '?', why: 'A slot that holds it is cleared.', yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: 'nxoutfxrm-' + i, line: 'out' }, function () {
             setSend('fxrm', '/api/effects/library', { action: 'delete', id: x.id }, 'out', function (r) { T.fx = r; return [x.id + ' is removed.']; });
           });
         } }));
@@ -5971,19 +5996,23 @@
       var sel = selOf('nxoutconnpick', 'The output the picture goes to', withValue(list, d.saved, String(d.saved)), pick, function (v) { T.outPick = v; drawSetup(); }, busy);
       if (why) naMark(sel, why);
       var using = 'In use: ' + (d.using ? outLabel(d, d.using) : 'none') + (d.why ? ' · ' + d.why : '');
-      rows.push(btnRow({ key: 'oc-pick', name: 'Output', line: using, lineCls: d.why ? 'nx-warn' : '', ctl: sel, btns: [{ t: 'Use', id: 'nxoutconnuse', na: why, off: busy || pick === String(d.saved), busy: busy, press: function () {
+      rows.push(btnRow({ key: 'oc-pick', name: 'Output', line: using, lineCls: (d.why ? 'nx-warn ' : '') + 'nx-st2', cls: 'nx-advsel', ctl: sel, btns: [{ t: 'Use', id: 'nxoutconnuse', na: why, off: busy || pick === String(d.saved), busy: busy, press: function () {
         if (pgNa('out', outWhy())) return;
-        var want = pick;
-        setSend('outuse', '/api/output', { output: want }, 'out', function (r) { T.out = r; T.outPick = null; return ['Saved: ' + (want === 'auto' ? 'Automatic' : outLabel(r, want)) + '. The player takes it at its next start.']; });
+        // (the node saves it and restarts the player at once, which reads it at its start: asked first)
+        var want = pick, name = want === 'auto' ? 'Automatic' : outLabel(d, want);
+        setAsk({ key: 'oc-pick', over: true, what: 'Use ' + name + '?', why: 'The player restarts now. ' + (want === 'auto' ? 'The node picks the output.' : 'The picture goes to ' + name + '.'),
+          yes: 'Use', keep: 'Not now', no: 'The output is as it was.', from: 'nxoutconnuse', line: 'out' }, function () {
+          setSend('outuse', '/api/output', { output: want }, 'out', function (r) { T.out = r; T.outPick = null; return ['Output: ' + (want === 'auto' ? 'Automatic' : outLabel(r, want)) + '. The player restarted with it.']; });
+        });
       } }] }));
       var av = d.av || {}, avBusy = !!T.busy.outav, can = !!av.supported && av.helper !== false;
       var avLine = !av.supported ? sentence(String(av.why || 'this node has no AV output')) : av.helper === false ? 'The system helper is not running'
         : (av.enabled ? (av.active ? 'On' : 'On after the next restart') : (av.active ? 'Off after the next restart' : 'Off')) + (av.restart_needed ? ' · restart the node' : '');
       var turnOn = !av.enabled;
-      rows.push(btnRow({ key: 'oc-av', name: 'AV output', line: avLine, lineCls: av.restart_needed || av.helper === false ? 'nx-warn' : '', btns: can ? [{ t: turnOn ? 'Turn on' : 'Turn off', id: 'nxoutav', na: why, off: avBusy, busy: avBusy, press: function () {
+      rows.push(btnRow({ key: 'oc-av', name: 'AV output', line: avLine, lineCls: (av.restart_needed || av.helper === false ? 'nx-warn ' : '') + 'nx-st2', btns: can ? [{ t: turnOn ? 'Turn on' : 'Turn off', id: 'nxoutav', na: why, off: avBusy, busy: avBusy, press: function () {
         if (pgNa('out', outWhy())) return;
         var costs = (av.costs || []).join(' ') || 'A restart of the node is needed for it.';
-        setAsk({ key: 'oc-av', what: turnOn ? 'Turn the AV output on?' : 'Turn the AV output off?', why: costs, yes: turnOn ? 'Turn on' : 'Turn off', keep: 'Not now', no: 'The AV output is as it was.', from: 'nxoutav', line: 'out' }, function () {
+        setAsk({ key: 'oc-av', over: true, what: turnOn ? 'Turn the AV output on?' : 'Turn the AV output off?', why: costs, yes: turnOn ? 'Turn on' : 'Turn off', keep: 'Not now', no: 'The AV output is as it was.', from: 'nxoutav', line: 'out' }, function () {
           var body = { enable: turnOn, confirm: 'av' };
           if (turnOn) body.norm = T.outNorm || av.norm || av.default_norm;
           setSend('outav', '/api/output/av', body, 'out', function (r) { T.out = r; return [turnOn ? 'The AV output is on after the next restart.' : 'The AV output is off after the next restart.']; });
@@ -5993,7 +6022,7 @@
       var norms = (av.norms || []).map(function (n) { return [String(n), n + (n === av.default_norm ? ' (usual)' : '')]; });
       var nsel = selOf('nxoutnorm', 'TV standard of the AV output', norms.length ? norms : [['', '-']], T.outNorm || av.norm || av.default_norm || '', function (v) { T.outNorm = v; }, !norms.length || avBusy);
       if (why) naMark(nsel, why);
-      rows.push(offRow(btnRow({ key: 'oc-norm', name: 'TV standard', ctl: nsel }), !(can && turnOn)));
+      rows.push(offRow(btnRow({ key: 'oc-norm', name: 'TV standard', cls: 'nx-advsel', ctl: nsel }), !(can && turnOn)));
     }
     fillIn($('nxoutconn'), rows);
   }
@@ -6005,15 +6034,21 @@
     if (k === 'tap') return remote ? 'Not through remote support.' : '';
     if (k === 'link' || k === 'link-on') return !owner ? 'The owner sets Ableton Link.' : k === 'link-on' && remote ? 'Not through remote support: Link is switched on in the room.' : '';
     if (!owner) return 'The owner chooses this.';
-    if (remote && (k === 'listen-on' || k === 'device')) return 'Not through remote support: listening is switched on in the room.';
+    if (!remote) return '';
+    // (through remote support the node refuses these, mctl/api.py set_sound: greyed here with its reason)
+    var on = !!(T.snd && !T.snd.why && T.snd.config && T.snd.config.on);
+    if (k === 'listen-on' || k === 'device') return 'Not through remote support: listening is switched on in the room.';
+    if (k === 'send-on') return 'Not through remote support: sending levels is switched on in the room.';
+    if (k === 'channel' && on) return 'Not through remote support: the input is chosen in the room.';
     return '';
   }
+  function lowFirst(s) { return s.charAt(0).toLowerCase() + s.slice(1); }      // (a name inside a sentence: OSC and NDI kept)
   function auState(d) {                       // [words, class] of what the node listens to now
     var hlp = d.helper || {}, cfg = d.config || {};
     if (!hlp.running) return ['The sound service is not running', 'nx-warn'];
     if (!cfg.on) return ['Off. Nothing is listened to', ''];
     var nm = String(((d.inputs || []).filter(function (x) { return x.id === cfg.source; })[0] || {}).name || cfg.source);
-    if (cfg.source !== 'device') return hlp.state === 'capturing' ? ['Taking the levels of ' + nm.toLowerCase(), ''] : [sentence(String(d.feed_why || d.meter_why || hlp.why || 'waiting for ' + nm.toLowerCase())), 'nx-warn'];
+    if (cfg.source !== 'device') return hlp.state === 'capturing' ? ['Taking the levels of ' + lowFirst(nm), ''] : [sentence(String(d.feed_why || d.meter_why || hlp.why || 'waiting for ' + lowFirst(nm))), 'nx-warn'];
     if (!cfg.device) return ['On, no capture device chosen', 'nx-warn'];
     if (!d.plugged) return [cfg.device + ' is not plugged in', 'nx-warn'];
     return hlp.state === 'capturing' ? ['Listening to ' + cfg.device, ''] : [sentence(String(hlp.why || 'not listening')), 'nx-warn'];
@@ -6045,14 +6080,17 @@
       var sel = selOf('nxauoutdev', 'Where the sound comes out', withValue(list, a.device, String(a.device_label || a.device)), a.device, function (v) {
         setSend('auout', '/api/audio', { device: v }, 'au', function (r) { T.au = r; return ['Sound output: ' + (v === 'auto' ? 'Automatic' : String(r.device_label || v)) + '.']; });
       }, !!T.busy.auout);
-      rows.push(btnRow({ key: 'au-out', name: 'Sound output', line: gone ? 'Not there now: plays on Automatic' : a.device === 'auto' ? 'The screen\'s HDMI sound' : 'Fixed', lineCls: gone ? 'nx-warn' : '', ctl: sel }));
+      // (Automatic says the node's own note when it has one, such as several HDMI screens, and nothing otherwise)
+      var note = a.device === 'auto' ? String(a.automatic_note || '') : '';
+      rows.push(btnRow({ key: 'au-out', name: 'Sound output', cls: 'nx-advsel', line: gone ? 'Not there now: plays on Automatic' : a.device === 'auto' ? note : 'Fixed',
+        lineCls: (gone || note ? 'nx-warn ' : '') + 'nx-st2', ctl: sel }));
     }
     // (each button plays the tone on its side; while something plays, it asks first, as it stops what plays)
     rows.push(btnRow({ key: 'au-tone', name: 'Test sound', line: '5 s tone', cls: 'nx-autone', btns: ['left', 'both', 'right'].map(function (ch) {
       return { t: sentence(ch), id: 'nxautone-' + ch, label: 'Play a test sound: ' + ch, busy: !!T.busy.tone && T.toneCh === ch, off: !!T.busy.tone, press: function () {
         var go = function () { T.toneCh = ch; setSend('tone', '/api/testtone', { channel: ch }, 'au', function () { poll(); return ['Playing a test sound: ' + ch + '.']; }); };
         if (!isLoaded((S.status && S.status.player) || {})) { go(); return; }
-        setAsk({ key: 'au-tone', what: 'Play a test sound?', why: 'It stops what is playing now.', yes: 'Play it', keep: 'Not now', no: 'Nothing was played.', from: 'nxautone-' + ch, line: 'au' }, go);
+        setAsk({ key: 'au-tone', over: true, what: 'Play a test sound?', why: 'It stops what is playing now.', yes: 'Play it', keep: 'Not now', no: 'Nothing was played.', from: 'nxautone-' + ch, line: 'au' }, go);
       } };
     }) }));
     fillIn($('nxauout'), rows);
@@ -6061,16 +6099,19 @@
     if (!s || s.why) rx.push(actRow({ key: 'au-rx', name: 'Listening', line: s ? s.why : 'Reading...', lineCls: s ? 'nx-warn' : '' }));
     else {
       var cfg = s.config || {}, on = !!cfg.on, busy = !!T.busy.snd, st = auState(s);
-      rx.push(btnRow({ key: 'au-listen', name: 'Listening', line: st[0], lineCls: st[1], ctl: onOff('nxaulisten', 'Listening', on, function (v) {
+      rx.push(btnRow({ key: 'au-listen', name: 'Listening', line: st[0], lineCls: (st[1] ? st[1] + ' ' : '') + 'nx-st2', ctl: onOff('nxaulisten', 'Listening', on, function (v) {
         if (v === on || pgNa('au', v ? auWhy('listen-on') : auWhy('listen'))) return;
         auPost({ on: v }, v ? 'The node listens now: levels only, no sound is kept.' : 'The node no longer listens.');
       }, on ? auWhy('listen') : auWhy('listen-on'), busy) }));
       var allowed = (s.inputs || []).filter(function (x) { return x.allowed; });
       var src = selOf('nxausource', 'Source', allowed.map(function (x) { return [String(x.id), String(x.name)]; }), cfg.source, function (v) {
-        setSend('sndsrc', '/api/sound/source', { source: v }, 'au', function (r) { T.snd = r; return ['The source is ' + String(((r.inputs || []).filter(function (x) { return x.id === v; })[0] || {}).name || v).toLowerCase() + '.']; });
+        setSend('sndsrc', '/api/sound/source', { source: v }, 'au', function (r) { T.snd = r; return ['The source is ' + lowFirst(String(((r.inputs || []).filter(function (x) { return x.id === v; })[0] || {}).name || v)) + '.']; });
       }, allowed.length < 2 || !!T.busy.sndsrc);
-      rx.push(offRow(btnRow({ key: 'au-source', name: 'Source', line: allowed.length < 2 ? 'The owner allows more' : '', ctl: src }), !on));
-      var isDev = on && cfg.source === 'device', dw = auWhy('device'), gw = auWhy('gain');
+      // (through remote support the node does not switch to the capture device while it listens: that choice is greyed)
+      var noDev = advRemote() && on && cfg.source !== 'device' && allowed.some(function (x) { return x.id === 'device'; });
+      if (noDev) Array.prototype.forEach.call(src.options, function (x) { if (x.value === 'device') { x.disabled = true; x.textContent = x.textContent + ' (in the room)'; } });
+      rx.push(offRow(btnRow({ key: 'au-source', name: 'Source', cls: 'nx-advsel', line: noDev ? 'The capture device is chosen in the room' : allowed.length < 2 ? 'The owner allows more' : '', ctl: src }), !on));
+      var isDev = on && cfg.source === 'device', dw = auWhy('device'), gw = auWhy('gain'), cw = auWhy('channel');
       var dl = [['', (s.devices || []).length ? 'None' : 'Nothing plugged in']].concat((s.devices || []).map(function (x) { return [String(x.id), String(x.name)]; }));
       if (cfg.device && !s.plugged) dl.push([String(cfg.device), cfg.device + ' (not plugged in)']);
       var dsel = selOf('nxaudevice', 'Capture device', dl, cfg.device || '', function (v) {
@@ -6078,31 +6119,31 @@
         auPost({ device: v }, v ? 'Capture device chosen.' : 'No capture device.');
       }, busy);
       if (dw) naMark(dsel, dw);
-      rx.push(offRow(btnRow({ key: 'au-device', name: 'Capture device', ctl: dsel }), !isDev));
+      rx.push(offRow(btnRow({ key: 'au-device', name: 'Capture device', cls: 'nx-advsel', ctl: dsel }), !isDev));
       var n = s.channels || 0, cl = [['mix', 'All inputs mixed']];
       for (var i = 1; i <= n; i++) cl.push([String(i), n === 2 ? (i === 1 ? 'Left (input 1)' : 'Right (input 2)') : 'Input ' + i]);
       var csel = selOf('nxauchannel', 'Input', cl, String(cfg.channel), function (v) {
-        if (pgNa('au', auWhy('gain'))) { drawSetup(); return; }
+        if (pgNa('au', auWhy('channel'))) { drawSetup(); return; }
         auPost({ channel: v === 'mix' ? 'mix' : parseInt(v, 10) }, 'Input chosen.');
       }, busy);
-      if (gw) naMark(csel, gw);
-      rx.push(offRow(btnRow({ key: 'au-channel', name: 'Input', ctl: csel }), !(isDev && cfg.device && n > 1)));
+      if (cw) naMark(csel, cw);
+      rx.push(offRow(btnRow({ key: 'au-channel', name: 'Input', cls: 'nx-advsel', ctl: csel }), !(isDev && cfg.device && n > 1)));
       var g = Math.round(cfg.gain_db || 0);
       var gsel = selOf('nxaugain', 'Gain trim', withValue(AU_GAINS.map(function (x) { return [String(x), (x > 0 ? '+' : '') + x + ' dB']; }), g, g + ' dB'), String(g), function (v) {
         if (pgNa('au', auWhy('gain'))) { drawSetup(); return; }
         auPost({ gain_db: parseInt(v, 10) }, 'Gain trim ' + v + ' dB.');
       }, busy);
       if (gw) naMark(gsel, gw);
-      rx.push(offRow(btnRow({ key: 'au-gain', name: 'Gain trim', ctl: gsel }), !isDev));
+      rx.push(offRow(btnRow({ key: 'au-gain', name: 'Gain trim', cls: 'nx-advsel', ctl: gsel }), !isDev));
       [['osc_render', 'To render nodes', 'nxaurender', 'Sound goes to the render nodes.', 'Sound no longer goes to the render nodes.'],
         ['osc_state', 'To state targets', 'nxaustate', 'Sound goes to the state targets of OSC.', 'Sound no longer goes to the state targets.']].forEach(function (x) {
-        var v0 = !!cfg[x[0]];
+        var v0 = !!cfg[x[0]], sw = v0 ? auWhy('send') : auWhy('send-on');
         rx.push(offRow(btnRow({ key: 'au-' + x[0], name: x[1], line: 'Levels over OSC', ctl: onOff(x[2], x[1], v0, function (v) {
-          if (v === v0 || pgNa('au', auWhy('send'))) return;
+          if (v === v0 || pgNa('au', v ? auWhy('send-on') : auWhy('send'))) return;
           var c = {};
           c[x[0]] = v;
           auPost(c, v ? x[3] : x[4]);
-        }, auWhy('send'), busy) }), !on));
+        }, sw, busy) }), !on));
       });
       var lv = s.levels, live = !!(lv && lv.capturing);
       rx.push(offRow(actRow({ key: 'au-level', name: 'Level', line: live ? lv.db.toFixed(1) + ' dB' + (lv.clipped ? ', clipping' : '') + (lv.bpm > 0 ? ' · about ' + Math.round(lv.bpm) + ' BPM' : '') : 'Nothing heard now' }), !on));
@@ -6120,7 +6161,7 @@
       });
     } }] }));
     var lon = !!(link && link.on);
-    tr.push(btnRow({ key: 'au-link', name: 'Ableton Link', line: link ? linkWords(link) : '', ctl: onOff('nxaulink', 'Follow Ableton Link', link ? lon : null, function (v) {
+    tr.push(btnRow({ key: 'au-link', name: 'Ableton Link', line: link ? linkWords(link) : '', lineCls: 'nx-st2', ctl: onOff('nxaulink', 'Follow Ableton Link', link ? lon : null, function (v) {
       if (v === lon || pgNa('au', v ? auWhy('link-on') : auWhy('link'))) return;
       setSend('link', '/api/tempo/link', { on: v }, 'au', function () { return [v ? 'The node follows a Link session when there is one.' : 'The node no longer follows Link.']; });
     }, lon ? auWhy('link') : auWhy('link-on'), !link || !!T.busy.link) }));
@@ -6131,7 +6172,7 @@
   function shfWhy(k) {
     var d = T.shd;
     if (d && !d.why && d.enabled === false) return 'Shaders are off on this node.';
-    if (k === 'flash' && !isOwner()) return 'The owner sets the flash limit.';
+    if (k === 'flash' && !isOwner()) return 'The owner turns the flash limit off.';
     return '';
   }
   function shfConfig(body, key, said) {
@@ -6164,15 +6205,15 @@
       shfConfig({ dwell: parseInt(v, 10) }, 'shfdwell', 'Each shader stays ' + secsWords(parseInt(v, 10)) + '.');
     }, !ok || !!T.busy.shfdwell);
     if (off) naMark(dsel, off);
-    auto.push(btnRow({ key: 'shf-dwell', name: 'Each shader stays', ctl: dsel }));
+    auto.push(btnRow({ key: 'shf-dwell', name: 'Each shader stays', cls: 'nx-advsel', ctl: dsel }));
     fillIn($('nxshfauto'), auto);
-    // the flash limit: turning it off asks first; turning it on does not
-    var faster = !!cfg.faster, fw = off || shfWhy('flash'), fb = !!T.busy.shfflash;
+    // the flash limit: turning it off is the Owner's and asks first; turning it on again is an Operator's too, at once
+    var faster = !!cfg.faster, fw = off || (faster ? '' : shfWhy('flash')), fb = !!T.busy.shfflash;
     fillIn($('nxshfflash'), [btnRow({ key: 'shf-flash', name: ok ? (faster ? 'Off' : 'On') : 'Flash limit', line: !ok ? '' : faster ? 'Fast flashing is allowed' : 'Flashing stays under 3 a second', lineCls: faster ? 'nx-warn' : '',
       btns: [{ t: faster ? 'Turn on' : 'Turn off', id: 'nxshfflashbtn', cls: faster ? '' : 'nx-danger', na: fw, off: !ok || fb, busy: fb, press: function () {
+        if (faster) { if (!pgNa('shf', shfWhy(''))) shfConfig({ faster: false }, 'shfflash', 'The flash limit is on.'); return; }
         if (pgNa('shf', shfWhy('flash'))) return;
-        if (faster) { shfConfig({ faster: false }, 'shfflash', 'The flash limit is on.'); return; }
-        setAsk({ key: 'shf-flash', what: 'Turn the flash limit off?', why: 'Fast flashing can trigger seizures in people with photosensitive epilepsy.', yes: 'Turn off', keep: 'Keep on',
+        setAsk({ key: 'shf-flash', over: true, what: 'Turn the flash limit off?', why: 'Fast flashing can trigger seizures in people with photosensitive epilepsy.', yes: 'Turn off', keep: 'Keep on',
           no: 'The flash limit stays on.', from: 'nxshfflashbtn', line: 'shf' }, function () { shfConfig({ faster: true }, 'shfflash', 'The flash limit is off.'); });
       } }] })]);
   }
