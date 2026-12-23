@@ -805,7 +805,8 @@ Setup:
   there, such as switching the feature on or off; a page of the classic panel opened from such a row has one line at
   its top, "Opened from the new panel." with Back to the new panel (`#visitbar`, `#visitback`, `/next.html#setup`),
   shown for that visit only; for a visit from the new panel in this tab (a mark in `sessionStorage`, `mctl.visit`) it is
-  a step back in this tab's history, past the visit's own steps, so the visit leaves no step behind. A row this device may not open is greyed and says why on a tap: Updates is the Owner's, Startup and
+  a step back in this tab's history, past the visit's own steps, so the visit leaves no step behind. A row this device may not open is greyed and says why on a tap (once the node has said who this is; a tap
+  before that waits for its answer, then opens the page or says why not): Updates is the Owner's, Startup and
   Schedule an Operator's and the Owner's, System everyone's; a Classic row the classic panel would not open for this
   device (its role, remote support, a feature that is off) stays in place the same way and does not leave the panel.
   Every page keeps a line for what its controls say (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`); a refusal there

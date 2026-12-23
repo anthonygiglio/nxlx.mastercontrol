@@ -629,8 +629,15 @@ async function check(o) {
       const os = [];
       track(pg, os);
       try {
+        // a tap before the node has said who this is (its first answer slow, as on a loaded runner): it is not refused
+        // as watch-only, the page opens when the answer comes
+        let late = true;
+        await pg.route(/\/api\/status(\?|$)/, async (route) => { if (late) { late = false; await pause(1500); } return route.continue(); });
         await pg.goto(base + '/next.html#setup');
         await ready(pg);
+        await pg.click('#nxset-projectors');
+        await pg.waitForSelector('#nxpg-projectors:not([hidden])', { timeout: 10000 });
+        await pg.unroute(/\/api\/status(\?|$)/);
         await until(async () => (await pg.getAttribute('#nxset-network', 'aria-disabled')) === 'true' || 'not greyed', 'the network is the Owner\'s');
         await open(pg, 'projectors');
         assert.strictEqual(await pg.textContent('#nxpgrole'), 'Operator: the controls. The owner adds and sets up projectors.', 'a role line, as something is withheld');

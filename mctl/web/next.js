@@ -240,7 +240,12 @@
       S.status = r.data;
       S.device = r.data.device || null;
       draw();
-      if (first) { if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.'); askHealth(); loadPads(); if (S.tab === 'library') libLoad(); if (S.tab === 'control') ctlLoad(); if (S.tab === 'setup') setLoad(true); }
+      if (first) {
+        if (!S.msg || S.msg === CONNECTING || S.msg === pollSaid) say('Ready.');
+        askHealth(); loadPads(); if (S.tab === 'library') libLoad(); if (S.tab === 'control') ctlLoad();
+        var early = T.early; T.early = null;
+        if (S.tab === 'setup') { if (early && !T.page) setOpen(early[0], early[1]); else setLoad(true); }
+      }
       else if (P.failed) loadPads();       // the pads could not be read: asked again at every poll until they are
     });
   }
@@ -2829,6 +2834,7 @@
   function setWatch() { return reach() === 'watch' ? (guestsLocked() ? LOCKED : WATCH_ONLY) : ''; }
   // why this device cannot open a page (the node would refuse what the page does), or ''
   function pageWhyNot(p) {
+    if (!S.status) return '';               // (who this is is not read yet: nothing is greyed for it, and a tap waits, setOpen)
     if (PAGE_VISIT[p]) return S.device ? visitWhyNot(PAGE_VISIT[p]) : setWatch() || WATCH_ONLY;
     if (p === 'system') return '';
     if (p === 'updates') return isOwner() ? '' : 'Updates are installed by the owner.';
@@ -2985,6 +2991,8 @@
   window.addEventListener('pagehide', acForget);
   window.addEventListener('pageshow', function (e) { if (e.persisted) drawSetup(); });
   function setOpen(p, from, pop) {
+    // (a tap before the node has said who this is: the page opens, or says why not, when it has)
+    if (!S.status) { if (!pop) T.early = [p, from]; return; }
     var why = pageWhyNot(p);
     // (refused for a feature that is off: which features are on is read again, as the owner may have just switched it on)
     if (why) { say(why, true); if (p === 'schedule') readMods(); return; }
