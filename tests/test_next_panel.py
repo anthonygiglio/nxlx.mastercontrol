@@ -458,9 +458,12 @@ class SetupBasicsTwoTest(unittest.TestCase):
 
     def test_nothing_secret_stays_in_a_page_that_is_left(self):
         js = read("next.js")
-        self.assertIn("function pgLeave() { pgHideAll(); acForget(); }", js)
+        self.assertIn("function pgLeave() { pgHideAll(); acForget(); miLeave(); }", js)
         self.assertIn("['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });", js)
-        self.assertIn("window.addEventListener('pagehide', acForget);", js)
+        self.assertIn("window.addEventListener('pagehide', function () { acForget(); miLeave(); });", js)
+        # (nor a MIDI learn started there, D170: the node is told to stop when the page, the tab or the browser tab is left)
+        self.assertIn("if (document.visibilityState === 'hidden') { strobeLetGo(); miLeave(); return; }", js)
+        self.assertIn("api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);", js)
 
     def test_no_dialog_of_the_browser_and_no_markup_written(self):
         js = code(read("next.js"))

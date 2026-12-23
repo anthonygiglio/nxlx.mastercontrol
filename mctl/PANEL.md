@@ -1032,18 +1032,26 @@ Setup:
   - **Controllers** (`#nxpg-controllers`): Add a mapping at the top: What it does (`#nxmiaction`, the classic list of
     actions; the two that show an access code are left out for an Operator), the bank and pad (`#nxmibank`, `#nxmipad`,
     only for a pad, the bank only for a pad of a bank; their room kept), and Learn (`POST /api/midi/learn` `start`,
-    Cancel while it waits, with the seconds left; the control the node catches is mapped at once, `POST /api/midi/map`
-    `add`, any channel, as the classic page saves it). MIDI (`GET /api/midi`, every 3 seconds, every second while
+    Cancel while it waits, with the seconds left, 20 by the node's own wait; the control the node catches is mapped at
+    once, `POST /api/midi/map` `add`, any channel, as the classic page saves it). A learn is this page's only from the
+    node's yes until the page, the Setup tab or the browser tab is left: then the node is told to stop (`start: false`),
+    so a control moved meanwhile is never mapped on coming back; a refused Learn keeps the node's words. Through remote
+    support Learn is greyed for an action that shows an access code. MIDI (`GET /api/midi`, every 3 seconds, every second while
     learning): On and Off (`POST /api/midi` `enabled`, the Owner's), the built-in map (`builtin`). Controllers plugged
-    in: each with what the node knows of it, its Standard layout (`controller`, `standard`; greyed for an Operator when
-    the layout has a control that shows an access code), Lights (`lights`), Brightness (`brightness`, where the
-    controller has it) and Test lights (`POST /api/midi/lights`), shown only while the lights are on, and Back to the
-    standard for the controls changed on it (`POST /api/midi/map` `reset`, asked). Mappings: each with Remove (`remove`,
-    asked; one that shows an access code is the Owner's), and Remove all (`clear`, asked). DMX lighting desk
+    in: each with what the node knows of it, its Standard layout (`controller`, `standard`; greyed for an Operator, and
+    for the Owner through remote support, when the layout has a control that shows an access code), Lights (`lights`),
+    Brightness (`brightness`, where the controller has it) and Test lights (`POST /api/midi/lights`), shown only while
+    the lights are on, and Back to the standard (`POST /api/midi/map` `reset`, asked; the row stays when no control is
+    changed, and is greyed through remote support for a layout with an access-code control). While MIDI is off the
+    controllers it last listed keep their rows, greyed, saying "Switch MIDI on first.", so Off and On move nothing.
+    Mappings: each with Remove (`remove`, asked, the question naming the control and what it does; one that shows an
+    access code is the Owner's), and Remove all (`clear`, asked; for an Operator it counts and says only what the node
+    removes, the Owner's access-code mappings staying). DMX lighting desk
     (`#nxmidmx`) and OSC (`#nxmiosc`) open their classic pages, the Owner's; More in the classic panel (`#nxmimore`,
     `/#classic=midi`): each control of a controller's drawn layout.
   - **This node** (`#nxpg-node`), the Owner's: Screen mode (`GET /api/screen`): In use, Mode (`#nxndmode`, Automatic and
-    the screen's modes), Try this mode (`#nxndscrtry`, `POST /api/screen` `mode`, asked: the player restarts), then
+    the screen's modes), Try this mode (`#nxndscrtry`, `POST /api/screen` `mode`, asked: the player restarts; through
+    remote support the question says it goes back by itself, as it cannot be kept there), then
     Keep it within the node's time (`POST /api/screen/confirm`, not through remote support) or Go back now (`POST
     /api/screen/revert`); the keep row keeps its room while nothing waits, and the node goes back by itself. Output:
     the rows of Output and effects (`#nxndconnpick`, `#nxndconnuse`, `#nxndav`, `#nxndnorm`). Renderer (`GET` and `POST

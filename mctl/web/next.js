@@ -3933,14 +3933,14 @@
   // what a page holds only while it is open: its popups, a link just made, the PIN on show; and what is secret leaves
   // the page's rows at once, so a page that is not shown holds no PIN, link or code (the codes still valid are read
   // again and shown when the page is opened again)
-  function pgLeave() { pgHideAll(); acForget(); }
+  function pgLeave() { pgHideAll(); acForget(); miLeave(); }
   function acForget() {
     T.link = null;
     acPinHide();
     ['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });
   }
   // (leaving the panel, for a classic page among others: the page may be kept by the browser to come back to)
-  window.addEventListener('pagehide', acForget);
+  window.addEventListener('pagehide', function () { acForget(); miLeave(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) drawSetup(); });
   function setOpen(p, from, pop) {
     // (a tap before the node has said who this is: the page opens, or says why not, when it has)
@@ -3956,7 +3956,6 @@
     if (p === 'startup') T.stForm = null;
     if (p === 'output' || p === 'node') { T.outPick = null; T.outNorm = ''; }
     if (p === 'inputs') T.inPick = false;
-    if (p === 'controllers') T.miLearn = false;
     if (p === 'node') { T.scrPick = null; T.rndForm = {}; }
     $('nxmain').scrollTop = 0;
     setLoad(true);
@@ -4004,7 +4003,7 @@
       if (T.page === p) row.setAttribute('aria-current', 'page'); else row.removeAttribute('aria-current');
     });
     var p = T.page;
-    if (p && pageWhyNot(p)) { T.page = p = null; }      // the role changed under the open page
+    if (p && pageWhyNot(p)) { T.page = p = null; miLeave(); }      // the role changed under the open page
     $('nxset').classList.toggle('nx-open', !!p);
     $('nxsetnone').hidden = !!p;
     $('nxpgtop').hidden = !p;
@@ -6286,7 +6285,7 @@
     group: ['Group', 'add_group', 'group', 64, 'Leyline', 'max_groups', 'groups', 'Add a group', 'As the sending program names it, capitals too'],
     discovery: ['Server', 'add_discovery', 'server', 21, '192.168.1.5', 'max_discovery', 'discovery_saved', 'Add a discovery server', 'NDI starts again: a source on the screen stops'] };
   T.ndi = null; T.caps = null; T.inPick = false; T.inKind = 'address'; T.inPlaying = ''; T.inDelay = null;
-  T.midi = null; T.miForm = { action: 'opacity', bank: 0, index: 0 }; T.miLearn = false;
+  T.midi = null; T.miForm = { action: 'opacity', bank: 0, index: 0 }; T.miLearn = false; T.miGen = 0; T.miCtls = {};
   T.scr = null; T.scrPick = null; T.scrEnd = null; T.rnd = null; T.rndForm = {}; T.stats = null; T.statsCorner = '';
   // (pages whose node waits on an answer: read every second)
   function setFast() {
@@ -6410,13 +6409,15 @@
     var sr = [];
     if (!ok) sr.push(actRow({ key: 'in-sound', name: 'Sound', line: '' }));
     else {
+      if (T.inPick && (T.inPick.sound !== !!d.sound || T.inPick.from !== String(d.sound_from || '') || Date.now() - T.inPick.at > 60000)) T.inPick = false;
       var ss = d.sound_source, mode = T.inPick ? 'one' : !d.sound ? 'none' : d.sound_from ? 'one' : 'own', sb = !!T.busy.insound;
       var msel = selOf('nxinsoundmode', 'Where NDI sound comes from', [['none', 'No sound'], ['own', 'The source on the screen'], ['one', 'One source for every picture']], mode, function (v) {
         if (pgNa('in', inWhy())) { drawSetup(); return; }
+        T.inPick = false;
         if (v === 'none') inPost({ action: 'sound', on: false }, 'insound', 'NDI pictures play without sound.');
         else if (v === 'own') inPost({ action: 'sound_from', id: '' }, 'insound', 'Each NDI picture plays its own sender\'s sound.');
         else if (d.sound_from && ss) inPost({ action: 'sound', on: true }, 'insound', 'NDI sound comes from ' + ss.name + ' again.');
-        else { T.inPick = true; setSaid('in', ['Choose the sound source below.']); }
+        else { T.inPick = { sound: !!d.sound, from: String(d.sound_from || ''), at: Date.now() }; setSaid('in', ['Choose the sound source below.']); }
       }, sb);
       if (why) naMark(msel, why);
       sr.push(btnRow({ key: 'in-sound', name: 'Sound', cls: 'nx-advsel', line: inSoundWords(d), lineCls: 'nx-st2', ctl: msel }));
@@ -6527,10 +6528,30 @@
     return (what ? what[1] : String(e.action)) + (e.action === 'pad' ? ' ' + 'ABC'[e.bank] + (e.index + 1) : e.action === 'bank_pad' ? ' ' + (e.index + 1) : '');
   }
   function miPost(path, body, key, said) { setSend(key, path, body, 'mi', function (r) { T.midi = r; return said ? [said] : null; }); }
+  var MI_LEARN_S = 20;                      // how long the node waits for a control (midi.py LEARN_SECONDS), until it says
+  function miHere() { return T.page === 'controllers' && setVisible(); }
+  // A learn is this page's only from the node's yes to Learn until the page, the Setup tab or the browser tab is left;
+  // then the node is told to stop (as Cancel does), so a control moved later is never mapped on coming back.
+  function miLeave() {
+    T.miGen++;
+    if (!T.miLearn) return;
+    T.miLearn = false;
+    api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);
+  }
+  function miStart() {
+    var gen = T.miGen;
+    setSend('milearn', '/api/midi/learn', { start: true }, 'mi', function (r) {
+      T.midi = r;
+      if (gen === T.miGen && miHere()) T.miLearn = true;
+      else api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);      // (left while it was asked: stopped again)
+      return null;
+    });
+  }
   // a read of MIDI; while a control is learned here, the control it caught is mapped to what the form says
   function miGot(r) {
     T.midi = readOr(T.midi, r);
     if (!r.ok || !T.miLearn || T.busy.milearn) return;
+    if (!miHere()) { miLeave(); return; }
     var l = r.data.learn || {};
     if (l.captured) { T.miLearn = false; miSave(l.captured); }
     else if (!l.active) { T.miLearn = false; setSaid('mi', ['Learning stopped: nothing was moved or pressed.', true]); }
@@ -6545,7 +6566,7 @@
     var d = T.midi, ok = !!(d && !d.why), owner = isOwner(), learning = ok && !!(d.learn && d.learn.active);
     setLine('nxmimsg', T.said.mi || (!d ? ['Reading MIDI...'] : d.why ? [d.why, true] : null));
     // Add a mapping: what it does, the pad when it plays one, then Learn and the control moved
-    var f = T.miForm, offWhy = ok && !d.enabled ? 'Switch MIDI on first.' : '', held = !ok || learning;
+    var f = T.miForm, held = !ok || learning;
     var choices = miChoices().map(function (a) { return [a[0], a[1]]; });
     if (!choices.some(function (a) { return a[0] === f.action; })) f.action = 'opacity';
     var add = [btnRow({ key: 'mi-action', name: 'What it does', cls: 'nx-advsel', ctl: selOf('nxmiaction', 'What the control does', choices, f.action, function (v) { T.miForm.action = v; drawSetup(); }, held) })];
@@ -6557,13 +6578,18 @@
     prow.appendChild(psel);
     add.push(offRow(prow, f.action !== 'pad' && f.action !== 'bank_pad'));
     var lb = !!T.busy.milearn;
-    add.push(btnRow({ key: 'mi-learn', name: learning ? 'Move or press a control now' : 'Learn a control', lineCls: (offWhy ? 'nx-warn ' : '') + 'nx-st2',
-      line: learning ? d.learn.seconds_left + ' s left, on any controller' : offWhy || 'Then move or press it within 15 s', btns: [learning
+    // (through remote support the node sets no control that shows an access code, D84: said before Learn)
+    var learnWhy = function () {
+      var m = T.midi;
+      return m && !m.why && !m.enabled ? 'Switch MIDI on first.' : advRemote() && miOwners(T.miForm.action) ? 'Not through remote support: a control that shows an access code is set in the room.' : '';
+    };
+    var lw = ok ? learnWhy() : '';
+    add.push(btnRow({ key: 'mi-learn', name: learning ? 'Move or press a control now' : 'Learn a control', lineCls: (lw ? 'nx-warn ' : '') + 'nx-st2',
+      line: learning ? d.learn.seconds_left + ' s left, on any controller' : lw || 'Then move or press it within ' + MI_LEARN_S + ' s', btns: [learning
         ? { t: 'Cancel', id: 'nxmilearn', off: lb, busy: lb, press: function () { T.miLearn = false; miPost('/api/midi/learn', { start: false }, 'milearn', 'Learning stopped.'); } }
-        : { t: 'Learn', id: 'nxmilearn', cls: 'nx-pri', na: offWhy, off: !ok || lb, busy: lb, press: function () {
-          if (pgNa('mi', ok && !T.midi.enabled ? 'Switch MIDI on first.' : '')) return;
-          T.miLearn = true;
-          miPost('/api/midi/learn', { start: true }, 'milearn', null);
+        : { t: 'Learn', id: 'nxmilearn', cls: 'nx-pri', na: lw, off: !ok || lb, busy: lb, press: function () {
+          if (pgNa('mi', learnWhy())) return;
+          miStart();
         } }] }));
     fillIn($('nxmiadd'), add);
     // MIDI itself: on or off (the Owner's) and the built-in map
@@ -6581,45 +6607,61 @@
       }, '', !!T.busy.mibuiltin) }));
     }
     fillIn($('nxmimidi'), mr);
-    // each controller plugged in: what the node knows of it, its standard layout and its lights
-    var cr = [], ctls = ok && d.enabled ? d.controllers || [] : [];
+    // each controller plugged in: what the node knows of it, its standard layout and its lights. While MIDI is off the
+    // node lists no controller: the ones it last listed here, still plugged in, keep their rows, greyed, so On and Off
+    // move nothing
+    var cr = [], midiOff = ok && !d.enabled, here = {};
+    (ok ? d.devices || [] : []).forEach(function (x) { here[x.name] = true; });
+    if (ok && d.enabled) { T.miCtls = {}; (d.controllers || []).forEach(function (c) { T.miCtls[c.name] = c; }); }
+    var ctls = !ok ? [] : d.enabled ? d.controllers || [] : Object.keys(T.miCtls).map(function (k) { return T.miCtls[k]; }).filter(function (c) { return here[c.name]; });
+    var offSay = 'Switch MIDI on first.';
     ctls.forEach(function (c, i) {
       var nm = c.profile ? String(c.profile.name) : String(c.name), reading = c.connected ? '' : ', not reading';
       var mine = (c.controls || []).filter(function (x) { return x.origin === 'yours'; }).length;
       var layer = c.layer === 'mapping' ? '. Mapping mode is on' : c.layer ? '. Geometry is on' : '';
-      cr.push(actRow({ key: 'mi-c-' + c.name, name: nm, lineCls: (c.messages > 0 ? '' : 'nx-warn ') + 'nx-st2',
-        line: (!c.profile ? 'No built-in layout' + reading + '. Map its controls above' : 'Recognised' + reading + (mine ? ', ' + plural(mine, 'control') + ' changed' : '')) + layer + (c.messages > 0 ? '' : '. Nothing received yet: move a control') }));
+      var codes = (c.controls || []).some(function (x) { return (x.standard && miOwners(x.standard.action)) || (x.action && miOwners(x.action.action)); });
+      cr.push(actRow({ key: 'mi-c-' + c.name, name: nm, lineCls: (midiOff || c.messages > 0 ? '' : 'nx-warn ') + 'nx-st2',
+        line: midiOff ? 'MIDI is off' : (!c.profile ? 'No built-in layout' + reading + '. Map its controls above' : 'Recognized' + reading + (mine ? ', ' + plural(mine, 'control') + ' changed' : '')) + layer + (c.messages > 0 ? '' : '. Nothing received yet: move a control') }));
       if (c.profile) {
-        var stdWhy = owner || (mayAssign() && (c.controls || []).every(function (x) { return miMay(x.standard) && miMay(x.action); })) ? '' : 'The owner switches this layout: it has a control that shows an access code.';
+        // (the node's rule, D80 and D84: a layout with a control that shows an access code is switched by the Owner,
+        // in the room)
+        var stdWhy = midiOff ? offSay : codes && !owner ? 'The owner switches this layout: it has a control that shows an access code.'
+          : codes && advRemote() ? 'Not through remote support: this layout has a control that shows an access code.' : '';
         cr.push(btnRow({ key: 'mi-std-' + c.name, name: 'Standard layout', line: nm, ctl: onOff('nxmistd-' + i, 'Standard layout of ' + nm, !!c.standard, function (v) {
           if (v === !!c.standard || pgNa('mi', stdWhy)) return;
           miPost('/api/midi', { controller: c.name, standard: v }, 'mistd', 'The standard layout of ' + nm + ' is ' + (v ? 'on.' : 'off.'));
         }, stdWhy, !!T.busy.mistd) }));
       }
       if (c.lights) {
-        var L = c.lights;
-        cr.push(btnRow({ key: 'mi-lights-' + c.name, name: 'Lights', line: String(L.line || '') + (L.testing ? ' Testing: each light comes on in turn.' : ''), lineCls: 'nx-st2', ctl: onOff('nxmilights-' + i, 'Lights of ' + nm, !!L.on, function (v) {
-          if (v !== !!L.on) miPost('/api/midi', { controller: c.name, lights: v }, 'milights', 'The lights of ' + nm + ' are ' + (v ? 'on.' : 'off.'));
-        }, '', !!T.busy.milights) }));
+        var L = c.lights, lwhy = midiOff ? offSay : '';
+        cr.push(btnRow({ key: 'mi-lights-' + c.name, name: 'Lights', line: midiOff ? '' : String(L.line || '') + (L.testing ? ' Testing: each light comes on in turn.' : ''), lineCls: 'nx-st2', ctl: onOff('nxmilights-' + i, 'Lights of ' + nm, !!L.on, function (v) {
+          if (v === !!L.on || pgNa('mi', lwhy)) return;
+          miPost('/api/midi', { controller: c.name, lights: v }, 'milights', 'The lights of ' + nm + ' are ' + (v ? 'on.' : 'off.'));
+        }, lwhy, !!T.busy.milights) }));
         // (the brightness where the controller has one, and the test sweep, only while the lights are on: room kept)
         if (L.levels) {
           cr.push(offRow(btnRow({ key: 'mi-bright-' + c.name, name: 'Brightness', cls: 'nx-advrot', ctl: segOf('nxmibright-' + i, 'Brightness of the lights of ' + nm, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], L.brightness, function (v) {
-            if (v !== L.brightness) miPost('/api/midi', { controller: c.name, brightness: v }, 'milights', 'Brightness ' + v + '.');
-          }) }), !L.on));
+            if (v !== L.brightness && !pgNa('mi', lwhy)) miPost('/api/midi', { controller: c.name, brightness: v }, 'milights', 'Brightness ' + v + '.');
+          }, lwhy) }), !L.on));
         }
-        cr.push(offRow(btnRow({ key: 'mi-test-' + c.name, name: 'Test lights', line: 'Each light comes on in turn', btns: [{ t: 'Test', id: 'nxmitest-' + i, off: !!L.testing || !!T.busy.mitest, busy: !!L.testing, press: function () {
+        cr.push(offRow(btnRow({ key: 'mi-test-' + c.name, name: 'Test lights', line: 'Each light comes on in turn', btns: [{ t: 'Test', id: 'nxmitest-' + i, na: lwhy, off: !lwhy && (!!L.testing || !!T.busy.mitest), busy: !!L.testing, press: function () {
+          if (pgNa('mi', lwhy)) return;
           miPost('/api/midi/lights', { controller: c.name, test: true }, 'mitest', 'Each light of ' + nm + ' comes on in turn, then they go back.');
         } }] }), L.state !== 'on'));
       }
-      // (the controls changed on the classic page's drawn layout, all back at once: asked first)
-      if (mine && mayAssign()) {
-        cr.push(actRow({ key: 'mi-reset-' + c.name, name: 'Back to the standard', line: plural(mine, 'control') + ' you changed', btn: 'Reset', id: 'nxmireset-' + i, off: !!T.busy.mireset, press: function () {
-          setAsk({ key: 'mi-reset-' + c.name, over: true, what: 'Put ' + plural(mine, 'control') + ' back?', why: 'The controls you changed on ' + nm + ' do what its standard layout says again.', yes: 'Reset', keep: 'Keep mine',
-            no: 'Nothing was changed.', from: 'nxmireset-' + i, line: 'mi' }, function () { miPost('/api/midi/map', { reset: { controller: c.name } }, 'mireset', nm + ' is back to the standard.'); });
-        } }));
+      // (the controls changed on the classic page's drawn layout, all back at once: asked first. The row stays when
+      // none is changed, so a reset moves nothing)
+      if (c.profile) {
+        var rwhy = midiOff ? offSay : codes && advRemote() ? 'Not through remote support: this layout has a control that shows an access code.' : '';
+        cr.push(actRow({ key: 'mi-reset-' + c.name, name: 'Back to the standard', line: mine ? plural(mine, 'control') + ' you changed' : 'No control changed', lineCls: 'nx-st2',
+          btn: 'Reset', id: 'nxmireset-' + i, label: 'Back to the standard layout of ' + nm, na: rwhy, off: !rwhy && (!mine || !!T.busy.mireset), press: function () {
+            if (pgNa('mi', rwhy)) return;
+            setAsk({ key: 'mi-reset-' + c.name, over: true, what: 'Put ' + plural(mine, 'control') + ' back?', why: 'The controls you changed on ' + nm + ' do what its standard layout says again.', yes: 'Reset', keep: 'Keep mine',
+              no: 'Nothing was changed.', from: 'nxmireset-' + i, line: 'mi' }, function () { miPost('/api/midi/map', { reset: { controller: c.name } }, 'mireset', nm + ' is back to the standard.'); });
+          } }));
       }
     });
-    if (!cr.length) cr.push(actRow({ key: 'mi-c-none', name: 'None', line: !ok ? '' : d.enabled ? 'Plug a controller in by USB' : 'MIDI is off' }));
+    if (!cr.length) cr.push(actRow({ key: 'mi-c-none', name: 'None', line: !ok ? '' : midiOff ? 'MIDI is off' : 'Plug a controller in by USB' }));
     fillIn($('nxmictl'), cr);
     // the mappings made here or on the classic page, each removed asked first, and all of them
     var map = ok ? d.map || [] : [], rows = [];
@@ -6628,17 +6670,21 @@
       rows.push(actRow({ key: 'mi-map-' + e.id, name: miControl(e) + ' to ' + miDoes(e), line: (e.source === '*' ? 'Any controller' : String(e.source)) + (may ? '' : ' · the owner\'s: it shows an access code'), lineCls: 'nx-st2',
         btn: 'Remove', id: 'nxmirm-' + i, cls: 'nx-danger', label: 'Remove ' + miControl(e) + ' to ' + miDoes(e), na: may ? '' : 'The owner removes this one: it shows an access code.', off: may && !!T.busy.mimap, press: function () {
           if (pgNa('mi', may ? '' : 'The owner removes this one: it shows an access code.')) return;
-          setAsk({ key: 'mi-map-' + e.id, over: true, what: 'Remove this mapping?', why: 'The control goes back to what it did before.', yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: 'nxmirm-' + i, line: 'mi' }, function () {
+          setAsk({ key: 'mi-map-' + e.id, over: true, what: 'Remove ' + miControl(e) + ' to ' + miDoes(e) + '?', why: 'The control goes back to what it did before.', yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: 'nxmirm-' + i, line: 'mi' }, function () {
             miPost('/api/midi/map', { remove: e.id }, 'mimap', 'Mapping removed.');
           });
         } }));
     });
     if (map.length > 1) {
-      rows.push(actRow({ key: 'mi-clear', name: 'All mappings', line: plural(map.length, 'mapping'), btn: 'Remove all', id: 'nxmiclear', cls: 'nx-danger', off: !!T.busy.mimap, press: function () {
-        setAsk({ key: 'mi-clear', over: true, what: 'Remove all ' + plural(map.length, 'mapping') + '?', why: 'Each control goes back to what it did before.', yes: 'Remove all', keep: 'Keep them', no: 'Nothing was removed.', from: 'nxmiclear', line: 'mi' }, function () {
-          miPost('/api/midi/map', { clear: true }, 'mimap', 'All mappings are removed.');
-        });
-      } }));
+      // (an Operator's Remove all leaves the Owner's mappings that show an access code, as the node does)
+      var gone = map.filter(function (e) { return miMay(e); }).length, stay = map.length - gone;
+      rows.push(actRow({ key: 'mi-clear', name: 'All mappings', line: plural(gone, 'mapping') + (stay ? ' · the owner\'s ' + stay + ' stay' : ''), lineCls: 'nx-st2',
+        btn: 'Remove all', id: 'nxmiclear', cls: 'nx-danger', off: !gone || !!T.busy.mimap, press: function () {
+          setAsk({ key: 'mi-clear', over: true, what: 'Remove ' + (stay ? '' : 'all ') + plural(gone, 'mapping') + '?', why: 'Each control goes back to what it did before.' + (stay === 1 ? ' The owner\'s mapping that shows an access code stays.' : stay ? ' The owner\'s ' + stay + ' mappings that show an access code stay.' : ''),
+            yes: 'Remove all', keep: 'Keep them', no: 'Nothing was removed.', from: 'nxmiclear', line: 'mi' }, function () {
+            miPost('/api/midi/map', { clear: true }, 'mimap', stay ? plural(gone, 'mapping') + ' removed. The owner\'s stay.' : 'All mappings are removed.');
+          });
+        } }));
     }
     if (!rows.length) rows.push(actRow({ key: 'mi-map-none', name: 'None yet', line: ok ? 'Add a mapping at the top of this page' : '' }));
     fillIn($('nxmimap'), rows);
@@ -6678,7 +6724,9 @@
         sr.push(btnRow({ key: 'nd-mode', name: 'Try this mode', line: 'Automatic is recommended' + (d.connector ? ' · ' + d.connector : ''), lineCls: 'nx-st2', btns: [{ t: 'Try', id: 'nxndscrtry', cls: 'nx-pri',
           off: !!p || T.scrPick === String(d.saved) || !!T.busy.scrtry, busy: !!T.busy.scrtry, press: function () {
             var want = T.scrPick, words = want === 'auto' ? 'Automatic' : scrWords(want);
-            setAsk({ key: 'nd-mode', over: true, what: 'Try ' + words + '?', why: 'The player restarts and the screen goes dark for a few seconds. Then you have ' + (d.keep_seconds || 15) + ' seconds to keep it, or it goes back by itself.',
+            var secs = d.keep_seconds || 15;
+            setAsk({ key: 'nd-mode', over: true, what: 'Try ' + words + '?', why: 'The player restarts and the screen goes dark for a few seconds. ' + (advRemote()
+              ? 'It is not kept through remote support: it goes back by itself after ' + secs + ' seconds.' : 'Then you have ' + secs + ' seconds to keep it, or it goes back by itself.'),
               yes: 'Try it', keep: 'Not now', no: 'The screen mode is as it was.', from: 'nxndscrtry', line: 'nd' }, function () {
               setSend('scrtry', '/api/screen', { mode: want }, 'nd', function (r) { T.scr = r; T.scrPick = null; T.scrEnd = ndEnd(r.pending); return ['Trying ' + words + '. Keep it if the picture is right.']; });
             });
@@ -6857,7 +6905,7 @@
   // (a network change that waits for its confirmation: read every second while it is in view)
   setInterval(function () { if (setVisible() && setFast()) { setLoad(false); drawSetup(); } }, 1000);
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') { strobeLetGo(); return; }
+    if (document.visibilityState === 'hidden') { strobeLetGo(); miLeave(); return; }
     poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (shVisible()) shLoad(); if (ctlVisible()) ctlLoad(); if (setVisible()) setLoad(true);
   });
   window.mctlNext = true;
