@@ -3,14 +3,18 @@
 """The thumbnails of clips and stills (D166, mctl/thumbs.py) and GET /api/media/thumb.
 
 Most tests give the cache a stand-in for mpv that writes a small JPEG, so they judge the cache, the queue and the
-route. ReadMpvTest makes real thumbnails with the real mpv from generated media, when mpv is there."""
+route. RunTest runs the real runner with a script in mpv's place; RealMpvTest makes real thumbnails with the real mpv
+from generated media, when mpv is there."""
+import json
 import os
 import shutil
+import stat
 import subprocess
 import tempfile
 import threading
 import time
 import unittest
+import zlib
 
 from mctl import thumbs as thumbs_mod
 from mctl.thumbs import Thumbs
@@ -23,6 +27,12 @@ def fake_jpeg(width=320, height=180):
     return b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00" + sof + b"\xff\xd9"
 
 
+def png_head(width=640, height=360):
+    """A PNG's signature and IHDR chunk: what the size check reads."""
+    ihdr = width.to_bytes(4, "big") + height.to_bytes(4, "big") + b"\x08\x02\x00\x00\x00"
+    return b"\x89PNG\r\n\x1a\n" + len(ihdr).to_bytes(4, "big") + b"IHDR" + ihdr + zlib.crc32(b"IHDR" + ihdr).to_bytes(4, "big")
+
+
 def until(test, seconds=10.0):
     end = time.monotonic() + seconds
     while time.monotonic() < end:
@@ -32,13 +42,26 @@ def until(test, seconds=10.0):
     return test()
 
 
+class Clock:
+    """A clock the test moves."""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
 class FakeMpv:
-    """Stands in for one run of mpv: writes `out` (or nothing) into the output folder and answers `ok`."""
+    """Stands in for one run of mpv: writes `out` (or nothing) into the output folder and answers `ok` (True, False
+    or one of the runner's words), or raises `raises`."""
 
     def __init__(self):
         self.calls = []
         self.ok = True
         self.out = fake_jpeg()
+        self.raises = None
+        self.before = None           # called with the file's path before the answer
         self.gate = None             # an Event the run waits on, to hold the worker in the middle of a job
         self.lock = threading.Lock()
 
@@ -47,6 +70,10 @@ class FakeMpv:
             self.calls.append(args)
         if self.gate is not None:
             self.gate.wait(10)
+        if self.before is not None:
+            self.before(args[-1])
+        if self.raises is not None:
+            raise self.raises
         outdir = [a for a in args if a.startswith("--vo-image-outdir=")][0].split("=", 1)[1]
         if self.out is not None:
             with open(os.path.join(outdir, "00000001.jpg"), "wb") as f:
@@ -67,15 +94,19 @@ class Base(unittest.TestCase):
         self.folder = os.path.join(self.tmp, "state", "thumbs")
         self.mpv = FakeMpv()
         self.busy = False
+        self.clock = Clock()
         self.t = self.make()
 
     def make(self, **kw):
+        kw.setdefault("clock", self.clock)
         t = Thumbs(self.folder, run=self.mpv, busy=lambda: self.busy, rest=0, **kw)
         self.addCleanup(t.stop)
         return t
 
-    def file(self, name, data=b"x" * 100):
+    def file(self, name, data=None):
         path = os.path.join(self.media, name)
+        if data is None:
+            data = png_head() if name.endswith(".png") else b"x" * 100
         with open(path, "wb") as f:
             f.write(data)
         return os.path.realpath(path)
@@ -86,6 +117,22 @@ class Base(unittest.TestCase):
         key = t.token(path)
         self.assertIsNotNone(key)
         return key
+
+    def settle(self, t, path):
+        """Ask for it and let the worker finish: answers the key or None."""
+        t.token(path)
+        self.assertTrue(until(t.idle), "the worker should finish")
+        return t.token(path)
+
+    def on_disk_failed(self):
+        try:
+            with open(os.path.join(self.folder, thumbs_mod.INDEX)) as f:
+                return json.load(f)["failed"]
+        except FileNotFoundError:
+            return {}
+
+    def jpgs(self):
+        return sorted(n for n in os.listdir(self.folder) if n.endswith(".jpg"))
 
 
 class CacheTest(Base):
@@ -113,6 +160,22 @@ class CacheTest(Base):
         self.assertEqual(again.token(path), key)
         self.assertEqual(len(self.mpv.calls), 1, "a restart makes nothing again")
 
+    def test_a_new_inode_keeps_the_key_and_the_picture(self):
+        """A drive mounted again (exFAT gives new inode numbers): same path, size and modified time."""
+        path = self.file("a.mp4")
+        key = self.made(self.t, path)
+        before = os.stat(path)
+        tmp = path + ".copy"
+        shutil.copyfile(path, tmp)
+        os.utime(tmp, ns=(before.st_atime_ns, before.st_mtime_ns))
+        os.replace(tmp, path)
+        after = os.stat(path)
+        self.assertNotEqual(after.st_ino, before.st_ino)
+        self.assertEqual(thumbs_mod.key_of(path, after), key)
+        self.assertEqual(self.t.token(path), key)
+        self.assertEqual(self.jpgs(), [key + ".jpg"])
+        self.assertEqual(len(self.mpv.calls), 1)
+
     def test_one_at_a_time_in_order(self):
         paths = [self.file("%d.mp4" % i) for i in range(4)]
         self.mpv.gate = threading.Event()
@@ -138,7 +201,7 @@ class CacheTest(Base):
         self.assertTrue(until(self.t.idle))
         new = self.t.token(path)
         self.assertNotIn(new, (None, old))
-        self.assertEqual(sorted(n for n in os.listdir(self.folder) if n.endswith(".jpg")), [new + ".jpg"])
+        self.assertEqual(self.jpgs(), [new + ".jpg"])
 
     def test_forget_removes_it_and_the_sweep_finds_one_deleted_elsewhere(self):
         a, b = self.file("a.mp4"), self.file("b.png")
@@ -147,8 +210,7 @@ class CacheTest(Base):
         self.t.forget(a)
         self.assertFalse(os.path.exists(os.path.join(self.folder, ka + ".jpg")))
         os.unlink(b)                                    # deleted on a computer, not from the panel
-        with self.t._lock:
-            self.t.sweep_now()
+        self.t.sweep_now()
         self.assertFalse(os.path.exists(os.path.join(self.folder, kb + ".jpg")))
 
     def test_a_drive_that_is_out_keeps_its_thumbnails(self):
@@ -159,17 +221,17 @@ class CacheTest(Base):
             f.write(b"z" * 10)
         key = self.made(self.t, path)
         shutil.rmtree(os.path.join(self.tmp, "drive"))      # the folder is gone with the drive
-        with self.t._lock:
-            self.t.sweep_now()
+        self.t.sweep_now()
         self.assertTrue(os.path.exists(os.path.join(self.folder, key + ".jpg")))
 
-    def test_a_failure_is_not_tried_again_until_the_file_changes(self):
+    def test_mpvs_own_error_on_a_readable_file_is_kept_until_the_file_changes(self):
         path = self.file("bad.mp4")
         self.mpv.ok = False
-        self.assertIsNone(self.t.token(path))
-        self.assertTrue(until(self.t.idle))
+        self.assertIsNone(self.settle(self.t, path))
         for _ in range(5):
             self.assertIsNone(self.t.token(path))
+        self.clock.now += 10000
+        self.assertIsNone(self.t.token(path))
         time.sleep(0.1)
         self.assertEqual(len(self.mpv.calls), 1)
         self.t.stop()
@@ -180,21 +242,92 @@ class CacheTest(Base):
         self.mpv.ok = True
         with open(path, "ab") as f:
             f.write(b"more")
-        self.assertIsNone(again.token(path))
-        self.assertTrue(until(again.idle))
-        self.assertIsNotNone(again.token(path))
+        self.assertIsNotNone(self.settle(again, path))
         self.assertEqual(len(self.mpv.calls), 2)
 
-    def test_what_mpv_wrote_is_checked(self):
+    def test_what_mpv_wrote_is_checked_and_a_bad_picture_is_kept_as_failed(self):
         cases = [(b"not a jpeg", "not a JPEG"), (fake_jpeg(640, 360), "too wide"), (fake_jpeg(200, 400), "too tall"),
                  (fake_jpeg() + b"\0" * thumbs_mod.THUMB_MAX_BYTES, "too big"), (None, "nothing written")]
         for i, (out, why) in enumerate(cases):
             self.mpv.out = out
             path = self.file("c%d.mp4" % i)
-            self.assertIsNone(self.t.token(path))
-            self.assertTrue(until(self.t.idle))
-            self.assertIsNone(self.t.token(path), why)
-        self.assertEqual([n for n in os.listdir(self.folder) if n.endswith(".jpg")], [])
+            self.assertIsNone(self.settle(self.t, path), why)
+            self.assertIn(thumbs_mod.key_of(path, os.stat(path)), self.t._failed, why)
+        self.assertEqual(self.jpgs(), [])
+
+    def passing(self, setup, why):
+        """One passing failure: not kept as failed, tried again after its wait, TRIES times at most, and not
+        written in the index."""
+        path = self.file("p.mp4")
+        key = thumbs_mod.key_of(path, os.stat(path))
+        setup(path)
+        self.assertIsNone(self.settle(self.t, path), why)
+        self.assertNotIn(key, self.t._failed, why)
+        self.assertEqual(len(self.mpv.calls), 1, why)
+        self.t.token(path)                              # too soon
+        time.sleep(0.05)
+        self.assertEqual(len(self.mpv.calls), 1, why + ": not before its wait")
+        for n in (2, 3):
+            self.clock.now += thumbs_mod.RETRY_WAITS[-1] + 1
+            if os.path.exists(path):
+                setup(path)
+            self.settle(self.t, path)
+            self.assertEqual(len(self.mpv.calls), n, why)
+        self.clock.now += 100000
+        self.t.token(path)
+        time.sleep(0.05)
+        self.assertEqual(len(self.mpv.calls), thumbs_mod.TRIES, why + ": TRIES at most")
+        self.t.stop()
+        self.assertEqual(self.on_disk_failed(), {}, why + ": not kept on disk")
+        again = self.make()
+        self.mpv.ok, self.mpv.raises, self.mpv.before = True, None, None
+        if not os.path.exists(path):
+            path = self.file("p.mp4")
+        self.assertIsNotNone(self.settle(again, path), why + ": tried again after a restart")
+
+    def test_a_timeout_is_passing(self):
+        self.passing(lambda p: setattr(self.mpv, "ok", "timeout"), "timeout")
+
+    def test_mpv_that_could_not_start_is_passing(self):
+        self.passing(lambda p: setattr(self.mpv, "ok", "error"), "could not start")
+
+    def test_an_error_of_this_code_is_passing(self):
+        self.passing(lambda p: setattr(self.mpv, "raises", RuntimeError("boom")), "an exception")
+
+    def test_a_drive_pulled_during_the_job_is_passing(self):
+        path = self.file("p.mp4")
+        key = thumbs_mod.key_of(path, os.stat(path))
+        self.mpv.ok = False
+        self.mpv.before = os.unlink                     # mpv fails because the file went away under it
+        self.assertIsNone(self.settle(self.t, path))
+        self.assertNotIn(key, self.t._failed)
+        self.assertEqual(self.t._retry[key][0], 1)
+        self.t.stop()
+        self.assertEqual(self.on_disk_failed(), {})
+
+    @unittest.skipIf(os.geteuid() == 0, "root writes a read-only folder")
+    def test_a_state_folder_that_cannot_be_written_is_passing(self):
+        def read_only(path):
+            os.makedirs(self.folder, exist_ok=True)
+            os.chmod(self.folder, stat.S_IRUSR | stat.S_IXUSR)
+            self.addCleanup(os.chmod, self.folder, 0o750)
+        path = self.file("p.mp4")
+        read_only(path)
+        self.assertIsNone(self.settle(self.t, path))
+        self.assertEqual(self.mpv.calls, [], "mpv is not run without a folder to write to")
+        self.assertNotIn(thumbs_mod.key_of(path, os.stat(path)), self.t._failed)
+        self.assertEqual(self.t._retry[thumbs_mod.key_of(path, os.stat(path))][0], 1)
+        os.chmod(self.folder, 0o750)
+        self.clock.now += thumbs_mod.RETRY_WAITS[0] + 1
+        self.assertIsNotNone(self.settle(self.t, path))
+
+    def test_a_job_stopped_for_a_transition_is_done_again_and_not_counted(self):
+        path = self.file("a.mp4")
+        answers = ["again", True]
+        self.mpv.before = lambda p: setattr(self.mpv, "ok", answers.pop(0))
+        self.assertTrue(until(lambda: self.t.token(path) is not None, 5))
+        self.assertEqual(len(self.mpv.calls), 2)
+        self.assertNotIn(thumbs_mod.key_of(path, os.stat(path)), self.t._retry)
 
     def test_nothing_is_made_while_a_transition_runs(self):
         path = self.file("a.mp4")
@@ -206,13 +339,20 @@ class CacheTest(Base):
         self.assertTrue(until(lambda: self.t.token(path) is not None, 5))
 
     def test_switched_off_it_makes_nothing_and_writes_nothing(self):
-        t = self.make(enabled=False)
+        t = Thumbs(os.path.join(self.tmp, "off"), run=self.mpv, enabled=False)
+        self.addCleanup(t.stop)
         path = self.file("a.mp4")
         self.assertIsNone(t.token(path))
         self.assertIsNone(t.read(path))
         time.sleep(0.1)
         self.assertEqual(self.mpv.calls, [])
-        self.assertFalse(os.path.exists(self.folder))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "off")))
+
+    def test_the_environment_switch(self):
+        self.assertTrue(thumbs_mod.switched_on({}))
+        self.assertTrue(thumbs_mod.switched_on({"NXLX_THUMBNAILS": "on"}))
+        for word in ("off", "OFF", "0", "no", "false", " off "):
+            self.assertFalse(thumbs_mod.switched_on({"NXLX_THUMBNAILS": word}), word)
 
     def test_sounds_and_other_files_are_not_asked_for(self):
         for name in ("song.mp3", "notes.txt", "logo.svg"):
@@ -220,27 +360,128 @@ class CacheTest(Base):
         time.sleep(0.1)
         self.assertEqual(self.mpv.calls, [])
 
-    def test_the_folder_is_bounded_oldest_first(self):
-        t = self.make(max_files=3)
-        paths = [self.file("%d.mp4" % i) for i in range(5)]
-        keys = []
-        for p in paths:
-            keys.append(self.made(t, p))
-            time.sleep(0.01)
-        on_disk = sorted(n[:-4] for n in os.listdir(self.folder) if n.endswith(".jpg"))
-        self.assertEqual(on_disk, sorted(keys[2:]))
-        self.assertIsNone(t.token(paths[0]), "a thumbnail that went is made again when asked for")
+    def test_stills_are_sized_first(self):
+        big = self.file("big.png", png_head(8000, 6000))            # 48 megapixels
+        odd = self.file("odd.png", b"not a picture at all")
+        gif = self.file("ok.gif", b"GIF89a" + (640).to_bytes(2, "little") + (480).to_bytes(2, "little") + b"\0" * 20)
+        bmp = self.file("ok.bmp", b"BM" + b"\0" * 12 + (40).to_bytes(4, "little") + (640).to_bytes(4, "little")
+                        + (-480).to_bytes(4, "little", signed=True) + b"\0" * 30)
+        jpg = self.file("ok.jpg", fake_jpeg(4000, 3000))
+        for p in (big, odd):
+            self.assertIsNone(self.settle(self.t, p))
+            self.assertIn(thumbs_mod.key_of(p, os.stat(p)), self.t._failed)
+        self.assertEqual(self.mpv.calls, [], "mpv never opens a still too large or of unknown size")
+        for p in (gif, bmp, jpg, self.file("ok.png", png_head(6000, 6000))):
+            self.assertIsNotNone(self.settle(self.t, p), p)
+        self.assertEqual(thumbs_mod.image_size(png_head(8000, 6000)), (8000, 6000))
+        with open(bmp, "rb") as f:
+            self.assertEqual(thumbs_mod.image_size(f.read()), (640, 480))
 
-    def test_leftovers_of_a_power_cut_are_removed(self):
-        os.makedirs(os.path.join(self.folder, ".work-abc"))
-        with open(os.path.join(self.folder, "0" * 32 + ".jpg"), "wb") as f:
-            f.write(b"old")                              # in no index
-        t = self.make()
-        t.token(self.file("a.mp4"))
+    def test_a_library_larger_than_the_cache_settles(self):
+        t = self.make(max_files=30)
+        paths = [self.file("%02d.mp4" % i) for i in range(40)]
+        for p in paths:
+            t.token(p)
         self.assertTrue(until(t.idle))
+        self.assertEqual(len(self.mpv.calls), 30)
+        for _ in range(5):                              # the panel lists again and again
+            for p in paths:
+                t.token(p)
+            self.assertTrue(until(t.idle))
+            t.sweep_now()
+        self.assertEqual(len(self.mpv.calls), 30, "no new mpv once full of pictures of files that exist")
+        self.assertEqual(len(self.jpgs()), 30)
+        made = [p for p in paths if t.token(p)]
+        self.assertEqual(len(made), 30, "and none of them was pushed out")
+        os.unlink(made[0])                              # a file that goes frees its place
+        t.sweep_now()
+        for p in paths:
+            if os.path.exists(p):
+                t.token(p)
+        self.assertTrue(until(t.idle))
+        self.assertEqual(len(self.mpv.calls), 31)
+
+    def test_one_listing_queues_a_few_and_later_listings_go_on(self):
+        paths = [self.file("%03d.mp4" % i) for i in range(thumbs_mod.MAX_QUEUE * 2)]
+        self.mpv.gate = threading.Event()
+        for p in paths:
+            self.t.token(p)
+        with self.t._lock:
+            waiting = len(self.t._queue) + (1 if self.t._working else 0)
+        self.assertLessEqual(waiting, thumbs_mod.MAX_QUEUE + 1)
+        self.mpv.gate.set()
+        self.assertTrue(until(self.t.idle))
+        first = len(self.mpv.calls)
+        self.assertLessEqual(first, thumbs_mod.MAX_QUEUE + 1)
+        for p in paths:
+            self.t.token(p)
+        self.assertTrue(until(self.t.idle))
+        self.assertEqual(len(self.mpv.calls), len(paths), "the next listing went on with the rest")
+
+    def test_the_index_is_written_now_and_then_and_at_stop(self):
+        paths = [self.file("%d.mp4" % i) for i in range(3)]
+        for p in paths:
+            self.settle(self.t, p)
+        index = os.path.join(self.folder, thumbs_mod.INDEX)
+        self.assertFalse(os.path.exists(index), "not after each picture")
+        self.clock.now += thumbs_mod.SAVE_SECONDS + 1
+        self.settle(self.t, self.file("3.mp4"))
+        self.assertTrue(until(lambda: os.path.exists(index), 3), "written once it is due")
+        self.settle(self.t, self.file("4.mp4"))
+        self.t.stop()
+        with open(index) as f:
+            self.assertEqual(len(json.load(f)["ready"]), 5, "and at stop")
+        self.assertEqual([n for n in os.listdir(self.folder) if n.endswith(".tmp")], [])
+
+    def test_a_lost_or_broken_index_keeps_the_pictures(self):
+        a, b = self.file("a.mp4"), self.file("b.mp4")
+        ka, kb = self.made(self.t, a), self.made(self.t, b)
+        self.t.stop()
+        index = os.path.join(self.folder, thumbs_mod.INDEX)
+        for broken in (b"", b"{not json", b"[]", b'{"ready": 5}'):
+            with open(index, "wb") as f:
+                f.write(broken)
+            again = self.make()
+            self.assertEqual(self.jpgs(), sorted([ka + ".jpg", kb + ".jpg"]), broken)
+            self.assertEqual(again.token(a), ka, "taken back by its key")
+            again.stop()
+            self.assertEqual(len(self.mpv.calls), 2, "nothing made again")
+
+    def test_leftovers_of_a_power_cut(self):
+        os.makedirs(os.path.join(self.folder, ".work-abc"))
+        with open(os.path.join(self.folder, ".index-x.tmp"), "w") as f:
+            f.write("{")
+        with open(os.path.join(self.folder, "f" * 32 + ".jpg"), "wb") as f:
+            f.write(b"old")                              # in no index, and no file of the library has it
+        t = self.make()
         names = os.listdir(self.folder)
         self.assertNotIn(".work-abc", names)
-        self.assertNotIn("0" * 32 + ".jpg", names)
+        self.assertNotIn(".index-x.tmp", names)
+        self.assertIn("f" * 32 + ".jpg", names, "kept for a while: its file may be listed")
+        self.clock.now += thumbs_mod.ORPHAN_SECONDS + 1
+        t.sweep_now()
+        self.assertNotIn("f" * 32 + ".jpg", os.listdir(self.folder), "then removed")
+
+    def test_token_does_no_disk_work_under_the_lock(self):
+        path = self.file("a.mp4")
+        old = self.made(self.t, path)
+        with open(path, "ab") as f:
+            f.write(b"changed")
+        seen = []
+        self.mpv.gate = threading.Event()               # the worker waits in mpv, so only token() removes files
+        self.addCleanup(self.mpv.gate.set)
+        real_unlink = os.unlink
+
+        def unlink(p, *a, **k):
+            seen.append(self.t._lock.locked())
+            return real_unlink(p, *a, **k)
+        thumbs_mod.os.unlink = unlink
+        try:
+            self.t.token(path)
+        finally:
+            thumbs_mod.os.unlink = real_unlink
+        self.assertEqual(seen, [False], "the old picture is removed after the lock is let go")
+        self.assertFalse(os.path.exists(os.path.join(self.folder, old + ".jpg")))
 
     def test_mpv_is_asked_safely(self):
         args = thumbs_mod.mpv_args("mpv", "/m/--start=0 -x.mp4", "/tmp/out")
@@ -253,11 +494,17 @@ class CacheTest(Base):
 
 
 class RunTest(unittest.TestCase):
-    """The real runner, with a script standing in for mpv: the deadline and the priority."""
+    """The real runner, with a script standing in for mpv: the deadline, the stops, the priority and the limits."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.media = os.path.join(self.tmp, "video")
+        os.makedirs(self.media)
+        self.clip = os.path.join(self.media, "a.mp4")
+        with open(self.clip, "wb") as f:
+            f.write(b"clip")
+        self.busy = False
 
     def script(self, body):
         path = os.path.join(self.tmp, "mpv")
@@ -266,25 +513,79 @@ class RunTest(unittest.TestCase):
         os.chmod(path, 0o755)
         return path
 
-    def test_a_job_that_runs_too_long_is_killed(self):
-        mpv = self.script("echo $$ > %s/pid\nexec sleep 30\n" % self.tmp)
-        t = Thumbs(os.path.join(self.tmp, "thumbs"), mpv_bin=mpv)
+    def thumbs(self, mpv):
+        t = Thumbs(os.path.join(self.tmp, "thumbs"), mpv_bin=mpv, busy=lambda: self.busy, rest=0)
         self.addCleanup(t.stop)
-        started = time.monotonic()
-        self.assertFalse(t._run_mpv(thumbs_mod.mpv_args(mpv, "/x.mp4", self.tmp), 0.5))
-        self.assertLess(time.monotonic() - started, 5)
+        return t
+
+    def pid_gone(self):
         with open(os.path.join(self.tmp, "pid")) as f:
             pid = int(f.read())
-        self.assertFalse(os.path.exists("/proc/%d" % pid) and open("/proc/%d/stat" % pid).read().split()[2] != "Z",
-                         "the stand-in was killed")
+        try:
+            with open("/proc/%d/stat" % pid) as f:
+                return f.read().split()[2] == "Z"
+        except OSError:
+            return True
 
-    def test_it_runs_at_the_lowest_priority(self):
-        mpv = self.script("cut -d' ' -f19 /proc/$$/stat > %s/nice\n" % self.tmp)
-        t = Thumbs(os.path.join(self.tmp, "thumbs"), mpv_bin=mpv)
-        self.addCleanup(t.stop)
-        t._run_mpv(thumbs_mod.mpv_args(mpv, "/x.mp4", self.tmp), 5)
-        with open(os.path.join(self.tmp, "nice")) as f:
-            self.assertEqual(f.read().strip(), "19")
+    def test_a_job_that_runs_too_long_is_killed(self):
+        mpv = self.script("echo $$ > %s/pid\nexec sleep 30\n" % self.tmp)
+        t = self.thumbs(mpv)
+        started = time.monotonic()
+        self.assertEqual(t._run_mpv(thumbs_mod.mpv_args(mpv, "/x.mp4", self.tmp), 0.5), "timeout")
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertTrue(self.pid_gone(), "the stand-in was killed")
+
+    def test_stop_kills_the_job_and_nothing_is_kept_as_failed(self):
+        mpv = self.script("echo $$ > %s/pid\nexec sleep 30\n" % self.tmp)
+        t = self.thumbs(mpv)
+        t.token(self.clip)
+        self.assertTrue(until(lambda: os.path.exists(os.path.join(self.tmp, "pid"))))
+        started = time.monotonic()
+        self.assertTrue(t.stop())
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertTrue(self.pid_gone())
+        self.assertEqual(t._failed, {})
+        self.assertEqual(t._retry, {})
+        index = os.path.join(self.tmp, "thumbs", thumbs_mod.INDEX)
+        if os.path.exists(index):
+            with open(index) as f:
+                self.assertEqual(json.load(f)["failed"], {})
+
+    def test_a_transition_stops_the_job_and_it_is_done_again_after(self):
+        mpv = self.script("echo x >> %s/runs\necho $$ > %s/pid\nexec sleep 30\n" % (self.tmp, self.tmp))
+        t = self.thumbs(mpv)
+        t.token(self.clip)
+        self.assertTrue(until(lambda: os.path.exists(os.path.join(self.tmp, "pid"))))
+        self.busy = True
+        self.assertTrue(until(self.pid_gone, 5), "the job was stopped when the transition began")
+        time.sleep(0.3)
+        with open(os.path.join(self.tmp, "runs")) as f:
+            self.assertEqual(len(f.read().split()), 1, "nothing runs during the transition")
+        self.busy = False
+        def runs():
+            with open(os.path.join(self.tmp, "runs")) as f:
+                return len(f.read().split())
+        self.assertTrue(until(lambda: runs() == 2, 5),
+                        "done again once it ended")
+        self.assertEqual(t._failed, {})
+        self.assertEqual(t._retry, {})
+
+    def test_it_runs_at_the_lowest_priority_first_for_the_oom_killer_and_within_its_memory(self):
+        mpv = self.script("cut -d' ' -f19 /proc/$$/stat > %s/nice\ncat /proc/$$/oom_score_adj > %s/oom\n"
+                          "ulimit -v > %s/mem\n" % (self.tmp, self.tmp, self.tmp))
+        t = self.thumbs(mpv)
+        self.assertEqual(t._run_mpv(thumbs_mod.mpv_args(mpv, "/x.mp4", self.tmp), 5), "ok")
+        for name, want in (("nice", "19"), ("oom", "1000"), ("mem", str(thumbs_mod.MPV_MEMORY // 1024))):
+            with open(os.path.join(self.tmp, name)) as f:
+                self.assertEqual(f.read().strip(), want, name)
+        self.assertEqual(thumbs_mod.MPV_MEMORY, 512 * 1024 * 1024)
+
+    def test_mpvs_own_error_and_a_signal(self):
+        t = self.thumbs(self.script("exit 3\n"))
+        self.assertEqual(t._run_mpv(thumbs_mod.mpv_args(t.mpv_bin, "/x.mp4", self.tmp), 5), "failed")
+        t = self.thumbs(self.script("kill -9 $$\n"))
+        self.assertEqual(t._run_mpv(thumbs_mod.mpv_args(t.mpv_bin, "/x.mp4", self.tmp), 5), "timeout",
+                         "killed by a signal (as by the OOM killer): passing")
 
 
 def mpv_can_encode():
@@ -293,7 +594,7 @@ def mpv_can_encode():
 
 @unittest.skipUnless(mpv_can_encode(), "needs mpv")
 class RealMpvTest(unittest.TestCase):
-    """Real thumbnails from generated media, made by the real mpv as on a node."""
+    """Real thumbnails from generated media, made by the real mpv as on a node, within its memory ceiling."""
 
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -302,7 +603,7 @@ class RealMpvTest(unittest.TestCase):
     def gen(self, name, src, extra):
         path = os.path.join(self.tmp, name)
         subprocess.run(["mpv", "--no-config", "--really-quiet", "--no-terminal", "av://lavfi:" + src] + extra,
-                       capture_output=True, timeout=60, cwd=self.tmp)
+                       capture_output=True, timeout=120, cwd=self.tmp)
         return path
 
     def test_a_clip_and_a_still(self):
@@ -324,6 +625,16 @@ class RealMpvTest(unittest.TestCase):
             self.assertEqual(thumbs_mod.jpeg_size(data), want)
             self.assertLess(len(data), 60 * 1024)
             self.assertLess(time.monotonic() - started, 20)
+
+    def test_a_4k_clip_within_the_ceiling(self):
+        clip = self.gen("uhd.mkv", "testsrc2=size=3840x2160:rate=30", ["--length=1", "--o=" + os.path.join(self.tmp, "uhd.mkv")])
+        if not os.path.isfile(clip):
+            self.skipTest("this mpv cannot make test media")
+        t = Thumbs(os.path.join(self.tmp, "thumbs"), rest=0)
+        self.addCleanup(t.stop)
+        t.token(clip)
+        self.assertTrue(until(lambda: t.token(clip) is not None, 60), "a 4K clip fits in %d MB" % (thumbs_mod.MPV_MEMORY >> 20))
+        self.assertEqual(thumbs_mod.jpeg_size(t.read(clip)[0]), (320, 180))
 
     def test_a_damaged_file_gives_none_and_is_not_tried_again(self):
         bad = os.path.join(self.tmp, "broken.mp4")
@@ -349,7 +660,7 @@ class RouteTest(ServerBase):
         with open(os.path.join(self.media, "a.mp4"), "wb") as f:
             f.write(b"clip")
         with open(os.path.join(self.media, "s.png"), "wb") as f:
-            f.write(b"still")
+            f.write(png_head())
         with open(os.path.join(self.media, "song.mp3"), "wb") as f:
             f.write(b"sound")
 
@@ -417,11 +728,12 @@ class RouteTest(ServerBase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "thumbs", key + ".jpg")))
 
     def test_a_node_without_thumbnails_says_so(self):
-        self.api.thumbs = None
-        st, body, _ = self.call("GET", "/api/media/thumb?name=a.mp4", token=self.full)
-        self.assertEqual(st, 404)
-        st, pads, _ = self.call("GET", "/api/pads", token=self.full)
-        self.assertNotIn("thumbs", pads)
+        for off in (None, Thumbs(os.path.join(self.tmp, "off"), run=self.mpv, enabled=False)):
+            self.api.thumbs = off
+            st, body, _ = self.call("GET", "/api/media/thumb?name=a.mp4", token=self.full)
+            self.assertEqual((st, body.get("error")), (404, "this node makes no thumbnails"))
+            st, pads, _ = self.call("GET", "/api/pads", token=self.full)
+            self.assertNotIn("thumbs", pads)
 
 
 if __name__ == "__main__":

@@ -90,7 +90,8 @@ async function check(o) {
   const { browser, base, cookies } = o;
   const problems = [];
   // allowed refusals: 409 for NDI (off on the harness), 404 for a picture this file refuses on purpose
-  const expected = /status of (404|409)/;
+  // and, where this file makes them on purpose, 500 for the pads and requests cut off
+  const expected = /status of (404|409|500)|net::ERR_FAILED/;
   const watch = (pg, who) => {
     pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
@@ -167,10 +168,98 @@ async function check(o) {
       const still = await page.evaluate(padLook, STILL);
       assert.deepStrictEqual([still.pic, still.img], [false, false], 'a picture that is refused is taken away: the plain tile stays');
       assert(asked.includes(STILL_FILE) && asked.includes('intro.mkv'), 'both were asked for: ' + JSON.stringify(asked));
-      await pause(5500);                     // (the next read of the pads: nothing is asked again, nothing moves)
-      assert.deepStrictEqual(await page.evaluate(rects), early, 'nor at the next read of the pads');
-      assert.strictEqual(asked.filter((n) => n === STILL_FILE).length, 1, 'a missing picture is not asked for again and again');
+      await pause(5500);                     // (polls that read no list: nothing is asked again, nothing moves)
+      assert.deepStrictEqual(await page.evaluate(rects), early, 'nor at the next polls');
+      assert(asked.filter((n) => n === STILL_FILE).length <= 2, 'a missing picture is not asked for at each poll (once, and once more after a read of the pads)');
+      const relist = async () => {           // Library, then Play: the pads and the library are read again
+        await page.click('#nxtab-library');
+        await page.waitForFunction(() => !!document.querySelector('#nxliblist [data-key]'), null, { timeout: 10000 });
+        await page.click('#nxtab-play');
+        await page.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16, null, { timeout: 10000 });
+        await pause(800);
+      };
+      await relist();
+      await until('the missing picture asked for once more after the lists were read', async () => asked.filter((n) => n === STILL_FILE).length === 2, 5000);
+      await relist();
+      await relist();
+      assert.strictEqual(asked.filter((n) => n === STILL_FILE).length, 2, 'then not again while the page is open');
+      assert.deepStrictEqual(await page.evaluate(rects), early, 'and nothing moved');
       await page.unroute('**/api/media/thumb*', slow);
+      await ctx.close();
+    }
+
+    // -- one page asks the node for each picture once: drawn again (another bank and back, a list read), it comes
+    //    from the browser's own store. Counted by the browser's own network log, without a route (a route would
+    //    bypass the store) --
+    {
+      const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 } });
+      await ctx.addCookies(cookies);
+      const page = await ctx.newPage();
+      watch(page, 'reuse');
+      const cdp = await ctx.newCDPSession(page);
+      await cdp.send('Network.enable');
+      const fetched = {};
+      cdp.on('Network.responseReceived', (e) => {
+        if (e.response.url.includes('/api/media/thumb') && !e.response.fromDiskCache && !e.response.fromServiceWorker) {
+          fetched[e.response.url] = (fetched[e.response.url] || 0) + 1;
+        }
+      });
+      await page.goto(base + '/next.html#play');
+      await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxpads .nx-pad').length === 16, null, { timeout: 10000 });
+      await page.click('#nxbank button[data-bank="' + BANK + '"]');
+      await page.waitForFunction((ids) => ids.every((i) => document.getElementById('nxpad-' + i).classList.contains('nx-pic')), [CLIP, STILL], { timeout: 10000 });
+      for (let n = 0; n < 3; n++) {
+        await page.click('#nxbank button[data-bank="0"]');
+        await page.click('#nxbank button[data-bank="' + BANK + '"]');
+        await page.waitForFunction((ids) => ids.every((i) => document.getElementById('nxpad-' + i).classList.contains('nx-pic')), [CLIP, STILL], { timeout: 10000 });
+      }
+      await page.click('#nxtab-library');
+      await page.waitForFunction(() => { const r = document.querySelector('#nxliblist [data-key="clips:intro.mkv"] .nx-lt'); return !!r && r.classList.contains('nx-pic'); }, null, { timeout: 10000 });
+      await page.click('#nxtab-play');
+      await pause(500);
+      const urls = Object.keys(fetched);
+      assert(urls.length >= 2, 'the pictures were fetched: ' + JSON.stringify(fetched));
+      assert.deepStrictEqual(urls.filter((u) => fetched[u] !== 1), [], 'each picture once from the node in one page: ' + JSON.stringify(fetched));
+      await ctx.close();
+    }
+
+    // -- the status line: a pads' fault that goes on after the node is back is said; one from before is not said
+    //    over "Connected again." --
+    {
+      const ctx = await browser.newContext({ viewport: { width: 820, height: 1180 } });
+      await ctx.addCookies(cookies);
+      const page = await ctx.newPage();
+      require('./routes').patchUnroute(page);
+      watch(page, 'status');
+      const AWAY = 'No connection to the node. It keeps playing. Reconnecting...', BACK = 'Connected again.', UNREAD = 'Pads could not be read. Trying again.';
+      await page.goto(base + '/next.html#play');
+      await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxpads .nx-pad').length === 16, null, { timeout: 10000 });
+      // every line the status line says, in order (one can follow another within a frame)
+      await page.evaluate(() => {
+        const line = document.getElementById('nxstatus');
+        window.nxSaid = [line.textContent];
+        new MutationObserver(() => { if (window.nxSaid[window.nxSaid.length - 1] !== line.textContent) window.nxSaid.push(line.textContent); })
+          .observe(line, { childList: true, characterData: true, subtree: true });
+      });
+      const said = () => page.evaluate(() => window.nxSaid.slice());
+      const after = async (text, from, ms) => {       // the first place of `text` in what was said, after place `from`
+        let at = -1;
+        await until('the status line saying ' + JSON.stringify(text), async () => { at = (await said()).indexOf(text, from + 1); return at >= 0; }, ms || 15000)
+          .catch(async (e) => { throw new Error(e.message + ': ' + JSON.stringify(await said())); });
+        return at;
+      };
+      const padsDown = (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"down"}' });
+      await page.route('**/api/pads', padsDown);
+      await page.click('#nxtab-library');          // a read of the pads, while the node answers the rest
+      await page.click('#nxtab-play');
+      await pause(1500);
+      const cut = (route) => route.abort();
+      await page.route('**/api/**', cut);
+      const away = await after(AWAY, -1);
+      await page.unroute('**/api/**', cut);        // the node is back; its pads still cannot be read
+      const back = await after(BACK, away);
+      await after(UNREAD, back);
+      await page.unroute('**/api/pads', padsDown);
       await ctx.close();
     }
 

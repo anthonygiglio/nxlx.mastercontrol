@@ -117,7 +117,7 @@
         S.failures = 0;
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
-        if (S.away) { S.away = false; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
+        if (S.away) { S.away = false; S.backAt = Date.now(); if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
         if (r.status === 401) toClassic();
         return { ok: r.ok, status: r.status, data: data || {} };
       });
@@ -804,26 +804,35 @@
     P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {};
     P.thumbs = d.thumbs && typeof d.thumbs === 'object' ? d.thumbs : {};
     if (P.bank >= P.banks.length) P.bank = 0;
+    picRetry();
   }
   // The picture of a clip or a still (D166). The node makes them by itself, one at a time, and names the ones it has
   // made with a key (GET /api/pads `thumbs`, GET /api/media `thumb` of each file); the address carries that key, so
   // the browser keeps the picture and asks again only for a file that changed. A picture is put over the whole of
   // its holder, under its words, and shown once it has loaded: it takes no room, so one that comes late moves
-  // nothing, and one that does not load is taken away (and not asked for again) and leaves the plain tile.
-  var PIC_BAD = {};
+  // nothing, and one that does not load is taken away and leaves the plain tile: it is asked for once more after the
+  // next read of a list (the node may have made it since), then not again while the page is open.
+  var PIC_BAD = {};                         // address -> {n: times it did not load, wait: until the next list read}
+  function picRetry() {
+    Object.keys(PIC_BAD).forEach(function (src) { if (PIC_BAD[src].n < 2) PIC_BAD[src].wait = false; });
+  }
   function thumbSrc(file, key) {
     return file && typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? '/api/media/thumb?name=' + encodeURIComponent(file) + '&v=' + key : '';
   }
   function picSet(holder, src) {
-    if ((holder.getAttribute('data-pic') || '') === src) return;
-    holder.setAttribute('data-pic', src);
+    var bad = src ? PIC_BAD[src] : null, want = bad && (bad.n >= 2 || bad.wait) ? '' : src;
+    if ((holder.getAttribute('data-pic') || '') === want) return;
+    holder.setAttribute('data-pic', want);
     var old = holder.querySelector('img.nx-thumb');
     if (old) old.remove();
     holder.classList.remove('nx-pic');
-    if (!src || PIC_BAD[src]) return;
+    if (!want) return;
     var img = el('img', 'nx-thumb', null, { alt: '', 'aria-hidden': 'true', draggable: 'false', decoding: 'async' });
     img.addEventListener('load', function () { if (img.parentNode === holder) holder.classList.add('nx-pic'); });
-    img.addEventListener('error', function () { PIC_BAD[src] = true; if (img.parentNode === holder) { img.remove(); holder.classList.remove('nx-pic'); } });
+    img.addEventListener('error', function () {
+      PIC_BAD[src] = { n: (PIC_BAD[src] ? PIC_BAD[src].n : 0) + 1, wait: true };
+      if (img.parentNode === holder) { img.remove(); holder.classList.remove('nx-pic'); holder.setAttribute('data-pic', ''); }
+    });
     img.src = src;
     holder.insertBefore(img, holder.firstChild);
   }
@@ -944,10 +953,11 @@
     var none = !pads.length, note = $('nxpadsnote');
     note.hidden = !(P.failed && none);
     setText(note, P.failed && none ? PADS_UNREAD : '');
-    // (not while the node cannot be reached: that line says more, and a pads' read failing then is part of it; nor
-    // after, as "Connected again." follows)
-    if (P.failed && !none && !P.saidFailed && !S.away) say(PADS_UNREAD, true);
-    P.saidFailed = P.failed;
+    // (said once a fault; not while the node cannot be reached, as that line says more, and not for a read that failed
+    // before the node was back, so "Connected again." stays; a fault that goes on after it is said at its next read)
+    if (S.away) P.saidFailed = false;
+    if (P.failed && !none && !P.saidFailed && !S.away && P.failedAt > (S.backAt || 0)) { say(PADS_UNREAD, true); P.saidFailed = true; }
+    if (!P.failed) P.saidFailed = false;
     var cap = $('nxpadscap'), capText = mayAssign() ? 'Pads · hold to assign' : 'Pads';
     if (cap.textContent !== capText) {
       cap.textContent = '';
@@ -1004,7 +1014,7 @@
     return api('GET', '/api/pads').then(function (r) {
       padsAsked = false;
       if (r.ok) { P.failed = false; padsGot(r.data); }
-      else if (r.status !== 401) P.failed = true;     // (401: on its way to the classic panel)
+      else if (r.status !== 401) { P.failed = true; P.failedAt = Date.now(); }     // (401: on its way to the classic panel)
       drawPads();
       if (L.item) drawItem();             // the menus of Add to a pad
     });
@@ -1119,7 +1129,7 @@
     var got = function (r) { if (P.sheet === s) { s[key] = r; drawSheet(); } };
     if (key === 'shaders') api('GET', '/api/shaders').then(got);
     else if (key === 'ndi') api('GET', '/api/ndi').then(got);
-    else api('GET', '/api/media').then(got);
+    else api('GET', '/api/media').then(function (r) { if (r.ok) picRetry(); got(r); });
   }
   function padSheetOpen(b, i, from, key) {
     var pad = ((P.banks[b] || {}).pads || [])[i];
@@ -1999,7 +2009,7 @@
     if (L.asked) { L.again = true; if (said) L.againSaid = said; return; }
     L.asked = true;
     L.again = false;
-    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
+    var asks = [api('GET', '/api/media', null, LIB_MS).then(function (r) { L.media = r; if (r.ok) picRetry(); }), api('GET', '/api/shaders', null, LIB_MS).then(function (r) { L.shaders = r; }),
       api('GET', '/api/inputs', null, LIB_MS).then(function (r) { L.inputs = r; })];
     if (canLive()) asks.push(api('GET', '/api/ndi', null, LIB_MS).then(function (r) { L.ndi = r; }));
     else L.ndi = null;

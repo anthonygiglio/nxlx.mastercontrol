@@ -301,7 +301,7 @@ class Api:
         self._last_play = None    # the body of the last play of Source 1 (a clip, a pad, a list...), in memory only, never saved: Play after Stop
         self.capture = None       # Capture or None (live input from a USB capture device)
         self.thumbs = None        # thumbs.Thumbs or None (D166): the pictures of clips and stills; set in server.build
-        self.ndi = None          # ndi.Input or None (the NDI helper's client; D62)
+        self.ndi = None           # ndi.Input or None (the NDI helper's client; D62)
         self.ndisc = None         # ndiscovery.Manager or None (the NDI discovery server's supervisor; D85)
         self._ndi_loading = threading.local()     # .on while this thread loads the NDI pipe itself
         self._ndi_refused = None  # {"id", "message"}: the last refusal of a pad's NDI source, for the pads

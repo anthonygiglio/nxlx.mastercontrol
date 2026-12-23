@@ -697,7 +697,7 @@ Setup:
   pad's outline (and the hold's) is drawn over it. The node names the pictures it has made in `GET /api/pads` (`thumbs`,
   file to key) and the pad asks for `GET /api/media/thumb?name=&v=key`; the picture is placed over the whole pad and
   shown once it has loaded, so one that comes late moves nothing, and one that is missing or refused leaves the plain
-  tile and is not asked for again. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
+  tile; it is asked for once more after the next read of a list, then not again while the page is open. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
   and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
@@ -958,14 +958,24 @@ Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-liv
 `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no
-ffmpeg, no imaging library): one frame, a tenth of the way into a clip or the picture of a still, fitted into 320 by
-320 px and written as a JPEG of quality 75 (`--vo=image`). One file at a time, in a thread of its own, at nice 19 and
-SCHED_IDLE, one decoding thread, software decoding, an address-space ceiling, 15 seconds at most, and never while a
-transition runs (`transitions.busy()`). A listing (`GET /api/pads`, `GET /api/media`) never waits: it names what is
-made and queues the rest. A file that fails is not tried again until it changes. The cache is `thumbs/` in the state
-folder, named by a hash of the file's real path, size, change time and inode, with an index; at most 3000 pictures and
-48 MB, the oldest going first. Delete and Rename from the panel drop the old picture at once, a sweep once a minute
-drops those of files gone from a folder that is there (a media drive that is out keeps its own). `GET
+ffmpeg, no imaging library): one frame, a tenth of the way into a clip (the keyframe before it) or the picture of a
+still, fitted into 320 by 320 px and written as a JPEG of quality 75 (`--vo=image`). One file at a time, in a thread
+of its own, at nice 19 and SCHED_IDLE, `oom_score_adj` 1000, one decoding thread, software decoding, an address space
+of 512 MB, 15 seconds at most; nothing starts while a transition runs (`transitions.busy()`), and a job running when
+one begins is stopped and done after it. A still is sized from its header (PNG, JPEG, GIF, BMP) first: one over 40
+megapixels, or one whose header cannot be read, gets none. A listing (`GET /api/pads`, `GET /api/media`) never waits:
+it names what is made and queues at most 50 more; later listings queue the rest. A file gets no picture for good
+(until it changes) only when mpv ends with its own error on a file that can be read, or writes no small JPEG; a
+timeout, a file that cannot be read (a drive pulled), a state folder that cannot be written or a fault of the code is
+tried again at later listings after 30 s, 2 and 8 minutes, three times at most while the panel runs, and is not kept.
+The cache is `thumbs/` in the state folder, named by a hash of the file's real path, size and modified time (not the
+inode, which an exFAT drive changes at each mount), with an index written at most every 5 seconds or 20 changes and at
+stop (a temporary file, synced, then renamed). At most 3000 pictures and 48 MB: when full of pictures of files that
+exist, no more are made and the rest keep the plain tile. Only pictures of files that are gone are removed: Delete and
+Rename from the panel at once, a sweep once a minute those of files gone from a folder that is there or changed (a
+media drive that is out keeps its own). A lost or broken index loses no picture: each is taken back when its file is
+listed, and one not claimed in an hour is removed. `NXLX_THUMBNAILS=off` in `/etc/nxlx/nxlx.env` switches them off
+(the route then answers 404, and the lists carry no keys). `GET
 /api/media/thumb?name=&v=` resolves the name as a play does (`resolve_media`: only a file of the media folder, no link
 out of it, no traversal), answers a clip or a still only, and with the key it was given sends `Cache-Control: private,
 max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes none: it stays on the classic panel.
