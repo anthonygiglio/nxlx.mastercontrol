@@ -389,6 +389,32 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 traceback.print_exc()
                 self._json(500, {"error": "internal error"})
 
+        def _media_thumb(self):
+            """GET /api/media/thumb?name=loops/a.mp4&v=KEY: the thumbnail JPEG of a clip or a still (D166), for anyone who
+            may list the library (a Guest too: the pads show them). The name is resolved as a play is, so only a file
+            of the media folder is ever looked at. With the key the node gave (v), the picture never changes: it is
+            kept a year. Without it, or with an old one, the browser asks again each time (the ETag saves the bytes)."""
+            try:
+                self._who("GET", "/api/media/thumb")
+                query = parse_qs(urlsplit(self.path).query)
+                name = (query.get("name") or [""])[0]
+                asked = (query.get("v") or [""])[0]
+                data, key = api.media_thumb(name)
+                etag = '"%s"' % key
+                cache = "private, max-age=31536000, immutable" if asked == key else "private, no-cache"
+                if self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", cache)
+                    self.end_headers()
+                    return
+                self._send(200, data, "image/jpeg", extra=[("ETag", etag)], cache=cache)
+            except ApiError as e:
+                self._json(e.status, {"error": e.message})
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "internal error"})
+
         def _graphics_preview(self, body=None):
             """GET /api/graphics/preview.png?id=g1234: the node-made picture of one graphic as it is saved. POST the same
             path with {"id", "text"} for a line as typed and not yet sent: the line travels in the body, so it is not in
@@ -456,6 +482,8 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 return self._qr()
             if path == "/api/graphics/thumb":
                 return self._graphics_thumb()
+            if path == "/api/media/thumb":
+                return self._media_thumb()
             if path == "/api/graphics/preview.png":
                 return self._graphics_preview()
             if path == "/api/https" or path.startswith("/api/https/") or path == "/api/fleet/card":
@@ -1173,6 +1201,11 @@ def build(env=None, player=None):
     api.net = netd_mod.NetdClient(os.path.join(env.get("NXLX_NETD_DIR") or rundir, paths.NETD_SOCKET))
     from . import capture as capture_mod
     api.capture = capture_mod.Capture(rundir, getattr(player, "mpv_bin", "mpv"))
+    # The pictures of clips and stills for the new panel (D166): made by mpv, one at a time, never while a transition
+    # runs. A Pi 3 stays on the classic panel, which shows none, so it makes none.
+    from . import thumbs as thumbs_mod
+    api.thumbs = thumbs_mod.Thumbs(os.path.join(state, "thumbs"), getattr(player, "mpv_bin", "mpv"), enabled=board["kind"] != "pi3",
+                                   busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr))
     api.sysd = sysd_mod.SysdClient(paths.sysd_socket())
     from . import events as events_mod, screenmode
     api.events = events_mod.EventLog(os.path.join(state, events_mod.FILE), boot_id=screenmode.boot_id, log=lambda m: print(m, file=sys.stderr))

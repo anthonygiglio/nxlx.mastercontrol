@@ -562,7 +562,8 @@ From the route table in `mctl/api.py` and `policy.OUTSIDE` (a Guest's extra form
 - **Nobody** (before pairing): `GET /api/hello`, `POST /api/pair`, `/api/session`, `/api/logout`, `/api/support/login`.
 - **Guest (view)**: the reads the panel draws from: `GET /api/status`, `/media`, `/pads`, `/modules`, `/theme`, `/health`,
   `/projectors`, `/room`, `/schedule`, `/shaders`, `/effects`, `/overlay`, `/mapper`, `/audio`, `/autostart`, `/streams`,
-  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`; `POST /api/media/info`.
+  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`, `/media/thumb` (D166; not for a
+  controller or a support session below the Owner's, which are held to `policy.LEGACY_LIVE`); `POST /api/media/info`.
 - **Operator (live)**: playing and mixing (`/api/play`, `/control`, `/blackout`, `/fade`, `/fadein`, `/fadeout`, `/mix`,
   `/testpattern`, `/testtone`, `/player/restart`), shaders and effects (every POST), Vibes, pads, the overlay, the
   mapping and mapping mode's nudge, projectors' actions (`/api/projector`), the room (`/room`, `/room/group`, `/room/scene`),
@@ -681,13 +682,22 @@ Setup:
   Cut and Crossfade with its time as buttons, the node's other transitions in the menu `#nxtransmore`, and Time,
   `#nxtranstime`; `POST /api/mix`; only what the status names in `mix.transitions`, D157) and **Volume** (`#nxvol`, 0 to
   the status's `player.volume_max`, 130 on a node, with a mark on the track at 100, the file's own level, under the
-  thumb at 100: the slider's thumb is drawn by the sheet at 20 px in every engine, so the mark stands where it is on
-  iOS too; `POST /api/control` `volume`). Both are greyed for a Guest.
+  thumb at 100: the slider's thumb is drawn by the sheet at 20 by 20 px in the area's colour with the corner of a
+  control, the track 4 px, in every engine (D166: the Fire tablet's WebView and iOS Safari drew the 28 px block of the
+  text colour as a tall white block), so the mark stands where it is on iOS too; `POST /api/control` `volume`). Both
+  are greyed for a Guest. Where the box reaches a row of pads in part (an upright tablet under 760 px has tall pads),
+  it is made as tall as the foot of that row, so no name shows under its edge (D166); the pads still do not move.
 - **Play, its pages** (`#nxmode`): Live and FX. Playlist and Auto are not in the page until they are built.
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
   A pad shows its number (A1 to C16) and the kind of what it holds (Clip, Still, Shader, NDI, Cue) on its top line,
-  each in its own place, and its name at its foot in two lines before it is cut; the pad whose source plays has an outline in the live colour and `aria-pressed`. A tap plays it with the
+  each in its own place, and its name at its foot in two lines before it is cut; the pad whose source plays has an outline in the live colour and `aria-pressed`.
+  A pad that holds a clip or a still shows its picture (D166): the node's thumbnail fills the pad under the number, the
+  kind and the name, each on a flat band of the page's colour (`--nx-ground`; no gradient, glow or shadow), and the live
+  pad's outline (and the hold's) is drawn over it. The node names the pictures it has made in `GET /api/pads` (`thumbs`,
+  file to key) and the pad asks for `GET /api/media/thumb?name=&v=key`; the picture is placed over the whole pad and
+  shown once it has loaded, so one that comes late moves nothing, and one that is missing or refused leaves the plain
+  tile and is not asked for again. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
   and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
@@ -700,7 +710,8 @@ Setup:
   (`#nxpadask`, Keep and Clear); the kinds Clips, Stills, Inputs and Shaders (`#nxpadkinds`; `GET /api/media`, a still
   being a picture file, `GET /api/ndi`, `GET /api/shaders` with the preset a shader starts with, `#nxpadpreset`); and
   the list (`#nxpadlist`), where a tap chooses a row. Nothing is written before Save: one `POST /api/pads` in the form
-  this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open.
+  this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open. A row of Clips or
+  Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166).
 - **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
   (`#nxfxslots`, each `#nxfx-N`): its number, the FX's name or Empty, a line with Mix and the FX's own numbers (or
   "Select an FX"), and On and Off (`#nxfxon-N`, `#nxfxoff-N`) for an Owner and an Operator, a chip for others; every
@@ -746,7 +757,8 @@ Setup:
   Add and Refresh (`#nxlibadd`, "Add clips", "Add stills", "Add shaders"; kept in its room and not shown on Inputs;
   `#nxlibrefresh`), a line kept for what Add says with a 2 px bar of its progress (`#nxlibmsg`, `#nxlibbar`), and the
   rows (`#nxliblist`: the name, the type and size or a shader's load and presets or an input's sender, and Open, or Live
-  for what plays). The lists are read when the tab is opened and at Refresh: `GET /api/media` (Clips and Stills, a still
+  for what plays; a clip's or a still's row starts with its picture in a box of 64 by 36 px that is there with or without
+  one, from `thumb` of each file of `GET /api/media`, D166; a picture made after the list was read shows at the next read). The lists are read when the tab is opened and at Refresh: `GET /api/media` (Clips and Stills, a still
   being a picture file), `GET /api/shaders`, `GET /api/inputs` (capture devices) and, for an Operator and an Owner,
   `GET /api/ndi`. Add sends each chosen file in turn: clips and stills to `POST /api/media/upload?name=`, shaders as
   `POST /api/shaders {action: upload}`. Operator and up; a Guest has Refresh only.
@@ -938,4 +950,18 @@ columns, the presets beside the projectors, with Needs attention across the top;
 projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two
 lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js` and `tests/ui/next-wide.js`.
+`tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`, `tests/ui/next-wide.js` and
+`tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
+
+**The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no
+ffmpeg, no imaging library): one frame, a tenth of the way into a clip or the picture of a still, fitted into 320 by
+320 px and written as a JPEG of quality 75 (`--vo=image`). One file at a time, in a thread of its own, at nice 19 and
+SCHED_IDLE, one decoding thread, software decoding, an address-space ceiling, 15 seconds at most, and never while a
+transition runs (`transitions.busy()`). A listing (`GET /api/pads`, `GET /api/media`) never waits: it names what is
+made and queues the rest. A file that fails is not tried again until it changes. The cache is `thumbs/` in the state
+folder, named by a hash of the file's real path, size, change time and inode, with an index; at most 3000 pictures and
+48 MB, the oldest going first. Delete and Rename from the panel drop the old picture at once, a sweep once a minute
+drops those of files gone from a folder that is there (a media drive that is out keeps its own). `GET
+/api/media/thumb?name=&v=` resolves the name as a play does (`resolve_media`: only a file of the media folder, no link
+out of it, no traversal), answers a clip or a still only, and with the key it was given sends `Cache-Control: private,
+max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes none: it stays on the classic panel.

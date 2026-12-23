@@ -128,6 +128,7 @@ CARRIED = {
     ("POST", "/api/mapper/nudge"): SAME,
     ("POST", "/api/mapper/remote"): SAME,
     ("GET", "/api/media"): SAME,
+    ("GET", "/api/media/thumb"): SAME,
     ("POST", "/api/media/delete"): SAME,
     ("GET", "/api/media/import"): SAME,
     ("POST", "/api/media/import"): SAME,
