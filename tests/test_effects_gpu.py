@@ -747,7 +747,7 @@ class FxCase(GpuCase):
         self.assertGreaterEqual(len(timed), 9, "the player timed too few filter passes")
 
     # -- its life --
-    def test_it_stays_over_the_next_clip_and_a_generator_and_comes_off_with_stop_and_a_restart(self):
+    def test_it_stays_over_the_next_clip_a_stop_and_a_generator_and_comes_off_with_off_and_a_restart(self):
         self.fx.upload("invert.fs", INVERT)
         self.put("invert.fs")
         self.assertEqual(self.real.ipc.request("get_property", "fbo-format"), "rgba8")      # as on a Pi 4 (see Player._apply_fbo)
@@ -762,19 +762,28 @@ class FxCase(GpuCase):
         # the bars beside a tall picture are not part of it: they stay black, only the picture is inverted
         self.assertEqual(over[H // 2][4], (0, 0, 0))
         self.near(over[H // 2][W // 2], tuple(255 - c for c in plain_tall[H // 2][W // 2]), 10)
-        # Stop takes it off
+        # Stop leaves it on (D165): the screen is black and idle, the effect still loaded, its text kept
         self.put("invert.fs")
         self.api.control({"action": "stop"}, None, "t")
-        self.assertEqual(self.loaded(), [])
-        self.assertIsNone(self.fx.state()["on"])
-        self.assertEqual(self.fx.state()["last"], "Stop was pressed")
-        self.assertEqual([n for n in os.listdir(self.rundir) if n.startswith("effect-")], [])
-        # nothing plays: there is nothing to put it on
+        self.assertEqual(len(self.loaded()), 1)
+        self.assertEqual((self.fx.state()["on"]["id"], self.fx.state()["last"]), ("invert.fs", None))
+        self.assertEqual(len([n for n in os.listdir(self.rundir) if n.startswith("effect-")]), 1)
+        # the player is idle: there is no picture for the effect to filter (a screenshot of it is refused for that)
+        self.assertIs(self.real.ipc.request("get_property", "idle-active"), True)
+        # nothing plays: there is nothing to put another one on
         with self.assertRaises(ApiError) as c:
             self.fx.put("invert.fs")
         self.assertEqual(c.exception.status, 409)
-        # a generator takes the screen: the effect stays on, over it (D74; the picture is judged in tests/test_pair_gpu.py)
+        # the next clip comes up with it
         self.play(CLIP)
+        self.fx.adjust("anchor")
+        self.settle()
+        over = self.still()
+        self.assertEqual((self.fx.state()["on"]["id"], len(self.loaded())), ("invert.fs", 1))
+        self.fx.off()
+        plain = self.still()
+        self.near(over[H // 2][W // 2], tuple(255 - c for c in plain[H // 2][W // 2]), 10)
+        # a generator takes the screen: the effect stays on, over it (D74; the picture is judged in tests/test_pair_gpu.py)
         self.put("invert.fs")
         self.engine.show("nxlx-silk.fs")
         self.assertEqual([n.split("-")[0] for n in self.loaded()], ["shader", "effect"])

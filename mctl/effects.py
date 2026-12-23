@@ -1427,8 +1427,8 @@ class Effects(S.Engine):
         return True, None
 
     def current(self):
-        """The effect that is on now, or None. The player is asked: Stop, a shader taken off the screen and a restart
-        of the player each take the effect off there, and the record here follows."""
+        """The effect that is on now, or None. The player is asked: a shader taken off the screen and a restart of the
+        player each take the effect off there, and the record here follows (the performer's Stop leaves it, D165)."""
         rec = self.on
         if rec is None:
             return None
@@ -1445,8 +1445,8 @@ class Effects(S.Engine):
         return rec
 
     def sweep(self):
-        """After a Stop: forget the effect the player has dropped and remove its text. It never waits (see
-        shaders.Engine.tidy)."""
+        """After the shader under it was taken off the screen: forget the effect the player has dropped and remove its
+        text. It never waits (see shaders.Engine.tidy). (A Stop leaves the effect on, D165.)"""
         if not self._lock.acquire(blocking=False):
             return
         try:

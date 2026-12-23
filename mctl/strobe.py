@@ -406,7 +406,7 @@ class Strobe:
         return True
 
     def _loaded(self):
-        """The slot the loaded copy is in now, or None (a Stop, a restart of the player or someone else's change takes it off)."""
+        """The slot the loaded copy is in now, or None (a Stop that clears the FX, a restart of the player or someone else's change takes it off)."""
         if not self._native():
             return None
         slot = self.slot

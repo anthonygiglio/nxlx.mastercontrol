@@ -974,7 +974,9 @@ class LifeTest(Base):
         self.assertEqual(self.mpv.props["fbo-format"], "rgba8")
         self.player.set_mapping_mode(False)
         self.fx.put("fx-wash.fs")
-        self.api.control({"action": "stop"}, None, "t")                                # Stop takes the effect and its buffers
+        self.api.control({"action": "stop"}, None, "t")                                # Stop leaves the effect and its buffers (D165)
+        self.assertEqual(self.mpv.props["fbo-format"], "rgba8")
+        self.fx.off()                                                                  # Off takes both
         self.assertEqual(self.mpv.props["fbo-format"], "auto")
         for kind, want in (("pi3", True), ("pi5", False), ("x86", False), (None, False)):
             self.api.board = dict(self.api.board, kind=kind)
@@ -1030,15 +1032,64 @@ class LifeTest(Base):
         self.assertIn("mat3(1.0, 1.0, 1.0, 0.0,", self.text())
         self.assertEqual(self.texts(), self.mpv.loaded)                                # the text before it is removed
 
-    def test_stop_takes_it_off(self):
+    def test_the_performers_stop_keeps_it_and_a_stop_that_clears_the_screen_takes_it_off(self):
+        """D165: the panels, MIDI, OSC and DMX send the plain Stop, which keeps the effect; a room scene (and the
+        schedule, tests/test_scheduler.py, and a factory reset, tests/test_boxcare.py) send {"fx": "off"}, which
+        takes it off."""
+        from mctl import actions, api as A, dmx, osc, room
+        stop = ("/api/control", {"action": "stop"})
+        sent = []
+        m = dmx.DmxMapper(lambda p, b: sent.append((p, b)) or True, clock=lambda: 0.0)
+        m.frame([0] * 9)                                                               # the baseline
+        m.frame([0] * 7 + [60, 0])                                                     # the eighth channel (the functions) into the Stop zone
+        self.assertEqual(sent, [stop], "DMX")
+        self.assertEqual(actions.press("stop"), stop, "MIDI and the controllers' buttons")
+        self.assertEqual((osc.translate("/mctl/stop", [1.0]), osc.translate("/stopall", [])), (stop, stop), "OSC")
+        self.assertEqual(room.BOX["stop"][1]({}), [("/api/control", {"action": "stop", "fx": "off"})], "a room scene")
+        # at the API
         self.fx.put("fx-wash.fs")
         self.api.control({"action": "stop"}, None, "t")
-        self.assertEqual((self.mpv.loaded, self.mpv.props["fbo-format"], self.texts()), ([], "auto", []))
-        self.assertEqual((self.state()["on"], self.state()["last"]), (None, "Stop was pressed"))
-        self.player.play(["/media/a.mp4"])                                             # and the next clip is clean
-        self.assertEqual(self.mpv.loaded, [])
+        self.assertEqual((self.state()["on"]["id"], len(self.mpv.loaded)), ("fx-wash.fs", 1))
+        self.api.control({"action": "stop", "fx": "off"}, None, "t")
+        s = self.state()
+        self.assertEqual((s["on"], s["last"], self.mpv.loaded, self.texts(), self.mpv.props["path"]), (None, A.STOP_CLEARS, [], [], None))
+        self.api.control({"action": "stop", "fx": "off"}, None, "t")                  # with nothing on: nothing more, and no word
+        for wrong in ("on", True, None, ""):
+            with self.assertRaises(ApiError) as c:
+                self.api.control({"action": "stop", "fx": wrong}, None, "t")
+            self.assertEqual(c.exception.status, 400, wrong)
+        # what could not be taken off is said, not swallowed
+        self.player.play(["/media/a.mp4"])
         self.fx.put("fx-wash.fs")
-        self.assertIsNone(self.state()["last"])
+        with mock.patch.object(self.fx, "off", side_effect=RuntimeError("no answer")):
+            with self.assertRaises(ApiError) as c:
+                self.api.control({"action": "stop", "fx": "off"}, None, "t")
+        self.assertEqual(c.exception.status, 503)
+        self.assertIn("the effect could not be taken off (no answer)", c.exception.message)
+
+    def test_stop_leaves_it_on_as_it_is_and_the_next_clip_has_it(self):
+        """D165: Stop ends what plays and leaves the effect as it is (the same effect, values and Mix), so the next
+        thing played comes up with it. Only Off takes it off."""
+        self.fx.put("fx-wash.fs")
+        self.fx.change({"values": {"strength": 0.3}, "controls": {"amount": 0.6}})
+        self.pump()
+        on, loaded, serial, clears = self.state()["on"], list(self.mpv.loaded), self.player.effect_serial, self.player.clears
+        self.assertEqual((on["values"]["strength"], on["controls"]["amount"]), (0.3, 0.6))
+        self.api.control({"action": "stop"}, None, "t")
+        self.assertEqual((self.mpv.props["path"], self.player.clears), (None, clears + 1))     # the screen was cleared
+        after = self.state()
+        self.assertEqual((after["on"]["id"], after["on"]["values"], after["on"]["controls"], after["last"]), ("fx-wash.fs", on["values"], on["controls"], None))
+        self.assertEqual((self.mpv.loaded, self.texts(), self.player.effect_serial), (loaded, loaded, serial))     # nothing was taken off
+        st = self.api.status({}, None, "t")["player"]
+        self.assertEqual((st["effect"], st["loaded"]), ("fx-wash", False))           # named, with nothing loaded (app.js's line leaves it out then)
+        self.player.play(["/media/a.mp4"])                                             # the next clip comes up with it
+        self.fx.adjust("anchor")                                                       # (the worker's look at the new picture)
+        again = self.state()["on"]
+        self.assertEqual((again["id"], again["values"], again["controls"], self.player.effect_serial), ("fx-wash.fs", on["values"], on["controls"], serial))
+        self.assertEqual(len(self.mpv.loaded), 1)
+        self.assertIn("strength", self.text())
+        self.fx.off()                                                                  # and Off takes it off
+        self.assertEqual((self.mpv.loaded, self.texts(), self.state()["on"]), ([], [], None))
 
     def test_the_module_going_off_takes_it_off(self):
         self.fx.put("fx-wash.fs")
@@ -2257,18 +2308,19 @@ class QueueTest(Base):
             self.assertEqual(self.mpv.props["path"], path, name)                       # and what was played keeps the screen
             self.player.play(["/media/a.mp4"])
 
-    def test_a_stop_in_between_keeps_the_screen_clear_and_the_wish_says_so(self):
-        for wish in (lambda: self.fx.step(1), lambda: (self.fx.off(), self.fx.toggle()), lambda: (self.fx.off(), self.fx.apply_preset({"id": "all.fs", "index": 1}))):
+    def test_a_stop_in_between_drops_the_wish_and_says_so(self):
+        for n, wish in enumerate((lambda: self.fx.step(1), lambda: (self.fx.off(), self.fx.toggle()), lambda: (self.fx.off(), self.fx.apply_preset({"id": "all.fs", "index": 1})))):
             self.player.play(["/media/a.mp4"])
             self.fx.put("all.fs")
             self.fx.preset_save("One")
             self.fx.error = None
             wish()
             self.api.control({"action": "stop"}, None, "t")
-            self.player.play(["/media/a.mp4"])                                         # and a clip after the Stop: it starts clean
+            self.player.play(["/media/a.mp4"])                                         # and a clip after the Stop: the wish is not carried out
             self.drain()
             s = self.state()
-            self.assertEqual((s["on"], self.mpv.loaded), (None, []))
+            # the effect that was on before the wish stays on through the Stop (D165); an Off before it holds
+            self.assertEqual(((s["on"] or {}).get("id"), len(self.mpv.loaded)), ("all.fs", 1) if n == 0 else (None, 0))
             self.assertEqual((s["error"]["message"], s["error"]["kind"]), ("Stop was pressed after it was asked for, so it was not put on. Ask again.", "wish"))
             self.assertIsNone(self.fx._intent)
             # with nothing playing after the Stop it is the other answer, also said
@@ -2645,14 +2697,14 @@ class OverShaderTest(Base):
         self.assertEqual((self.mpv.loaded, self.mpv.props["path"], self.texts()), ([], None, []))
         self.assertEqual((self.state()["on"], self.state()["last"]), (None, "the shader under it was taken off the screen"))
 
-    def test_stop_a_restart_and_the_module_going_off_take_the_pair_off(self):
+    def test_stop_leaves_the_effect_for_the_next_shader_and_a_restart_and_the_module_going_off_take_it_off(self):
         self.show()
         self.fx.put("fx-wash.fs")
-        self.api.control({"action": "stop"}, None, "t")
-        self.assertEqual((self.mpv.loaded, self.texts(), self.mpv.props["fbo-format"]), ([], [], "auto"))
-        self.assertEqual((self.state()["on"], self.state()["last"], self.gen.on_screen()), (None, "Stop was pressed", None))
-        self.show()                                                                    # the next shader starts clean
-        self.assertEqual(self.kinds(), ["shader"])
+        self.api.control({"action": "stop"}, None, "t")                                # the shader goes, the effect stays (D165)
+        self.assertEqual((self.kinds(), self.mpv.props["path"]), (["effect"], None))
+        self.assertEqual((self.state()["on"]["id"], self.state()["last"], self.gen.on_screen()), ("fx-wash.fs", None, None))
+        self.show()                                                                    # the next shader comes up under it
+        self.assertEqual(self.kinds(), ["shader", "effect"])
         self.fx.put("fx-wash.fs")
         self.mpv.restart()                                                             # a new mpv: it has neither
         self.assertEqual((self.state()["on"], self.state()["last"], self.gen.on_screen()), (None, "the player was restarted", None))
@@ -3263,8 +3315,8 @@ class PlayerLayerTest(unittest.TestCase):
         self.assertEqual(self.mpv.props["glsl-shaders"], ["/s3.glsl", "/e2.glsl", "/m.glsl"])
         self.p.play(["/media/a.mp4"])                                                  # a clip takes the screen: the source goes, the effect stays
         self.assertEqual((self.mpv.props["glsl-shaders"], self.p.effect_on()), (["/e2.glsl", "/m.glsl"], "/e2.glsl"))
-        self.p.clear()
-        self.assertEqual((self.mpv.props["glsl-shaders"], self.p.effect_ended), (["/m.glsl"], "stop"))
+        self.p.clear()                                                                 # Stop: the effect stays too (D165)
+        self.assertEqual((self.mpv.props["glsl-shaders"], self.p.effect_ended, self.p.effect_on()), (["/e2.glsl", "/m.glsl"], "", "/e2.glsl"))
 
     def test_a_source_taken_off_the_screen_takes_the_effect_with_it_and_says_so(self):
         epoch = self.p.play_source("/s1.glsl", "av://lavfi:carrier")
@@ -3291,7 +3343,9 @@ class PlayerLayerTest(unittest.TestCase):
             self.assertEqual(sets(), before, eight)
             self.p.play(["/media/a.mp4"])                                              # the source goes, the effect stays
             self.assertEqual(self.mpv.props["fbo-format"], "rgba8" if eight else "auto", eight)
-            self.p.clear()
+            self.p.clear()                                                             # Stop: the effect stays, and so do its buffers (D165)
+            self.assertEqual(self.mpv.props["fbo-format"], "rgba8" if eight else "auto", eight)
+            self.p.clear_effect()
             self.assertEqual(self.mpv.props["fbo-format"], "auto", eight)
 
     def test_a_restarted_mpv_has_lost_the_effect_and_is_not_given_it_again(self):

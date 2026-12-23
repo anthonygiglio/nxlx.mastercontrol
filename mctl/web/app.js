@@ -1090,7 +1090,8 @@
     if (pl.ndi) np.textContent = 'NDI' + (typeof pl.ndi === 'string' ? ': ' + pl.ndi : ' input');
     if (window.mctlShaders) window.mctlShaders.patch(shaderCtx(), pl, np);
     // D74: the effect is named over a shader too (it stays on there), so no guard on pl.shader here.
-    if (pl.effect && window.mctlEffects && pl.running) np.textContent += ' \u00b7 effect: ' + window.mctlEffects.nice(pl.effect);
+    // An effect left on through Stop (D165) is not named while nothing is loaded: the line says the player is idle.
+    if (pl.effect && window.mctlEffects && pl.running && pl.loaded !== false) np.textContent += ' \u00b7 effect: ' + window.mctlEffects.nice(pl.effect);
     np.title = np.textContent;          // the line is cut with dots where it is long: the whole of it is here
     nowLive(np.textContent, pl, st.mix || {});
     nowPresence(st.presence);

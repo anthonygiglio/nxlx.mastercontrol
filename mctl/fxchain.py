@@ -10,9 +10,10 @@ renderer's program files (effects.translate_native), with values set while it pl
 
 What it is not: it has no worker, no queue and no guard of its own (a value is one message to the renderer, which
 answers at once), it is not on any controller, and the panel does not offer it before step e: in this step it is the
-API's (`GET` and `POST /api/effects/chain`). Classic mpv has no chain: everything here answers 409 there. A source's
-Stop takes its chain off, as Stop takes source 1's effect off (D74), and a restart of the player loses it, as it
-loses source 1's effect.
+API's (`GET` and `POST /api/effects/chain`). Classic mpv has no chain: everything here answers 409 there. A source 2
+to N's own Stop takes its chain off. Source 1's chain stays through the performer's Stop (D165) and comes off with
+a Stop that clears the screen (`{"action": "stop", "fx": "off"}`: a schedule entry, a room scene, a factory reset),
+with a shader taken off the screen (Vibes stopped), and with a restart of the player, which loses every chain.
 """
 
 import os
@@ -73,7 +74,7 @@ class Chains:
                     pass
 
     def _seen(self):
-        """What the chains hold, as the player knows it: a slot the player no longer holds (a Stop, a restart) is
+        """What the chains hold, as the player knows it: a slot the player no longer holds (a source's Stop, a restart) is
         forgotten here too."""
         held = self.api.player.chain_state() if hasattr(self.api.player, "chain_state") else {}
         for key in [k for k, r in self.on.items() if held.get(k) != r["path"]]:

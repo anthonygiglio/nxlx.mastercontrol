@@ -85,8 +85,8 @@ class Together(TE.OverShaderTest):
             self.tap(1, device)
             self.work()
             self.assertEqual((self.shader(), self.effect(), self.kinds()), (TWO, "fx-wash.fs", ["shader", "effect"]), name)
-            self.api.control({"action": "stop"}, None, "t")
-            self.assertEqual((self.shader(), self.effect()), (None, None), name)
+            self.api.control({"action": "stop"}, None, "t")                            # the shader goes, the effect stays (D165)
+            self.assertEqual((self.shader(), self.effect()), (None, "fx-wash.fs"), name)
 
     def test_a_pair_refused_at_a_pads_tap_leaves_the_pads_shader_on_and_the_two_places_agree(self):
         """The effect was on over a clip; a pad's shader comes under it; the GPU refuses the effect over that shader.
@@ -166,7 +166,7 @@ class Together(TE.OverShaderTest):
                 self.assertEqual((self.shader(), self.effect(), self.kinds()), (want, ids[2 + steps], ["shader", "effect"]), "%s, %s" % (name, workers))
                 self.assertEqual((self.fx.error, self.gen.error), (None, None), name)
                 self.api.control({"action": "stop"}, None, "t")
-        # a Stop after both wishes: neither lands, and each says so in its own place
+        # a Stop after both wishes: neither lands, and each says so in its own place; the effect that was on stays (D165)
         self.clip()
         self.fx.put(ids[2])
         del self.said[:]
@@ -175,7 +175,7 @@ class Together(TE.OverShaderTest):
         self.api.control({"action": "stop"}, None, "t")
         self.clip()
         self.work()
-        self.assertEqual((self.shader(), self.effect(), self.mpv.loaded), (None, None, []))
+        self.assertEqual((self.shader(), self.effect(), len(self.mpv.loaded)), (None, ids[2], 1))
         self.assertIn("Stop was pressed after it was asked for", self.state()["error"]["message"])
         self.assertTrue(any("dropped" in line or "was not shown" in line for line in self.said), self.said)
 

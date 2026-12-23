@@ -94,7 +94,7 @@ BOX = {
     "file": (_box_file, lambda b: [("/api/play", {"file": b["file"], "loop": b["loop"]})], True),
     "pad": (_box_pad, lambda b: [("/api/play", {"pad": list(b["pad"])})], True),
     "stream": (_box_stream, lambda b: [("/api/play", {"stream": b["stream"]})], True),
-    "stop": (lambda b: {}, lambda b: [("/api/control", {"action": "stop"})], False),
+    "stop": (lambda b: {}, lambda b: [("/api/control", {"action": "stop", "fx": "off"})], False),      # a clean screen, FX off too (D165)
     "blackout": (lambda b: {}, lambda b: [("/api/blackout", {"on": True})], False),
     "vibes": (lambda b: {}, lambda b: [("/api/vibes", {"on": True})], True),             # the shader rotation (vibes.py)
     "vibes_stop": (lambda b: {}, lambda b: [("/api/vibes", {"on": False})], False),

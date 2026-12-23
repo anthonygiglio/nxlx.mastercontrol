@@ -1378,10 +1378,10 @@ class NativeTest(unittest.TestCase):
         self.assertEqual(self.slot(3)["state"], "off")
         self.assertEqual(self.slot(2)["state"], "off")
 
-    def test_a_stop_of_source_one_takes_the_loaded_copy_off_and_the_next_hold_loads_it_again(self):
+    def test_a_stop_of_source_one_leaves_the_loaded_copy_parked_and_the_next_hold_uses_it(self):
         self.strobe.set({"arm": True})
-        self.player.clear()                              # source 1's Stop takes its chain off
-        self.assertEqual(self.api.chains.state()["chains"], [])
+        self.player.clear()                              # source 1's Stop leaves its chain on (D165): the copy stays at amount 0
+        self.assertEqual([(r["slot"], r["id"], r["controls"]["amount"]) for r in self.api.chains.state()["chains"]], [(3, ST.EFFECT, 0.0)])
         self.strobe.hold({"id": "ab12cd34", "role": "live"}, {"holder": "t"})
         self.assertEqual(self.api.chains.on[(1, 3)]["controls"]["amount"], 1.0)
         self.strobe.release({"id": "ab12cd34", "role": "live"}, {"all": True})

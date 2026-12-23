@@ -1180,6 +1180,17 @@ class FactoryResetTest(Base):
         self.assertEqual(helper.asked, [{"cmd": "clear_update_backups"}])           # exactly this one request, no name or path
         self.assertEqual(out["problems"], [])
 
+    def test_a_reset_takes_the_fx_off_and_says_what_it_could_not(self):
+        """Stop leaves the FX on (D165), so the reset takes them off itself, and a failure is in its problems."""
+        real, called = self.api.fx_off, []
+        self.api.fx_off = lambda: called.append(1) or real()
+        st, out = self.reset(confirm="factory-reset", media="keep")
+        self.assertEqual((st, called, out["problems"]), (200, [1], []), out)
+        self.api.fx_off = lambda: ["the effect could not be taken off (no answer)"]
+        st, out = self.reset(confirm="factory-reset", media="keep")
+        self.assertEqual(st, 200, out)                                                  # the rest of the reset still happened
+        self.assertIn("the effect could not be taken off (no answer)", out["problems"])
+
     def test_a_refused_reset_does_not_touch_the_update_backups(self):
         helper = self.api.sysd = self.Helper()
         self.assertEqual(self.reset(confirm="factory-reset")[0], 400)
