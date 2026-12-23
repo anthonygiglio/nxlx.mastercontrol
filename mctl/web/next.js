@@ -265,6 +265,7 @@
     if (TABS.indexOf(tab) < 0) tab = 'play';
     S.tab = tab;
     root.setAttribute('data-area', tab);
+    document.documentElement.setAttribute('data-area', tab);      // (the status bar's room takes the place colour: .nx-sbar)
     setText($('nxname'), NAMES[tab]);
     TABS.forEach(function (t) {
       var on = t === tab, b = $('nxtab-' + t);
@@ -671,6 +672,9 @@
 
     var vol = $('nxvol'), top = typeof pl.volume_max === 'number' && pl.volume_max > 0 ? pl.volume_max : 100;
     if (vol.max !== String(top)) vol.max = String(top);
+    var tick = $('nxvoltick');      // (the mark at 100, the file's own level, where the slider goes past it)
+    tick.hidden = top <= 100;
+    tick.style.setProperty('--nx-p', String(Math.min(1, 100 / top)));
     vol.disabled = !may || pl.running === false;
     if (Date.now() - volTouched > 1500 && volWant === null && !volBusy) {      // not while a hand is on it
       var v = String(Math.round(typeof pl.volume === 'number' ? pl.volume : 100));
@@ -846,7 +850,13 @@
     var pl = (S.status && S.status.player) || {}, r = reach(), box = $('nxpads'), seg = $('nxbank');
     var bank = P.banks[P.bank] || { pads: [] }, pads = Array.isArray(bank.pads) ? bank.pads : [];
     // (the caption's line is always there: a failed read is said on it, and asked again at the next poll)
-    setText($('nxpadscap'), P.failed ? PADS_UNREAD : mayAssign() ? 'Pads · hold to assign' : 'Pads');
+    // (the caption: "Pads", and how to assign in a part of its own, which a phone's row leaves out: D164)
+    var cap = $('nxpadscap'), capText = P.failed ? PADS_UNREAD : mayAssign() ? 'Pads · hold to assign' : 'Pads';
+    if (cap.textContent !== capText) {
+      cap.textContent = '';
+      if (capText === 'Pads · hold to assign') { cap.appendChild(document.createTextNode('Pads')); cap.appendChild(el('span', 'nx-capmore', ' · hold to assign')); }
+      else cap.textContent = capText;
+    }
     var key = JSON.stringify([P.bank, P.banks, P.ndi, P.render, r]);
     if (box.getAttribute('data-key') !== key) {
       // new pads or a new role while a pad is held or its selector is open: drawn when the hold ends or the selector
@@ -1243,7 +1253,7 @@
       var fx = s.fx, on = !!fx && fx.amount > 0, name = fx ? fxNice(fx.id) : 'Empty', said = F.said[s.n] || '';
       var row = el('div', 'nx-row nx-slot', null, { id: 'nxfxslot-' + s.n });
       row.appendChild(el('span', 'nx-sn', String(s.n), { 'aria-hidden': 'true' }));
-      var b = el('button', 'nx-slotb', null, { type: 'button', id: 'nxfx-' + s.n, 'aria-haspopup': 'dialog',
+      var b = el('button', 'nx-slotb', null, { type: 'button', id: 'nxfx-' + s.n, 'aria-controls': 'nxfxsheet',
         'aria-label': 'FX slot ' + s.n + ', ' + (fx ? name + (on ? ', on' : ', off') : 'empty') + '. Open.' });
       var n = el('span', 'nx-n');
       n.appendChild(el('b', null, name));
@@ -1989,7 +1999,7 @@
     rows.forEach(function (x) {
       if (x.note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [x.note]])); list.appendChild(line); return; }
       var on = libPlaying(x, pl);
-      var row = el('button', 'nx-row', null, { type: 'button', 'data-key': x.key, 'aria-haspopup': 'dialog', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
+      var row = el('button', 'nx-row', null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
       row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
       row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
       row.addEventListener('click', function () { itemOpen(x, row); });

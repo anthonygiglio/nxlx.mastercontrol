@@ -373,11 +373,19 @@ async function check(o) {
         assert.deepStrictEqual(await page.evaluate(tooWide), [], tab + ' at ' + w + ' is not wider than the window');
       }
       const at = await page.evaluate(places);
-      assert.strictEqual(at.place[2], w, 'the place bar spans the panel at ' + w);
-      assert.strictEqual(at.foot[2], w, 'the foot spans the panel at ' + w);
-      const col = await page.evaluate(() => { const a = document.getElementById('nxtab-play').getBoundingClientRect(), b = document.getElementById('nxtab-setup').getBoundingClientRect(); return Math.round(b.right - a.left); });
-      const want = w < 600 ? Math.min(w - 32, 480) : w < 1200 ? Math.min(w - 32, 720) : 960;
-      assert.strictEqual(col, want, 'the column at ' + w + ' is ' + want + ' wide: ' + col);
+      if (w < 1200) {
+        assert.strictEqual(at.place[2], w, 'the place bar spans the panel at ' + w);
+        assert.strictEqual(at.foot[2], w, 'the foot spans the panel at ' + w);
+        const col = await page.evaluate(() => { const a = document.getElementById('nxtab-play').getBoundingClientRect(), b = document.getElementById('nxtab-setup').getBoundingClientRect(); return Math.round(b.right - a.left); });
+        const want = w < 600 ? Math.min(w - 32, 480) : Math.min(w - 32, 720);
+        assert.strictEqual(col, want, 'the column at ' + w + ' is ' + want + ' wide: ' + col);
+      } else {
+        // (from 1200 the tabs are a rail of 88 on the left, D164: the place bar and the strip span the rest)
+        const rail = await page.evaluate(() => Array.from(document.querySelectorAll('#nxtabs [role="tab"]')).map((t) => { const r = t.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width)]; }));
+        assert.deepStrictEqual(rail, [[0, 87], [0, 87], [0, 87], [0, 87]], 'the tabs are a rail at ' + w);
+        assert.deepStrictEqual([at.place[0], at.place[2]], [88, w - 88], 'the place bar spans the rest at ' + w);
+        assert.deepStrictEqual(await page.evaluate(() => { const r = document.getElementById('nxstrip').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.width), Math.round(r.bottom)]; }), [88, w - 88, 900], 'the strip spans the rest at the foot at ' + w);
+      }
       const strip = await page.evaluate(() => Array.from(document.querySelectorAll('#nxstrip button')).map((b) => { const r = b.getBoundingClientRect(), l = b.querySelector('.nx-l'); return [Math.round(r.height), l.scrollWidth <= l.clientWidth]; }));
       assert.deepStrictEqual(strip, [[56, true], [56, true], [56, true], [56, true]], 'the strip at ' + w + ': four buttons of one height, no word cut');
     }

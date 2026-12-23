@@ -16,7 +16,7 @@
 // hold of the pad opens the source selector over the whole panel from the top and plays nothing; a hold the browser
 // cancels and a finger that moves open nothing; Save writes the pad (POST /api/pads) and Cancel writes nothing;
 // Clear pad asks in place first; pads 13 to 16 are assigned and played as the others; More opens Transition and
-// Volume in place and moves the pads by the height of its box and no more; the transitions offered are the ones the
+// Volume over what is under the Now panel and moves no pad (D164); the transitions offered are the ones the
 // node names and no Beat sync; the volume goes as far as the node says; Play has two pages, Live and FX;
 // a Guest (a real one, paired with a guest link) plays a pad and can assign none, by the panel and by the node; at
 // 820 and 1440 Transition and Volume are in view without More and the 16 pads stay in view; and none of it breaks
@@ -535,8 +535,9 @@ async function check(o) {
       await fp.waitForFunction(() => document.getElementById('nxpadscap').textContent === 'Pads could not be read. Trying again.', null, { timeout: 10000 })
         .catch(async () => { throw new Error('a failed read of the pads is said: ' + JSON.stringify(await fp.textContent('#nxpadscap'))); });
       assert.strictEqual(await fp.locator('#nxpads .nx-pad').count(), 0);
-      assert.deepStrictEqual(await fp.evaluate(() => { const c = document.getElementById('nxpadscap').getBoundingClientRect(), b = document.getElementById('nxbank').parentNode.getBoundingClientRect(); return [Math.round(c.height), c.top >= b.top && c.bottom <= b.bottom]; }),
-        [16, true], 'the words keep to the caption\'s one line');
+      // (the caption stands in the row of Live and FX and the banks, in two lines at most: D164)
+      assert.deepStrictEqual(await fp.evaluate(() => { const c = document.getElementById('nxpadscap').getBoundingClientRect(), b = document.getElementById('nxmode').getBoundingClientRect(); return [Math.round(c.height) <= 32, c.top >= b.top && c.bottom <= b.bottom]; }),
+        [true, true], 'the words keep to the caption\'s room in its row');
       await fp.unroute('**/api/pads', fail);
       await fp.waitForFunction(() => document.querySelectorAll('#nxpads .nx-pad').length === 16 && document.getElementById('nxpadscap').textContent === 'Pads · hold to assign', null, { timeout: 3000 })
         .catch(() => { throw new Error('the pads are asked for again at the next poll'); });

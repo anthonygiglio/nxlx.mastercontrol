@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Browser test of the new panel (D155 to D163): every tests/ui/next-*.js check, in turn, against one harness of its
+// Browser test of the new panel (D155 to D164): every tests/ui/next-*.js check, in turn, against one harness of its
 // own (tests/ui/harness.py). The CI job panel-next-ui runs it beside panel-ui, which runs the classic panel's test
 // (panel.test.js), so neither job comes near its time limit. Each check puts back what it changed.
 // Run: node tests/ui/panel-next.test.js   (needs playwright and a Chromium)
@@ -19,6 +19,7 @@ const CHECKS = [
   ['next-control', 'new panel Control: what needs attention, the presets, the projectors, All off asked first, the roles'],
   ['next-setup-basics', 'new panel Setup: Basics and Advanced, Startup, Schedule, Updates, System, the questions, the roles'],
   ['next-setup-basics-2', 'new panel Setup: Projectors, Presets, Users and access, Network, the back key, the way back from a classic visit'],
+  ['next-wide', 'new panel at every width: the Fire tablet, the iPad, a laptop, the iPhone in Safari and on the Home Screen, the safe areas'],
 ];
 
 (async () => {

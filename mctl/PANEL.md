@@ -672,15 +672,16 @@ Setup:
   what plays (`#nxnowname`), one plain word for its state, Live, Paused or Stopped (`#nxnowstate`), the place in it
   (`#nxnowtc`), a line of 2 px for the same (`#nxnowbar`) and a line kept for "Next: name" (`#nxnownext`, empty until
   the node says what is next). No chips. Every line has its height whatever it says. **More** (`#nxmore`, "Less" while
-  open) opens `#nxmorebox` in place, and the page under it moves by that box and no more: **Transition** (`#nxtrans`:
+  open) opens `#nxmorebox` over what is under the Now panel, so no pad moves (D164): **Transition** (`#nxtrans`:
   Cut and Crossfade with its time as buttons, the node's other transitions in the menu `#nxtransmore`, and Time,
   `#nxtranstime`; `POST /api/mix`; only what the status names in `mix.transitions`, D157) and **Volume** (`#nxvol`, 0 to
-  the status's `player.volume_max`; `POST /api/control` `volume`). Both are greyed for a Guest.
+  the status's `player.volume_max`, 130 on a node, with a mark on the track at 100, the file's own level; `POST
+  /api/control` `volume`). Both are greyed for a Guest.
 - **Play, its pages** (`#nxmode`): Live and FX. Playlist and Auto are not in the page until they are built.
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
-  A pad shows its number (A1 to C16), a flat tile with the kind of what it holds (Clip, Still, Shader, NDI, Cue) and
-  its name; the pad whose source plays has an outline in the live colour and `aria-pressed`. A tap plays it with the
+  A pad shows its number (A1 to C16) and the kind of what it holds (Clip, Still, Shader, NDI, Cue) on its top line,
+  each in its own place, and its name at its foot in two lines before it is cut; the pad whose source plays has an outline in the live colour and `aria-pressed`. A tap plays it with the
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
   and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
@@ -901,14 +902,24 @@ Setup:
   again). A row opens that node as this panel's list does (a link in a new tab, or signed in by a ticket, D132), under
   the same checks of its id, port and address. One node at a time: no groups, no All nodes.
 
-Widths, asked of the panel (`app`): the column is at most 480 px under 600, 720 from 600, 960 from 1200; the bars span
-the panel. Under 380 the strip is 13 px with smaller gaps. The page is as tall as the window and only the open screen
-scrolls. From 760 px the Now panel is one band with Transition and Volume always in view and no More, and the pads are
-as large as the height allows so that the sixteen stay in view; the mock-up's second column, its tabs beside the strip
-and its rail are not built. From 760 px the Library's kinds and its two buttons share a line; the mock-up's popup with a
-bottom edge of its own and its list beside the opened item from 1200 px are not built. FX is one column at every
-width. From 760 px Control is two columns, the presets beside the projectors, with Needs attention across the top; the
-mock-up's node name on each projector row (projectors across nodes) is not built: a node controls its own projectors.
-From 760 px Setup's two lists stand on the left and the open page beside them; under 760 the page stands in their place.
+Widths (D164). Upright, the column is at most 480 px under 600, 720 from 600, 960 from 1200, with the tabs under the
+strip; in landscape from 760 px (a Fire tablet or an iPad on its side) the column takes the width and the tabs stand
+beside the strip; from 1200 px the tabs are a rail of 88 px on the left and the strip keeps the foot. Under 380 the
+strip is 13 px with smaller gaps. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
+iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
+`--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
+has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
+iOS shows that colour there. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
+banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never wider than tall and never
+under 56 px, so the 16 are in view at 1024 x 600, 600 x 1024, 820 x 1180, 1180 x 820, 1440 x 900, 393 x 852 (with the
+iPhone's safe areas too), 393 x 659 (Safari with its toolbars) and 360 x 800, and Play has nothing to scroll there.
+Under 560 the caption is "Pads" alone. From 760 px the Now panel shows Transition, Time and Volume with no More: a band
+over the pads upright, a column beside them in landscape (Live or FX stands in the place of the pads; the mock-up's
+second page beside them is not built). Popups fill the panel with a column of 640 px from 760. From 760 px the
+Library's kinds and its two buttons share a line, and Library and Control keep at most 1120 px in landscape; the
+mock-up's list beside the opened item is not built. FX is one column at every width. From 760 px Control is two
+columns, the presets beside the projectors, with Needs attention across the top; the mock-up's node name on each
+projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two
+lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-library.js`, `tests/ui/next-control.js` and `tests/ui/next-setup-basics.js`.
+`tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js` and `tests/ui/next-wide.js`.

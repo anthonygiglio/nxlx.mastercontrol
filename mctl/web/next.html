@@ -28,10 +28,11 @@
 <link rel="stylesheet" href="/next.css">
 </head>
 <body>
+<div class="nx-sbar" aria-hidden="true"></div>
 <div class="nx" id="nx" data-area="play">
   <header class="nx-place" id="nxplace">
     <h1 id="nxname">Play</h1>
-    <button type="button" class="nx-node" id="nxnode" aria-haspopup="dialog" aria-expanded="false" aria-controls="nxnodes">This node</button>
+    <button type="button" class="nx-node" id="nxnode" aria-expanded="false" aria-controls="nxnodes">This node</button>
   </header>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
   <main class="nx-main" id="nxmain">
@@ -55,7 +56,7 @@
             <select id="nxtransmore" aria-label="Other transitions" disabled><option value="">Other</option></select>
           </div>
           <label class="nx-sl" for="nxtranstime"><span>Time</span><select id="nxtranstime" disabled><option value="1">1 s</option></select></label>
-          <label class="nx-sl" for="nxvol"><span>Volume</span><input type="range" id="nxvol" min="0" max="100" step="1" value="100" disabled><output id="nxvolout" for="nxvol">100</output></label>
+          <label class="nx-sl" for="nxvol"><span>Volume</span><span class="nx-range"><input type="range" id="nxvol" min="0" max="100" step="1" value="100" disabled><i class="nx-tick" id="nxvoltick" aria-hidden="true" hidden></i></span><output id="nxvolout" for="nxvol">100</output></label>
         </div>
       </div>
       <div class="nx-seg nx-wide" id="nxmode" role="group" aria-label="Pages of Play">
@@ -64,7 +65,7 @@
       </div>
       <div class="nx-mode" id="nxm-live">
         <div class="nx-hd"><span class="nx-cap" id="nxpadscap">Pads</span><div class="nx-seg" id="nxbank" role="group" aria-label="Bank"></div></div>
-        <div class="nx-pads" id="nxpads"></div>
+        <div class="nx-padbox" id="nxpadbox"><div class="nx-pads" id="nxpads"></div></div>
         <p id="nxpadhow" hidden>Hold the pad, or open its context menu, to choose its source.</p>
       </div>
       <div class="nx-mode" id="nxm-fx" hidden>
@@ -74,7 +75,7 @@
           <span class="nx-cap" id="nxstrobecap">Strobe</span>
           <div class="nx-pair">
             <button type="button" class="nx-btn nx-strobe" id="nxstrobe" aria-pressed="false" aria-describedby="nxstrobecap" disabled>Hold to strobe</button>
-            <button type="button" class="nx-btn nx-set" id="nxstrobeset" aria-haspopup="dialog" disabled>Settings</button>
+            <button type="button" class="nx-btn nx-set" id="nxstrobeset" aria-controls="nxstrobesheet" disabled>Settings</button>
           </div>
         </div>
       </div>
@@ -131,56 +132,56 @@
       <div class="nx-set" id="nxset">
         <div class="nx-setlist" id="nxsetlist">
           <h2 class="nx-cap" id="nxbasicscap">Basics</h2>
-          <div class="nx-rows" id="nxbasics" role="list" aria-labelledby="nxbasicscap">
-            <button type="button" class="nx-row" role="listitem" id="nxset-projectors" data-page="projectors">
+          <div class="nx-rows" id="nxbasics" role="group" aria-labelledby="nxbasicscap">
+            <button type="button" class="nx-row" id="nxset-projectors" data-page="projectors">
               <span class="nx-n"><b>Projectors</b><i id="nxsetline-projectors">Add, test, name the inputs, picture</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-presets" data-page="presets">
+            <button type="button" class="nx-row" id="nxset-presets" data-page="presets">
               <span class="nx-n"><b>Presets</b><i id="nxsetline-presets">Presets and projector groups</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-schedule" data-page="schedule">
+            <button type="button" class="nx-row" id="nxset-schedule" data-page="schedule">
               <span class="nx-n"><b>Schedule</b><i id="nxsetline-schedule">What happens at set times</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-access" data-page="access">
+            <button type="button" class="nx-row" id="nxset-access" data-page="access">
               <span class="nx-n"><b>Users and access</b><i id="nxsetline-access">Devices, codes, guests, the PIN</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-startup" data-page="startup">
+            <button type="button" class="nx-row" id="nxset-startup" data-page="startup">
               <span class="nx-n"><b>Startup</b><i id="nxsetline-startup">What plays at power-up</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-network" data-page="network">
+            <button type="button" class="nx-row" id="nxset-network" data-page="network">
               <span class="nx-n"><b>Network</b><i id="nxsetline-network">Cable and Wi-Fi</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-updates" data-page="updates">
+            <button type="button" class="nx-row" id="nxset-updates" data-page="updates">
               <span class="nx-n"><b>Updates</b><i id="nxsetline-updates">Install an update, or go back</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" role="listitem" id="nxset-system" data-page="system">
+            <button type="button" class="nx-row" id="nxset-system" data-page="system">
               <span class="nx-n"><b>System</b><i id="nxsetline-system">This node, this device, restart</i></span><span class="nx-chev">Open</span>
             </button>
           </div>
           <h2 class="nx-cap" id="nxadvcap">Advanced</h2>
-          <div class="nx-rows" id="nxadvanced" role="list" aria-labelledby="nxadvcap">
-            <a class="nx-row" role="listitem" id="nxadv-output" href="/#classic=shape/picture" data-visit>
+          <div class="nx-rows" id="nxadvanced" role="group" aria-labelledby="nxadvcap">
+            <a class="nx-row" id="nxadv-output" href="/#classic=shape/picture" data-visit>
               <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-mapping" href="/#classic=mapping" data-visit>
+            <a class="nx-row" id="nxadv-mapping" href="/#classic=mapping" data-visit>
               <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-inputs" href="/#classic=ndi" data-visit>
+            <a class="nx-row" id="nxadv-inputs" href="/#classic=ndi" data-visit>
               <span class="nx-n"><b>Inputs</b><i>NDI, capture, streams</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-controllers" href="/#classic=midi" data-visit>
+            <a class="nx-row" id="nxadv-controllers" href="/#classic=midi" data-visit>
               <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-audio" href="/#classic=soundin" data-visit>
+            <a class="nx-row" id="nxadv-audio" href="/#classic=soundin" data-visit>
               <span class="nx-n"><b>Audio and tempo</b><i>Audio-reactive, Link, clock</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-shaders" href="/#classic=vibes" data-visit>
+            <a class="nx-row" id="nxadv-shaders" href="/#classic=vibes" data-visit>
               <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, flash limit</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-nodes" href="/#classic=nodes" data-visit>
+            <a class="nx-row" id="nxadv-nodes" href="/#classic=nodes" data-visit>
               <span class="nx-n"><b>Other nodes</b><i>Add a node, render nodes, sync</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" role="listitem" id="nxadv-node" href="/#classic=screen" data-visit>
+            <a class="nx-row" id="nxadv-node" href="/#classic=screen" data-visit>
               <span class="nx-n"><b>This node</b><i>Display output, renderer, support, backup, theme</i></span><span class="nx-chev">Classic</span>
             </a>
           </div>
