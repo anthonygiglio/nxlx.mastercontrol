@@ -875,10 +875,10 @@ Setup:
   Updates, System) and Advanced (`#nxadvanced`: Output and effects, Mapping and graphics, Inputs, Controllers, Audio and
   tempo, Shaders and Auto, Other nodes, This node), both in plain view, then Panel with `#nxclassic` "Classic panel".
   Every Basics row (`#nxset-<page>`, Open) is a page here (Projectors, Presets, Users and access and Network since D163),
-  and so are six Advanced rows (Output and effects, Audio and tempo, Shaders and Auto since D169; Inputs, Controllers
-  and This node since D170); the other two Advanced rows (Mapping and graphics, Other nodes; Classic) are links to
-  `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an area, `shape/picture`; the
-  index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
+  and so is every Advanced row (Output and effects, Audio and tempo, Shaders and Auto since D169; Inputs, Controllers
+  and This node since D170; Mapping and graphics and Other nodes since D172). A row inside a page that leads to the
+  classic panel is a link to `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an
+  area, `shape/picture`; the index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
   360 from 1200) and the page beside them, at most 640 px. Under the title a line says what this role has there
   (`#nxpgrole`), for a role that has less than the Owner only; the note that this is a preview (`#nxsetnote`) is on the
@@ -888,7 +888,8 @@ Setup:
   route and any number at once (a projector removed elsewhere under its Edit form), so the key has no step that does
   nothing; a question still ends as Keep on it. Each new
   page ends with one row to its classic page (`#nxpjmore`, `#nxpsmore`, `#nxacmore`, `#nxnetmore`, `#nxoutmore`,
-  `#nxaumore`, `#nxshfmore`, `#nxinmore`, `#nxmimore`, `#nxndmore`) for what is rare
+  `#nxaumore`, `#nxshfmore`, `#nxinmore`, `#nxmimore`, `#nxmpmore`, `#nxndmore`; Other nodes has none, as all of its
+  classic page is drawn) for what is rare
   there, such as switching the feature on or off; a page of the classic panel opened from such a row has one line at
   its top, "Opened from the new panel." with Back to the new panel (`#visitbar`, `#visitback`, `/next.html#setup`),
   shown for that visit only; for a visit from the new panel in this tab (a mark in `sessionStorage`, `mctl.visit`) it is
@@ -1065,6 +1066,44 @@ Setup:
     and the Corner, off by itself after a while; not through remote support. Then Remote support (`#nxndsupport`),
     Backup and reset (`#nxndbackup`) and Look (`#nxndlook`), each its classic page, and More in the classic panel
     (`#nxndmore`, `/#classic=screen`): the test pattern with its grid, the tier's settings and their reasons.
+  The last two Advanced pages (D172) are drawn as those of D169 and D170, every call one the classic panel makes, of the
+  same shape. Mapping and graphics opens for an Operator and the Owner (a Guest and remote support as an Operator get
+  the row greyed); the masks and the graphics work with the mapper module off, the mapping's rows then greyed, saying
+  so. Other nodes is the Owner's and not through remote support, as the classic page `nodes`. Setup reads every second
+  while the node is building the mapping, combining masks or building a graphic.
+  - **Mapping and graphics** (`#nxpg-mapping`): at the top, Save as (`#nxmpname`, 40 characters, `POST /api/mapper`
+    `save`; a name saved already asks Replace first) and Add a mask (`#nxmpmaskpick`, a menu of the Library's PNG
+    pictures that are not masks yet; `POST /api/overlay` `add`, the first one with `on: true`). Mapping (`GET
+    /api/mapper`, every 3 seconds): the state, Mapping on and off (`action: on`; off asked: the picture goes back to the
+    whole screen at once), Outlines on the display (`action: edit`; on asked; outlines this page turned on are turned off
+    when the page, the Setup tab or the browser tab is left, and only those), Controllers may adjust it (`POST
+    /api/mapper/remote` `allow`, the Owner's). Saved mappings: Load (`load`, asked, naming how many surfaces it
+    replaces) and Delete (`delete`, asked). Surfaces: each with its kind, Shown (`show`; hiding asked while the mapping
+    is on), the source it shows (`source`, only when the renderer plays more than one source) and Remove (`remove`,
+    asked). Masks (`GET /api/overlay`): all on or off (`on`; off asked), each with Shown (`mask`, `mask_on`) and Remove
+    (`remove`, asked; the picture stays in the Library). Graphics (`GET /api/graphics`): what shows, Hide all (`all:
+    false`, never asked: it takes light away), each graphic on or off (`id`, `on`), and Controllers may push text
+    (`POST /api/graphics/remote` `allow`, the Owner's). Then Mask order (`#nxmpmaskorder`, `/#classic=shape/picture`),
+    Graphics editor (`#nxmpgfxedit`, `/#classic=graphics`) and More in the classic panel (`#nxmpmore`,
+    `/#classic=mapping`): Warp and Keystone on the display, the corners and nudges, grids, new surfaces, their names and
+    order. Drawing a mask and the text and logo editor stay there too. An Operator is told "Operator: the mapping, masks
+    and graphics. The owner lets controllers in."
+  - **Other nodes** (`#nxpg-others`), the Owner's, not through remote support: Add a node at the top: Found (`#nxotpick`,
+    the nodes on the network, over https, not trusted yet), Ask (`POST /api/fleet/accepted/look` `id`), what it says
+    its fingerprint is, the fingerprint typed as its own panel shows it (`#nxotprint`, never filled in from the
+    answer), what someone from it gets here (`#nxotcarry`) and Trust (`POST /api/fleet/accepted` `id`, `carry`,
+    `typed`; the node checks the fingerprint). What was asked or typed is forgotten when the page or the Setup tab is
+    left, and kept while the browser tab is hidden, since the fingerprint is read on the other node's panel. This node
+    (`GET /api/fleet`, every 30 seconds; a node with no hand-overs says so): its notices, its own fingerprint, Accept
+    devices from other nodes (`POST /api/fleet/accept` `on`; off asked) and the fleet list, loaded from its two files
+    together (`#nxotfile`, `POST /api/fleet/list` `list`, `sig`; asked when it replaces one held). Looking for other
+    nodes (`GET /api/nodes`, read on opening, after a change of trust and on Look again only): Looking on and off (`POST
+    /api/nodes/discovery` `on`; off asked) and the nodes on this network. Trusted nodes: each with Stop trusting (`POST
+    /api/fleet/accepted/remove`, asked) and Remove from this cluster (`POST /api/fleet/remove`, asked; it says how many
+    devices were signed out). Removed from this cluster: Allow again (`#nxotallowpick`, the fingerprint typed back in
+    `#nxotallowprint`, `POST /api/fleet/allow` `n`, `epoch`, `typed`) and, for removals another node sent, Allow again
+    everything it removed (`POST /api/fleet/allow/by` `by`, asked). Then Render nodes (`#nxotrender`,
+    `/#classic=render`) and Nodes in step (`#nxotsync`, `/#classic=sync`), their classic pages.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
@@ -1111,7 +1150,7 @@ lists stand on the left and the open page beside them, at most 640 px; under 760
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
 `tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`,
 `tests/ui/next-setup-basics-2.js`, `tests/ui/next-setup-advanced.js` (the three Advanced pages, D169), `tests/ui/next-setup-advanced-2.js`
-(the three of D170), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
+(the three of D170), `tests/ui/next-setup-advanced-3.js` (the two of D172), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
 the primary button and a new release, D168) and `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no

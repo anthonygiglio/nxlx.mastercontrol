@@ -710,7 +710,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 /* (a line that says a state of the node, whose words change with it, keeps the room of two lines at every width, so a
    longer state is read whole and moves nothing; the pages' message lines keep two lines too) */
 .nx-act .nx-n i.nx-st2 { height: 40px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
-#nxoutmsg, #nxaumsg, #nxshfmsg, #nxinmsg, #nxmimsg, #nxndmsg { height: 32px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+#nxoutmsg, #nxaumsg, #nxshfmsg, #nxinmsg, #nxmimsg, #nxndmsg, #nxmpmsg, #nxotmsg { height: 32px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 /* (a question with long words: the row keeps its place and room, hidden under the question's two buttons, Keep where
    the pressed button was; the words are laid over the rows under it, wrapped, read whole at any width) */
 .nx .nx-row.nx-advsel > select { min-width: 128px; }      /* (a menu keeps the room to show its value beside a button) */
@@ -739,7 +739,8 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-row.nx-autone .nx-btn { min-width: 44px; padding: 0 6px; }
   /* (every other line of the three pages keeps two lines of room beside its control; a page's title may take two) */
   #nxpg-output .nx-act:not(.nx-advsel) .nx-n i, #nxpg-audio .nx-act:not(.nx-advsel) .nx-n i, #nxpg-shaders .nx-act:not(.nx-advsel) .nx-n i,
-  #nxpg-inputs .nx-act:not(.nx-advsel) .nx-n i, #nxpg-controllers .nx-act:not(.nx-advsel) .nx-n i, #nxpg-node .nx-act:not(.nx-advsel) .nx-n i {
+  #nxpg-inputs .nx-act:not(.nx-advsel) .nx-n i, #nxpg-controllers .nx-act:not(.nx-advsel) .nx-n i, #nxpg-node .nx-act:not(.nx-advsel) .nx-n i,
+    #nxpg-mapping .nx-act:not(.nx-advsel) .nx-n i, #nxpg-others .nx-act:not(.nx-advsel) .nx-n i {
     height: 40px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
   }
   .nx-pgtop .nx-et { font-size: 18px; line-height: 22px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
