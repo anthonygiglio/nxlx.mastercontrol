@@ -658,7 +658,7 @@ A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.
 piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
 `#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
 every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live and FX pages, the Library, Control and
+`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live, FX and Controls pages, the Library, Control and
 Setup:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
@@ -683,7 +683,7 @@ Setup:
   the status's `player.volume_max`, 130 on a node, with a mark on the track at 100, the file's own level, under the
   thumb at 100: the slider's thumb is drawn by the sheet at 20 px in every engine, so the mark stands where it is on
   iOS too; `POST /api/control` `volume`). Both are greyed for a Guest.
-- **Play, its pages** (`#nxmode`): Live and FX. Playlist and Auto are not in the page until they are built.
+- **Play, its pages** (`#nxmode`): Live, FX and Controls (D167). Playlist and Auto are not in the page until they are built.
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
   A pad shows its number (A1 to C16) and the kind of what it holds (Clip, Still, Shader, NDI, Cue) on its top line,
@@ -742,6 +742,35 @@ Setup:
   rate above it reads as the rate the node uses, and the line under the settings says so), Flash length, Flash to (To
   the colour, To black, Colour added) and Colour, each sent as it is set (`POST /api/strobe`). An Owner's and an
   Operator's, not over remote support.
+- **Play, Controls** (`#nxm-controls`, D167): the controls of the shader that plays on this node. With none playing the
+  page is still there and says so in one line ("No shader is playing.", or "Shaders are off on this node."), its
+  buttons greyed in their places. At the top Reset, Save as preset and Save (`#nxshacts`), then the page's line
+  (`#nxshmsg`: what a press did, the reason for a greyed control, or which control is Audio-reactive), Preset
+  (`#nxshpreset`, a menu of the shader's presets, the one the values came from chosen, None after a plain Play; `POST
+  /api/shaders/preset`), and the rows (`#nxshrows`): Speed, Colour turn and Brightness, which every shader has, then one
+  row an input in the file's order, by its type: a slider with its value for a number and for a whole number with a
+  range, On and Off for a switch, a menu for a choice, a colour picker for a colour, two sliders (X and Y) for a point,
+  and a button of 56 px for an event. A row has the number of its knob (1 to 8, as the node counts them for MIDI and OSC;
+  colours and points have none). A value goes as the control moves (`POST /api/shaders/values {id, values,
+  controls}`): one request at a time, at most one in 100 ms, the newest value of each control merged, the last one
+  always sent; what the page sent is laid over what it reads for 3 s, and the control in the hand is never redrawn under
+  it. A double tap on a slider puts it back. Read every two seconds while in view (`GET /api/shaders`, and `GET
+  /api/sound` for an Owner and an Operator), and at once when the status names another shader. **Save** writes the
+  values on the screen to the preset they came from (the preset the pad or the menu put on; else `default`, which a
+  plain Play uses), after any value still on its way (`POST /api/shaders/presets {action: save}`); the node forgets the
+  preset in use at the first value changed, so the page keeps it. Over a preset that is there Save asks in place
+  (`#nxshask`, the confirming Save first, then Keep where Save was; no tap for 500 ms, no answer in 20 s is a no). **Save
+  as preset** names a new one in the room of the buttons (`#nxshnamerow`: Cancel, the name, Save; Enter saves, Escape
+  cancels; "Save over it" where the shader has the name); at the node's limit (16) it says so and does not open. **Reset**
+  sends the file's values and the three controls' own, live. Each number row has **Audio-reactive** (`.nx-shar`,
+  pressed on the one that has it), which opens `#nxshsound`, a dialog over the whole panel from the top: On and Off,
+  Follows (Level, Beat, the node's bands), Rests at, Depth and Smoothing; the node's one sound mapping (`POST
+  /api/sound/map`). On for another control moves the mapping there with the settings in the form; a setting of the
+  control that has it goes at once (a slider when let go); the note says which control has it and when the node is not
+  listening. Several mappings and Audio-reactive FX are not built. Roles: an Owner and an Operator have all of it; a
+  presenter (remote support below Owner) moves values, applies presets and resets, and has no Save and no
+  Audio-reactive (the node refuses them); a Guest applies presets only, sees the values greyed and is told why on a tap;
+  a watching device reads.
 - **Library** (`#nx-library`, D159): where the files are (`#nxstore`: This node or Media drive and its label, the free
   space and the largest file, or the drive's own sentence), the kinds (`#nxlibkinds`: Clips, Stills, Inputs, Shaders),
   Add and Refresh (`#nxlibadd`, "Add clips", "Add stills", "Add shaders"; kept in its room and not shown on Inputs;
@@ -937,9 +966,11 @@ Volume with no More: upright a band of two lines over the pads (what plays; then
 side by side), so no word is cut at 800; in landscape a column beside the pads (Live or FX stands in the place of the
 pads; the mock-up's second page beside them is not built). Popups fill the panel with a column of 640 px from 760. From 760 px the
 Library's kinds and its two buttons share a line, and Library and Control keep at most 1120 px in landscape; the
-mock-up's list beside the opened item is not built. FX is one column at every width. From 760 px Control is two
+mock-up's list beside the opened item is not built. FX is one column at every width. Controls stands where FX does and
+scrolls in that room; a slider row is two lines under 760 px and one line from 760. From 760 px Control is two
 columns, the presets beside the projectors, with Needs attention across the top; the mock-up's node name on each
 projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two
 lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
-`tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js` and `tests/ui/next-wide.js`.
+`tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js` and
+`tests/ui/next-wide.js`.

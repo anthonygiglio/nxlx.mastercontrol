@@ -205,14 +205,14 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-sl { display: flex; align-items: center; gap: 12px; min-height: 44px; min-width: 0; }
 .nx-sl span { flex: none; width: 64px; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-2); }
 .nx-sl output { flex: none; width: 44px; text-align: right; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-2); }
-.nx-sl input[type="range"] { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--nx-area); }
-.nx-sl input[type="range"]:disabled { opacity: .5; }
+.nx-sl input[type="range"], .nx-shrow input[type="range"] { flex: 1 1 auto; min-width: 0; height: 44px; margin: 0; background: none; accent-color: var(--nx-area); }
+.nx-sl input[type="range"]:disabled, .nx-shrow input[type="range"]:disabled { opacity: .5; }
 /* (a thumb of one size in every engine, 20 px, so a mark on the track can stand where a value is: the Volume's 100) */
-.nx-sl input[type="range"] { -webkit-appearance: none; appearance: none; }
-.nx-sl input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
-.nx-sl input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 28px; margin-top: -12px; border: 0; border-radius: 3px; background: var(--nx-text); }
-.nx-sl input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
-.nx-sl input[type="range"]::-moz-range-thumb { width: 20px; height: 28px; border: 0; border-radius: 3px; background: var(--nx-text); }
+.nx-sl input[type="range"], .nx-shrow input[type="range"] { -webkit-appearance: none; appearance: none; }
+.nx-sl input[type="range"]::-webkit-slider-runnable-track, .nx-shrow input[type="range"]::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
+.nx-sl input[type="range"]::-webkit-slider-thumb, .nx-shrow input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 28px; margin-top: -12px; border: 0; border-radius: 3px; background: var(--nx-text); }
+.nx-sl input[type="range"]::-moz-range-track, .nx-shrow input[type="range"]::-moz-range-track { height: 4px; border-radius: 2px; background: var(--nx-line); }
+.nx-sl input[type="range"]::-moz-range-thumb, .nx-shrow input[type="range"]::-moz-range-thumb { width: 20px; height: 28px; border: 0; border-radius: 3px; background: var(--nx-text); }
 .nx-sl select { flex: 1 1 auto; }
 
 /* -- Play: the Now panel. Every line has its height whatever it says, so a change of state moves nothing; More opens
@@ -287,7 +287,10 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx-padbox { position: relative; grid-column: 1 / -1; grid-row: 3; align-self: stretch; min-width: 0; min-height: 0; container-type: size; container-name: pads; }
 /* (pads that could not be read: said in the pads' place, whole, where there are none to cover) */
 .nx-padsnote { position: absolute; top: 0; left: 0; right: 0; padding: 12px; border: 1px dashed var(--nx-line); border-radius: 3px; }
-#nx-play > #nxm-fx { grid-column: 1 / -1; grid-row: 3; align-self: stretch; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#nx-play > #nxm-fx, #nx-play > #nxm-controls { grid-column: 1 / -1; grid-row: 3; align-self: stretch; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+/* (Controls can be longer than the room: its size is kept out of the row's, as the pads' box is, so it scrolls in the
+      room and the open screen does not; D167) */
+#nx-play > #nxm-controls { contain: size; }
 
 /* -- Play, Live: banks of sixteen pads, four rows of four -- */
 .nx-mode { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -369,6 +372,38 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 .nx input[type="color"] {
   flex: 1 1 auto; min-width: 0; height: 44px; padding: 2px; border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line);
 }
+
+/* -- Play, Controls (D167): the controls of the shader that plays, one row an input, by its type. The row of Reset,
+      Save as preset and Save, the question of Save and the naming of a new preset stand in one room of the same
+      height, and every row keeps its height whatever its control says, so a press or a value moves nothing. Under
+      760 a slider has the line under its name; from 760 a row is one line -- */
+.nx-shtop { height: 48px; gap: 8px; }
+.nx .nx-shtop .nx-btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; }
+.nx .nx-shtop .nx-btn.nx-keep { flex: none; }
+.nx-shtop input[type="text"] { flex: 1 1 auto; }
+#nxm-controls > .nx-sl select { flex: 1 1 auto; }
+.nx .nx-row.nx-shrow { display: grid; column-gap: 8px; row-gap: 0; align-items: center; padding-top: 4px; padding-bottom: 4px; }
+.nx-shrow > .nx-sn { grid-area: n; }
+.nx-shrow > label, .nx-shrow > .nx-shl { grid-area: l; min-width: 0; font: 500 14px/20px var(--nx-sans); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-shrow > output { grid-area: v; text-align: right; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-2); white-space: nowrap; overflow: hidden; }
+.nx-shrow > input[type="range"] { grid-area: s; width: 100%; }
+.nx-shrow > .nx-shc { grid-area: c; min-width: 0; width: 100%; }
+.nx .nx-shrow > .nx-btn.nx-shar { grid-area: b; min-height: 44px; padding: 0 10px; font-size: 13px; }
+.nx .nx-shrow > .nx-btn.nx-shar[aria-pressed="true"] { border-color: var(--nx-live); color: var(--nx-live); }
+.nx .nx-shrow > .nx-btn.nx-shev { grid-area: c; min-height: 56px; align-self: stretch; width: 100%; }
+.nx .nx-shrow .nx-seg button { min-height: 48px; }
+/* a slider: its number, name, value and Audio-reactive on one line, the slider on the line under it */
+.nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 20px minmax(0, 1fr) 64px auto; grid-template-rows: 44px 44px; grid-template-areas: "n l v b" "s s s s"; }
+/* any other control: its number, its name and the control, one line of 56 */
+.nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 20px minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: 56px; grid-template-areas: "n l c"; }
+.nx .nx-row.nx-shrow.nx-shone.nx-shevrow { grid-template-areas: "n c c"; }
+@media (min-width: 760px) {
+  .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 20px 160px minmax(0, 1fr) 64px 132px; grid-template-rows: 56px; grid-template-areas: "n l s v b"; }
+  .nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 20px 160px minmax(0, 1fr); }
+  .nx .nx-shrow > .nx-btn.nx-shar { width: 100%; }
+}
+#nxshsound .nx-sl span { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nxshsound .nx-sl output { width: 56px; }
 
 /* -- Library: where the files are, the kinds, Add and Refresh at the top, a line kept for what Add says, the list -- */
 .nx-lib { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -553,7 +588,7 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
   #nx-play > .nx-now { grid-column: 4; grid-row: 1 / -1; align-self: start; display: flex; flex-direction: column; align-items: stretch; gap: 12px; margin-left: 12px; padding: 12px; }
   #nx-play > #nxmode { grid-row: 1; }
   .nx-hd .nx-cap#nxpadscap, .nx-seg#nxbank { grid-row: 1; }
-  .nx-padbox, #nx-play > #nxm-fx { grid-column: 1 / 4; grid-row: 2; }
+  .nx-padbox, #nx-play > #nxm-fx, #nx-play > #nxm-controls { grid-column: 1 / 4; grid-row: 2; }
   /* (in the column: the name of what plays in two lines, the tile small, so the name and the time are read whole) */
   .nx-tile { width: 72px; }
   .nx-d b { height: 48px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }

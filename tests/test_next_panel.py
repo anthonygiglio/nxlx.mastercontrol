@@ -94,6 +94,9 @@ class NextFilesTest(unittest.TestCase):
                                  ("GET", "/api/effects"), ("POST", "/api/effects"), ("POST", "/api/effects/values"),
                                  ("GET", "/api/effects/chain"), ("POST", "/api/effects/chain"),
                                  ("GET", "/api/strobe"), ("POST", "/api/strobe"), ("POST", "/api/strobe/hold"), ("POST", "/api/strobe/renew"),
+                                 # Play, Controls (D167): the values of the shader that plays, its presets, the one sound mapping
+                                 ("POST", "/api/shaders/values"), ("POST", "/api/shaders/preset"), ("POST", "/api/shaders/presets"),
+                                 ("GET", "/api/sound"), ("POST", "/api/sound/map"),
                                  # Control (D161): the presets and the projectors, a preset applied, a projector switched or asked again
                                  ("GET", "/api/room"), ("GET", "/api/projectors"), ("POST", "/api/room/scene"), ("POST", "/api/projector"),
                                  # Setup (D162): Startup, Schedule with the node's clock and zone, Updates, System
@@ -130,8 +133,8 @@ class NextFilesTest(unittest.TestCase):
         for part in ("nxnow", "nxtile", "nxnowname", "nxnowstate", "nxnowtc", "nxnowbar", "nxnownext", "nxmore", "nxmorebox",
                      "nxtrans", "nxtranscut", "nxtransx", "nxtransmore", "nxtranstime", "nxvol", "nxmode", "nxbank", "nxpads"):
             self.assertEqual(play.count('id="%s"' % part), 1, part)
-        self.assertEqual(re.findall(r'data-m="(\w+)"[^>]*>([^<]+)<', play), [("live", "Live"), ("fx", "FX")])
-        self.assertEqual(re.findall(r'class="nx-mode" id="nxm-(\w+)"( hidden)?>', play), [("live", ""), ("fx", " hidden")])
+        self.assertEqual(re.findall(r'data-m="(\w+)"[^>]*>([^<]+)<', play), [("live", "Live"), ("fx", "FX"), ("controls", "Controls")])
+        self.assertEqual(re.findall(r'class="nx-mode" id="nxm-(\w+)"( hidden)?>', play), [("live", ""), ("fx", " hidden"), ("controls", " hidden")])
         self.assertNotIn("comes in a later piece", play)
         # More is closed in the page as served, and nothing in the Now panel is a chip
         self.assertRegex(play, r'id="nxmore" aria-expanded="false"')
@@ -182,7 +185,8 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(re.findall(r'<select[^>]* id="(\w+)"', add), ["nxitembank", "nxitempad"])
         # (and in Setup: an old start script's name and a schedule entry's note, D162)
         # (and the names and addresses of Setup's projectors, presets, groups and network, D163: things the node cannot know)
-        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxitemname",
+        # (and the name of a new preset of a shader on Play's Controls, D167)
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxitemname",
                                                                                  "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname"])
         self.assertEqual(re.findall(r'<input type="password"[^>]* id="(\w+)"', text), ["nxnetpass", "nxpjpw"])
         for row in ("nxitemnamerow", "nxitemask"):
