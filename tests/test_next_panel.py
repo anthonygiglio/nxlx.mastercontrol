@@ -111,7 +111,12 @@ class NextFilesTest(unittest.TestCase):
                                  ("GET", "/api/devices"), ("POST", "/api/devices/invite"), ("POST", "/api/devices/revoke"),
                                  ("POST", "/api/pin/show"), ("POST", "/api/pin/rotate"), ("POST", "/api/pin/unlock"), ("POST", "/api/guests"),
                                  ("GET", "/api/network"), ("POST", "/api/network/plan"), ("POST", "/api/network/apply"),
-                                 ("POST", "/api/network/confirm"), ("POST", "/api/network/revert"), ("POST", "/api/network/scan")})
+                                 ("POST", "/api/network/confirm"), ("POST", "/api/network/revert"), ("POST", "/api/network/scan"),
+                                 # Setup, Advanced (D169): the picture and the test pattern, FX files, the output and the AV output,
+                                 # the sound output and its test tone, what Audio-reactive listens to, Tap and Ableton Link
+                                 ("POST", "/api/testpattern"), ("POST", "/api/effects/library"), ("GET", "/api/output"), ("POST", "/api/output"),
+                                 ("POST", "/api/output/av"), ("GET", "/api/audio"), ("POST", "/api/audio"), ("POST", "/api/testtone"),
+                                 ("POST", "/api/sound"), ("POST", "/api/sound/source"), ("POST", "/api/tempo/tap"), ("POST", "/api/tempo/link")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
@@ -260,20 +265,22 @@ class NextFilesTest(unittest.TestCase):
         self.assertNotIn("aria-expanded", setup)
         # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
         built = re.findall(r'<button type="button" class="nx-row" id="nxset-(\w+)" data-page="(\w+)">', setup)
-        self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system"])
+        self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system",
+                                                 "output", "audio", "shaders"])
         self.assertTrue(all(b == p for b, p in built))
         links = re.findall(r'<a class="nx-row" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
-        self.assertEqual(len(links), 8)
+        self.assertEqual(len(links), 5)
         # each new page ends with one row to its classic page, for what is rare or risky there (D163)
-        more = re.findall(r'<a class="nx-row" id="(nx\w+more)" href="/#classic=([a-z]+)" data-visit>', setup)
-        self.assertEqual(more, [("nxpjmore", "projectors"), ("nxpsmore", "room"), ("nxacmore", "access"), ("nxnetmore", "network"), ("nxsymore", "health")])
+        more = re.findall(r'<a class="nx-row" id="(nx\w+more)" href="/#classic=([a-z/]+)" data-visit>', setup)
+        self.assertEqual(more, [("nxpjmore", "projectors"), ("nxpsmore", "room"), ("nxacmore", "access"), ("nxnetmore", "network"),
+                                ("nxoutmore", "shape/picture"), ("nxaumore", "soundin"), ("nxshfmore", "vibes"), ("nxsymore", "health")])
         self.assertEqual({c for _, c in links}, {"Classic"})
         for page, _ in links:          # each names a classic page (or a screen of an area) that exists
             if "/" in page:
                 self.assertIn("'%s'" % page.split("/")[1], read("app.js"))
             else:
                 self.assertRegex(read("app.js"), r"\{ id: '%s'," % page)
-        for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network"):
+        for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network", "output", "audio", "shaders"):
             self.assertRegex(setup, r'<div class="nx-pg" id="nxpg-%s" hidden>' % p)
         # the note about the preview stands on the list only, not under a page
         self.assertEqual(setup.count('id="nxsetnote"'), 1)

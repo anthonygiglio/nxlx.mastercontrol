@@ -675,3 +675,46 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-tabs button[data-tab="control"][aria-selected="true"] { border-left-color: var(--nx-control-area); }
   .nx .nx-tabs button[data-tab="setup"][aria-selected="true"] { border-left-color: var(--nx-setup); }
 }
+/* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
+      choice above it keeps its room, so nothing moves when the choice changes -- */
+.nx .nx-row.nx-off { visibility: hidden; }
+.nx .nx-row.nx-advsl .nx-n { flex: 0 0 96px; }
+.nx .nx-row.nx-advsl .nx-sl output { width: 48px; }
+.nx .nx-advrot .nx-seg button { min-width: 48px; padding: 0 6px; }
+.nx .nx-row.nx-autone .nx-btn { min-width: 52px; padding: 0 8px; }
+/* (a line that says a state of the node, whose words change with it, keeps the room of two lines at every width, so a
+   longer state is read whole and moves nothing; the pages' message lines keep two lines too) */
+.nx-act .nx-n i.nx-st2 { height: 40px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+#nxoutmsg, #nxaumsg, #nxshfmsg { height: 32px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+/* (a question with long words: the row keeps its place and room, hidden under the question's two buttons, Keep where
+   the pressed button was; the words are laid over the rows under it, wrapped, read whole at any width) */
+.nx .nx-row.nx-advsel > select { min-width: 128px; }      /* (a menu keeps the room to show its value beside a button) */
+.nx .nx-row.nx-asking { position: relative; }
+.nx .nx-row.nx-asking > :not(.nx-qover) { visibility: hidden; }
+.nx .nx-qover, .nx .nx-list .nx-ask.nx-qover {
+  position: absolute; z-index: 3; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  min-height: 0; padding: 0 12px; border-top: 0; background: var(--nx-raised);
+}
+.nx .nx-qover .nx-btn { flex: none; align-self: center; }
+.nx .nx-qover .nx-btn.nx-keep { min-width: 96px; }
+.nx-qover > .nx-q { position: absolute; top: 100%; left: 0; right: 0; gap: 4px; padding: 8px 12px 12px; background: var(--nx-raised); border: 1px solid var(--nx-text-3); border-radius: 0 0 3px 3px; }
+.nx-qover .nx-q b, .nx-qover .nx-q i { height: auto; white-space: normal; text-overflow: clip; overflow: visible; overflow-wrap: anywhere; }
+/* (on a phone a menu stands on its own line under its name, at the full width, so it shows its value; the row's height
+   is the same whatever the value; a question's buttons stand where the menu's button was) */
+@media (max-width: 479px) {
+  .nx .nx-row.nx-advsel { flex-wrap: wrap; row-gap: 4px; }
+  .nx .nx-row.nx-advsel > .nx-n { flex: 1 1 100%; }
+  .nx .nx-row.nx-advsel > select { flex: 1 1 0; min-width: 0; }
+  .nx .nx-list .nx-row.nx-advsel > .nx-qover { padding-bottom: 6px; }
+  .nx .nx-row.nx-advsel > .nx-qover .nx-btn { align-self: flex-end; }
+}
+@media (max-width: 379px) {
+  .nx .nx-row.nx-advsl .nx-n { flex-basis: 80px; }
+  .nx .nx-advrot .nx-seg button { min-width: 44px; padding: 0 4px; }
+  .nx .nx-row.nx-autone .nx-btn { min-width: 44px; padding: 0 6px; }
+  /* (every other line of the three pages keeps two lines of room beside its control; a page's title may take two) */
+  #nxpg-output .nx-act:not(.nx-advsel) .nx-n i, #nxpg-audio .nx-act:not(.nx-advsel) .nx-n i, #nxpg-shaders .nx-act:not(.nx-advsel) .nx-n i {
+    height: 40px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  }
+  .nx-pgtop .nx-et { font-size: 18px; line-height: 22px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+}
