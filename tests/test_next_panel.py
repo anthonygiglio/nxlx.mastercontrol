@@ -73,12 +73,13 @@ class NextFilesTest(unittest.TestCase):
     def test_the_script_asks_only_for_routes_the_node_has(self):
         from mctl import api as api_mod
         with open(api_mod.__file__, encoding="utf-8") as f:
-            routes = set(re.findall(r'\("(GET|POST)", "(/api/[a-z/]+)"\)', f.read()))
-        asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/]+)'", read("next.js")))
+            routes = set(re.findall(r'\("(GET|POST)", "(/api/[a-z/-]+)"\)', f.read()))
+        asked = set(re.findall(r"api\('(GET|POST)', '(/api/[a-z/-]+)'", read("next.js")))
         asked |= {("POST", path) for path in re.findall(r"(?:act|itemPost)\('(/api/[a-z/]+)'", read("next.js"))}
         asked |= {("POST", path) for path in re.findall(r"ctlSend\([^,]+, '(/api/[a-z/]+)'", read("next.js"))}
-        asked |= {("POST", path) for path in re.findall(r"setSend\([^,]+, '(/api/[a-z/]+)'", read("next.js"))}
-        asked |= {("GET", path) for path in re.findall(r"setRead\('[a-z]+', '(/api/[a-z/]+)'", read("next.js"))}
+        asked |= {("POST", path) for path in re.findall(r"setSend\([^,]+, '(/api/[a-z/-]+)'", read("next.js"))}
+        asked |= {("POST", path) for path in re.findall(r"miPost\('(/api/[a-z/]+)'", read("next.js"))}      # (Controllers, D170)
+        asked |= {("GET", path) for path in re.findall(r"setRead\('[a-z]+', '(/api/[a-z/-]+)'", read("next.js"))}
         module = ("POST", "/api/modules/scheduler")       # (one module's switch: the node names its routes /api/modules/*)
         self.assertIn(module, asked)
         self.assertIn(("POST", api_mod.Api.MODULE_ROUTE), {(m, p) for m, p in routes} | {("POST", "/api/modules/*")})
@@ -116,11 +117,18 @@ class NextFilesTest(unittest.TestCase):
                                  # the sound output and its test tone, what Audio-reactive listens to, Tap and Ableton Link
                                  ("POST", "/api/testpattern"), ("POST", "/api/effects/library"), ("GET", "/api/output"), ("POST", "/api/output"),
                                  ("POST", "/api/output/av"), ("GET", "/api/audio"), ("POST", "/api/audio"), ("POST", "/api/testtone"),
-                                 ("POST", "/api/sound"), ("POST", "/api/sound/source"), ("POST", "/api/tempo/tap"), ("POST", "/api/tempo/link")})
+                                 ("POST", "/api/sound"), ("POST", "/api/sound/source"), ("POST", "/api/tempo/tap"), ("POST", "/api/tempo/link"),
+                                 # Setup, Advanced (D170): Inputs (what the node looks for of NDI, its sound, a source pads may
+                                 # hold), Controllers (MIDI, a control learned and mapped, the lights), This node (the screen mode
+                                 # tried and kept, the renderer, the stats on the output)
+                                 ("POST", "/api/ndi"), ("GET", "/api/midi"), ("POST", "/api/midi"), ("POST", "/api/midi/learn"),
+                                 ("POST", "/api/midi/map"), ("POST", "/api/midi/lights"), ("GET", "/api/screen"), ("POST", "/api/screen"),
+                                 ("POST", "/api/screen/confirm"), ("POST", "/api/screen/revert"), ("GET", "/api/renderer"), ("POST", "/api/renderer"),
+                                 ("GET", "/api/stats-overlay"), ("POST", "/api/stats-overlay")})
         self.assertEqual(asked - routes, set())
         # every address of the node the script names (some are chosen by the kind of an item) is a route of the node, or
         # one the server answers itself
-        named = set(re.findall(r"'(/api/[a-z/.]+)'", code(read("next.js"))))
+        named = set(re.findall(r"'(/api/[a-z/.-]+)'", code(read("next.js"))))
         outside = {path for _, path in policy.OUTSIDE}
         self.assertEqual(named - {path for _, path in routes} - outside - {"/api/modules/scheduler"}, set())
         for path in ("/api/system/reboot", "/api/system/poweroff"):          # (Restart the node and Power off, sent from one row maker)
@@ -194,7 +202,8 @@ class NextFilesTest(unittest.TestCase):
         # (and in Setup: an old start script's name and a schedule entry's note, D162)
         # (and the names and addresses of Setup's projectors, presets, groups and network, D163: things the node cannot know)
         # (and the name of a new preset of a shader on Play's Controls, D167)
-        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxitemname",
+        # (and an NDI address, group or discovery server to add on Inputs, D170: the node does not know it before it asks)
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxintext", "nxitemname",
                                                                                  "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname"])
         self.assertEqual(re.findall(r'<input type="password"[^>]* id="(\w+)"', text), ["nxnetpass", "nxpjpw"])
         for row in ("nxitemnamerow", "nxitemask"):
@@ -266,21 +275,29 @@ class NextFilesTest(unittest.TestCase):
         # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
         built = re.findall(r'<button type="button" class="nx-row" id="nxset-(\w+)" data-page="(\w+)">', setup)
         self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system",
-                                                 "output", "audio", "shaders"])
+                                                 "output", "inputs", "controllers", "audio", "shaders", "node"])
         self.assertTrue(all(b == p for b, p in built))
         links = re.findall(r'<a class="nx-row" id="nx(?:set|adv)-\w+" href="/#classic=([a-z/]+)" data-visit>.*?<span class="nx-chev">(\w+)</span>', setup, re.S)
-        self.assertEqual(len(links), 5)
+        self.assertEqual(len(links), 2)            # Mapping and graphics, Other nodes
         # each new page ends with one row to its classic page, for what is rare or risky there (D163)
         more = re.findall(r'<a class="nx-row" id="(nx\w+more)" href="/#classic=([a-z/]+)" data-visit>', setup)
         self.assertEqual(more, [("nxpjmore", "projectors"), ("nxpsmore", "room"), ("nxacmore", "access"), ("nxnetmore", "network"),
-                                ("nxoutmore", "shape/picture"), ("nxaumore", "soundin"), ("nxshfmore", "vibes"), ("nxsymore", "health")])
+                                ("nxoutmore", "shape/picture"), ("nxaumore", "soundin"), ("nxshfmore", "vibes"),
+                                ("nxinmore", "ndi"), ("nxmimore", "midi"), ("nxndmore", "screen"), ("nxsymore", "health")])
         self.assertEqual({c for _, c in links}, {"Classic"})
         for page, _ in links:          # each names a classic page (or a screen of an area) that exists
             if "/" in page:
                 self.assertIn("'%s'" % page.split("/")[1], read("app.js"))
             else:
                 self.assertRegex(read("app.js"), r"\{ id: '%s'," % page)
-        for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network", "output", "audio", "shaders"):
+        # every row of a page to the classic panel (DMX, OSC, Remote support, Backup and reset, Look, D170) names a classic
+        # page that exists, and the visit knows its role
+        visits = re.search(r"var VISITS = \{(.*?)\};", read("next.js"), re.S).group(1)
+        for page in re.findall(r'<a class="nx-row" id="nx\w+" href="/#classic=([a-z]+)" data-visit>', setup):
+            self.assertRegex(read("app.js"), r"\{ id: '%s'," % page)
+            self.assertRegex(visits, r"\b%s: \{ role: '(view|live|op|full)'" % page)
+        for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network", "output", "audio", "shaders",
+                  "inputs", "controllers", "node"):
             self.assertRegex(setup, r'<div class="nx-pg" id="nxpg-%s" hidden>' % p)
         # the note about the preview stands on the list only, not under a page
         self.assertEqual(setup.count('id="nxsetnote"'), 1)
@@ -441,9 +458,12 @@ class SetupBasicsTwoTest(unittest.TestCase):
 
     def test_nothing_secret_stays_in_a_page_that_is_left(self):
         js = read("next.js")
-        self.assertIn("function pgLeave() { pgHideAll(); acForget(); }", js)
+        self.assertIn("function pgLeave() { pgHideAll(); acForget(); miLeave(); }", js)
         self.assertIn("['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });", js)
-        self.assertIn("window.addEventListener('pagehide', acForget);", js)
+        self.assertIn("window.addEventListener('pagehide', function () { acForget(); miLeave(); });", js)
+        # (nor a MIDI learn started there, D170: the node is told to stop when the page, the tab or the browser tab is left)
+        self.assertIn("if (document.visibilityState === 'hidden') { strobeLetGo(); miLeave(); return; }", js)
+        self.assertIn("api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);", js)
 
     def test_no_dialog_of_the_browser_and_no_markup_written(self):
         js = code(read("next.js"))

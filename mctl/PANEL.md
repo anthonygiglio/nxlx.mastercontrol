@@ -875,7 +875,8 @@ Setup:
   Updates, System) and Advanced (`#nxadvanced`: Output and effects, Mapping and graphics, Inputs, Controllers, Audio and
   tempo, Shaders and Auto, Other nodes, This node), both in plain view, then Panel with `#nxclassic` "Classic panel".
   Every Basics row (`#nxset-<page>`, Open) is a page here (Projectors, Presets, Users and access and Network since D163),
-  and so are three Advanced rows since D169 (Output and effects, Audio and tempo, Shaders and Auto); every other Advanced row (Classic) is a link to
+  and so are six Advanced rows (Output and effects, Audio and tempo, Shaders and Auto since D169; Inputs, Controllers
+  and This node since D170); the other two Advanced rows (Mapping and graphics, Other nodes; Classic) are links to
   `/#classic=<page>`, which opens that page of this panel for one visit (or a screen of an area, `shape/picture`; the
   index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
@@ -887,7 +888,7 @@ Setup:
   route and any number at once (a projector removed elsewhere under its Edit form), so the key has no step that does
   nothing; a question still ends as Keep on it. Each new
   page ends with one row to its classic page (`#nxpjmore`, `#nxpsmore`, `#nxacmore`, `#nxnetmore`, `#nxoutmore`,
-  `#nxaumore`, `#nxshfmore`) for what is rare
+  `#nxaumore`, `#nxshfmore`, `#nxinmore`, `#nxmimore`, `#nxndmore`) for what is rare
   there, such as switching the feature on or off; a page of the classic panel opened from such a row has one line at
   its top, "Opened from the new panel." with Back to the new panel (`#visitbar`, `#visitback`, `/next.html#setup`),
   shown for that visit only; for a visit from the new panel in this tab (a mark in `sessionStorage`, `mctl.visit`) it is
@@ -1015,6 +1016,55 @@ Setup:
     node's limits); Flash limit: Turn off, the Owner's here (the node also takes it from an Operator), asked in place
     with the warning about photosensitive epilepsy; Turn on at once, an Operator's too. With shaders off on the node the controls are greyed
     and say so. Sets and the rotation stay in the classic page.
+  The three Advanced pages of D170 are drawn as those of D169 (rows in place, `.nx-row.nx-off` for a row that does not
+  apply, two-line state lines, a menu under its name under 480 px, `.nx-qover` questions). Inputs and Controllers open
+  for an Operator and the Owner with the feature on (`inputs-ndi`, `control-midi`), as their classic pages; This node is
+  the Owner's. Setup reads every second while the node waits on an answer here (a screen mode tried, a control learned).
+  - **Inputs** (`#nxpg-inputs`): Add at the top: the kind (`#nxinkind`: Address to ask, Group, Discovery server), the
+    field (`#nxintext`, its name, length and example follow the kind: 15, 64 and 21 characters, as the classic page),
+    and Add (`#nxinadd`; `POST /api/ndi` `add_address`, `add_group`, `add_discovery`; a discovery server asks first while
+    an NDI source is on the screen, since NDI starts again), the Owner's. NDI sources (`GET /api/ndi`, every 3 seconds):
+    a line for why the node finds none (not set up, the helper, the runtime, a sender that stopped), then each sender
+    with Play (`POST /api/play` `ndi`, an Operator's too; asked in place over something loaded) and, for a sender that
+    sent only sound, Use for sound (`sound_from`, the Owner's; Play of it stays in the Library). Sources pads may hold:
+    each with Remove asked in place (`forget`). NDI sound: No sound, The source on the screen, One source for every
+    picture (`sound`, `sound_from`), then the sound source and the delay against the picture (`sound_delay`, -250 to
+    +500 ms), shown only for one source (their room kept). Where the node looks: the groups, discovery servers and
+    addresses it asks, each removed after a question. Capture devices (`GET /api/inputs`, read only: they are played
+    from the Library and the pads). An Operator is told "Operator: play a source. The rest is the owner's." More in
+    the classic panel (`#nxinmore`, `/#classic=ndi`): setting NDI up, NDI on or off, its own discovery server.
+  - **Controllers** (`#nxpg-controllers`): Add a mapping at the top: What it does (`#nxmiaction`, the classic list of
+    actions; the two that show an access code are left out for an Operator), the bank and pad (`#nxmibank`, `#nxmipad`,
+    only for a pad, the bank only for a pad of a bank; their room kept), and Learn (`POST /api/midi/learn` `start`,
+    Cancel while it waits, with the seconds left, 20 by the node's own wait; the control the node catches is mapped at
+    once, `POST /api/midi/map` `add`, any channel, as the classic page saves it). A learn is this page's only from the
+    node's yes until the page, the Setup tab or the browser tab is left: then the node is told to stop (`start: false`),
+    so a control moved meanwhile is never mapped on coming back; a refused Learn keeps the node's words. Through remote
+    support Learn is greyed for an action that shows an access code. MIDI (`GET /api/midi`, every 3 seconds, every second while
+    learning): On and Off (`POST /api/midi` `enabled`, the Owner's), the built-in map (`builtin`). Controllers plugged
+    in: each with what the node knows of it, its Standard layout (`controller`, `standard`; greyed for an Operator, and
+    for the Owner through remote support, when the layout has a control that shows an access code), Lights (`lights`),
+    Brightness (`brightness`, where the controller has it) and Test lights (`POST /api/midi/lights`), shown only while
+    the lights are on, and Back to the standard (`POST /api/midi/map` `reset`, asked; the row stays when no control is
+    changed, and is greyed through remote support for a layout with an access-code control). While MIDI is off the
+    controllers it last listed keep their rows, greyed, saying "Switch MIDI on first.", so Off and On move nothing.
+    Mappings: each with Remove (`remove`, asked, the question naming the control and what it does; one that shows an
+    access code is the Owner's), and Remove all (`clear`, asked; for an Operator it counts and says only what the node
+    removes, the Owner's access-code mappings staying). DMX lighting desk
+    (`#nxmidmx`) and OSC (`#nxmiosc`) open their classic pages, the Owner's; More in the classic panel (`#nxmimore`,
+    `/#classic=midi`): each control of a controller's drawn layout.
+  - **This node** (`#nxpg-node`), the Owner's: Screen mode (`GET /api/screen`): In use, Mode (`#nxndmode`, Automatic and
+    the screen's modes), Try this mode (`#nxndscrtry`, `POST /api/screen` `mode`, asked: the player restarts; through
+    remote support the question says it goes back by itself, as it cannot be kept there), then
+    Keep it within the node's time (`POST /api/screen/confirm`, not through remote support) or Go back now (`POST
+    /api/screen/revert`); the keep row keeps its room while nothing waits, and the node goes back by itself. Output:
+    the rows of Output and effects (`#nxndconnpick`, `#nxndconnuse`, `#nxndav`, `#nxndnorm`). Renderer (`GET` and `POST
+    /api/renderer`): Drawing now, the node's tier, the Renderer menu (New only where mctl-render is built), Picture
+    detail, Sources and Final picture shown only for the new renderer (their room kept), and Use asked in place (the
+    player restarts); not through remote support. Stats on the output (`GET` and `POST /api/stats-overlay`): Show stats
+    and the Corner, off by itself after a while; not through remote support. Then Remote support (`#nxndsupport`),
+    Backup and reset (`#nxndbackup`) and Look (`#nxndlook`), each its classic page, and More in the classic panel
+    (`#nxndmore`, `/#classic=screen`): the test pattern with its grid, the tier's settings and their reasons.
 - **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
@@ -1060,7 +1110,8 @@ projector row (projectors across nodes) is not built: a node controls its own pr
 lists stand on the left and the open page beside them, at most 640 px; under 760 the page stands in their place.
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
 `tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`,
-`tests/ui/next-setup-basics-2.js`, `tests/ui/next-setup-advanced.js` (the three Advanced pages, D169), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
+`tests/ui/next-setup-basics-2.js`, `tests/ui/next-setup-advanced.js` (the three Advanced pages, D169), `tests/ui/next-setup-advanced-2.js`
+(the three of D170), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
 the primary button and a new release, D168) and `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no

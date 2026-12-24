@@ -154,19 +154,23 @@ async function check(o) {
     const built = lists.basics.filter((r) => r[1] === 'BUTTON').map((r) => r[0]);
     assert.deepStrictEqual(built, BASICS, 'every Basics row is a page here (D163: tests/ui/next-setup-basics-2.js holds the four that had been classic)');
     assert(lists.basics.filter((r) => r[1] === 'A').every((r) => /^\/#classic=[a-z]+$/.test(r[2])), 'the other Basics open their classic page');
-    const ADV_BUILT = ['Output and effects', 'Audio and tempo', 'Shaders and Auto'];       // (tests/ui/next-setup-advanced.js holds them)
-    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'BUTTON' && r[4] === 'Open').map((r) => r[0]), ADV_BUILT, 'three Advanced rows are pages here');
+    // (tests/ui/next-setup-advanced.js and next-setup-advanced-2.js hold them)
+    const ADV_BUILT = ['Output and effects', 'Inputs', 'Controllers', 'Audio and tempo', 'Shaders and Auto', 'This node'];
+    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'BUTTON' && r[4] === 'Open').map((r) => r[0]), ADV_BUILT, 'six Advanced rows are pages here');
     assert(lists.advanced.filter((r) => !ADV_BUILT.includes(r[0])).every((r) => r[1] === 'A' && /^\/#classic=[a-z/]+$/.test(r[2]) && r[4] === 'Classic'), 'every other Advanced row opens its classic page and says so');
     assert.strictEqual(await page.textContent('#nxclassic b'), 'Classic panel', 'the Classic panel row stays');
     assert.strictEqual(await page.getAttribute('#nxclassic', 'href'), '/#classic');
 
-    // -- an Advanced row: that page of the classic panel, for this visit; the choice of panel is kept --
+    // -- a row to the classic panel (This node's More): that page of the classic panel, for this visit; the choice of
+    // panel is kept --
     // (the classic panel asks for the sound, which this harness answers 503: no sound card)
     await expecting(['503'], async () => {
       await page.evaluate(() => localStorage.setItem('mctl.panel', 'next'));
-      await Promise.all([page.waitForURL((u) => new URL(u).pathname === '/'), page.click('#nxadv-node')]);
+      await page.click('#nxset-node');
+      await page.waitForSelector('#nxpg-node:not([hidden])');
+      await Promise.all([page.waitForURL((u) => new URL(u).pathname === '/'), page.click('#nxndmore')]);
       await page.waitForSelector('#wstp');
-      await page.waitForSelector('#screencard', { timeout: 10000 });      // (This node: the classic page Screen output)
+      await page.waitForSelector('#screencard', { timeout: 10000 });      // (This node's More: the classic page Screen output)
       assert.strictEqual(new URL(page.url()).hash, '', 'the mark is taken out of the address');
       assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), 'next', 'the choice of panel is kept');
       await page.goto('about:blank');      // (a new document: from / the mark alone would only move in the page)

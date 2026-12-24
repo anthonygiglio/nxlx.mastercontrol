@@ -193,12 +193,12 @@
             <a class="nx-row" id="nxadv-mapping" href="/#classic=mapping" data-visit>
               <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" id="nxadv-inputs" href="/#classic=ndi" data-visit>
-              <span class="nx-n"><b>Inputs</b><i>NDI, capture, streams</i></span><span class="nx-chev">Classic</span>
-            </a>
-            <a class="nx-row" id="nxadv-controllers" href="/#classic=midi" data-visit>
-              <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-inputs" data-page="inputs">
+              <span class="nx-n"><b>Inputs</b><i>NDI sources, capture devices</i></span><span class="nx-chev">Open</span>
+            </button>
+            <button type="button" class="nx-row" id="nxset-controllers" data-page="controllers">
+              <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" id="nxset-audio" data-page="audio">
               <span class="nx-n"><b>Audio and tempo</b><i>Sound output, Audio-reactive, Link</i></span><span class="nx-chev">Open</span>
             </button>
@@ -208,9 +208,9 @@
             <a class="nx-row" id="nxadv-nodes" href="/#classic=nodes" data-visit>
               <span class="nx-n"><b>Other nodes</b><i>Add a node, render nodes, sync</i></span><span class="nx-chev">Classic</span>
             </a>
-            <a class="nx-row" id="nxadv-node" href="/#classic=screen" data-visit>
-              <span class="nx-n"><b>This node</b><i>Display output, renderer, support, backup, theme</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-node" data-page="node">
+              <span class="nx-n"><b>This node</b><i>Screen mode, output, renderer, backup</i></span><span class="nx-chev">Open</span>
+            </button>
           </div>
           <h2 class="nx-cap">Panel</h2>
           <div class="nx-rows">
@@ -479,6 +479,89 @@
             <div class="nx-rows">
               <a class="nx-row" id="nxshfmore" href="/#classic=vibes" data-visit>
                 <span class="nx-n"><b>More in the classic panel</b><i>Sets, the rotation, MIDI, shaders on or off</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Inputs: what the node looks for and shows of NDI (GET and POST /api/ndi, POST /api/play {ndi}) and the capture
+               devices plugged in (GET /api/inputs). Add stands at the top: an address, a group or a discovery server -->
+          <div class="nx-pg" id="nxpg-inputs" hidden>
+            <label class="nx-sl nx-field" for="nxinkind"><span>Add</span><select id="nxinkind">
+              <option value="address">Address to ask</option>
+              <option value="group">Group</option>
+              <option value="discovery">Discovery server</option>
+            </select></label>
+            <label class="nx-sl nx-field" for="nxintext"><span id="nxintextname">Address</span><input type="text" id="nxintext" maxlength="15" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <div class="nx-rows nx-list" id="nxinaddrow"></div>
+            <div class="nx-padmsg" id="nxinmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">NDI sources</h3>
+            <div class="nx-rows nx-list" id="nxinsrc"></div>
+            <h3 class="nx-cap">Sources pads may hold</h3>
+            <div class="nx-rows nx-list" id="nxinpads"></div>
+            <h3 class="nx-cap">NDI sound</h3>
+            <div class="nx-rows nx-list" id="nxinsound"></div>
+            <h3 class="nx-cap">Where the node looks</h3>
+            <div class="nx-rows nx-list" id="nxinscope"></div>
+            <h3 class="nx-cap">Capture devices</h3>
+            <div class="nx-rows nx-list" id="nxincap"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxinmore" href="/#classic=ndi" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Setting NDI up, NDI on or off, its own discovery server</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Controllers: MIDI (GET and POST /api/midi, POST /api/midi/learn, /api/midi/map, /api/midi/lights). Add a
+               mapping stands at the top; DMX and OSC are the owner's classic pages -->
+          <div class="nx-pg" id="nxpg-controllers" hidden>
+            <h3 class="nx-cap">Add a mapping</h3>
+            <div class="nx-rows nx-list" id="nxmiadd"></div>
+            <div class="nx-padmsg" id="nxmimsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">MIDI</h3>
+            <div class="nx-rows nx-list" id="nxmimidi"></div>
+            <h3 class="nx-cap">Controllers plugged in</h3>
+            <div class="nx-rows nx-list" id="nxmictl"></div>
+            <h3 class="nx-cap">Mappings</h3>
+            <div class="nx-rows nx-list" id="nxmimap"></div>
+            <h3 class="nx-cap">DMX and OSC</h3>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxmidmx" href="/#classic=dmx" data-visit>
+                <span class="nx-n"><b>DMX lighting desk</b><i>Art-Net or sACN</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxmiosc" href="/#classic=osc" data-visit>
+                <span class="nx-n"><b>OSC</b><i>TouchOSC, QLab, Resolume</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxmimore" href="/#classic=midi" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Each control of a controller's layout</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- This node: the screen mode (GET and POST /api/screen, POST /api/screen/confirm, /api/screen/revert), the output
+               (GET and POST /api/output, POST /api/output/av), the renderer (GET and POST /api/renderer) and the stats on the
+               output (GET and POST /api/stats-overlay): the owner's -->
+          <div class="nx-pg" id="nxpg-node" hidden>
+            <div class="nx-padmsg" id="nxndmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Screen mode</h3>
+            <div class="nx-rows nx-list" id="nxndscreen"></div>
+            <h3 class="nx-cap">Output</h3>
+            <div class="nx-rows nx-list" id="nxndconn"></div>
+            <h3 class="nx-cap">Renderer</h3>
+            <div class="nx-rows nx-list" id="nxndrender"></div>
+            <h3 class="nx-cap">Stats on the output</h3>
+            <div class="nx-rows nx-list" id="nxndstats"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxndsupport" href="/#classic=support" data-visit>
+                <span class="nx-n"><b>Remote support</b><i>Help from far away, for a set time</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxndbackup" href="/#classic=backup" data-visit>
+                <span class="nx-n"><b>Backup and reset</b><i>Settings file, diagnostics</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxndlook" href="/#classic=look" data-visit>
+                <span class="nx-n"><b>Look</b><i>The panel's colours</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxndmore" href="/#classic=screen" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>The test pattern, the tier's settings and their reasons</i></span><span class="nx-chev">Classic</span>
               </a>
             </div>
           </div>

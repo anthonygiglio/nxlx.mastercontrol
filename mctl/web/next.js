@@ -5,8 +5,8 @@
 // strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158),
 // Play's FX page (the slots, their popup and the Strobe; D160), Play's Controls page (the controls of the shader that
 // plays, its presets and Audio-reactive; D167), the Library (D159), Control (D161) and Setup (D162):
-// Basics and Advanced in plain view, every Basics row a page here (D162, D163); every Advanced row opens that
-// page of the classic panel for one visit.
+// Basics and Advanced in plain view, every Basics row a page here (D162, D163), and six Advanced rows (D169, D170);
+// Mapping and graphics and Other nodes open that page of the classic panel for one visit.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157,
 // and the build of the panel's files, D168):
@@ -50,6 +50,8 @@
 //   GET  /api/system, POST /api/system/clock {epoch}, GET and POST /api/timezone    Setup: the node's clock and time zone
 //   GET  /api/system/update, POST /api/system/update, /api/system/update/rollback, /api/system/update/upload?name=    Setup, Updates
 //   POST /api/player/restart, /api/system/reboot, /api/system/poweroff, /api/access/screen, /api/logout    Setup, System
+//   Setup, Advanced (D169, D170): the routes of each page are listed above its code (Output and effects, Audio and
+//   tempo, Shaders and Auto; Inputs, Controllers, This node), and in the Setup part below
 //
 // The page is built in next.html; this file fills it and never writes markup (textContent only). A state change
 // never adds a line: the status line, the strip and the tabs keep their size whatever they say.
@@ -3699,9 +3701,10 @@
 
   // ---- Setup ------------------------------------------------------------------------------
   // Setup (D162): Basics and Advanced, both lists in plain view. Every Basics row is a page here (Projectors, Presets,
-  // Users and access and Network since D163, their routes listed where they are drawn); so are three Advanced rows
-  // (Output and effects, Audio and tempo, Shaders and Auto, D169); every other Advanced row opens that page of the
-  // classic panel for one visit (/#classic=<page>, the choice of panel stays).
+  // Users and access and Network since D163, their routes listed where they are drawn); so are six Advanced rows
+  // (Output and effects, Audio and tempo, Shaders and Auto, D169; Inputs, Controllers and This node, D170); Mapping and
+  // graphics and Other nodes open that page of the classic panel for one visit (/#classic=<page>, the choice of panel
+  // stays).
   //   Startup: GET and POST /api/autostart, POST /api/autostart/test; the clips (GET /api/media) and the pads.
   //   Schedule: GET and POST /api/schedule (the entries are sent whole with the flag), the presets (GET /api/room),
   //   the shader sets (GET /api/shaders), the node's clock (GET /api/system, POST /api/system/clock) and its time zone
@@ -3710,6 +3713,15 @@
   //   /api/system/update/upload?name=, the server's own route).
   //   System: GET /api/system, the health (the panel's own GET /api/health), POST /api/player/restart, /api/system/reboot, /api/system/poweroff,
   //   POST /api/access/screen (the address on the display), POST /api/logout (this device).
+  //   Inputs (D170): GET /api/ndi; POST /api/ndi {action: add_address, remove_address, add_group, remove_group,
+  //   add_discovery, remove_discovery, forget, sound, sound_from, sound_delay} (the Owner's); POST /api/play {ndi} (an
+  //   Operator's too); GET /api/inputs (the capture devices).
+  //   Controllers (D170): GET /api/midi; POST /api/midi {enabled} (the Owner's), {builtin}, {controller, standard},
+  //   {controller, lights}, {controller, brightness}; POST /api/midi/learn {start}; POST /api/midi/map {add | remove |
+  //   clear | reset}; POST /api/midi/lights {controller, test}.
+  //   This node (D170, the Owner's): GET and POST /api/screen {mode}, POST /api/screen/confirm, /api/screen/revert; GET
+  //   and POST /api/output, POST /api/output/av (as on Output and effects); GET and POST /api/renderer {use, detail,
+  //   sources, final}; GET and POST /api/stats-overlay {on, corner}.
   // One read a page at a time, made on opening the page and after each press. While it is in view Startup and Schedule
   // are read every few seconds (another device may change them); the rest (System, Updates, the node's clock and zone,
   // which features are on) now and then, as it seldom changes and some of it is costly for the node (an update read
@@ -3721,11 +3733,13 @@
   var SET_POST_MS = 20000;
   var UPDATE_UPLOAD = '/api/system/update/upload';     // the server's own route (policy.OUTSIDE, the Owner's): the file is the body
   var TITLES = { projectors: 'Projectors', presets: 'Presets', access: 'Users and access', network: 'Network', startup: 'Startup', schedule: 'Schedule',
-    updates: 'Updates', system: 'System', output: 'Output and effects', audio: 'Audio and tempo', shaders: 'Shaders and Auto' };
+    updates: 'Updates', system: 'System', output: 'Output and effects', audio: 'Audio and tempo', shaders: 'Shaders and Auto',
+    inputs: 'Inputs', controllers: 'Controllers', node: 'This node' };
   // (the Advanced pages drawn here, and what an Operator is told about them)
   var ADV_STAFF = { output: 'the picture and the output are set by staff.', audio: 'audio is set by staff.', shaders: 'shaders are set by staff.' };
-  // the four pages that had opened the classic panel (D163) open for the roles and features its pages did
-  var PAGE_VISIT = { projectors: 'projectors', presets: 'room', access: 'access', network: 'network' };
+  // the four pages that had opened the classic panel (D163), and three Advanced ones (D170), open for the roles and
+  // features its pages did
+  var PAGE_VISIT = { projectors: 'projectors', presets: 'room', access: 'access', network: 'network', inputs: 'ndi', controllers: 'midi', node: 'screen' };
   var DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var ST_DELAYS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];      // seconds the node waits at power-up (autostart.MAX_DELAY is 120)
   var ST_SECONDS = [3, 5, 10, 15, 20, 30, 60, 120, 300];        // seconds a still is shown in a slideshow (1 to 3600)
@@ -3771,7 +3785,13 @@
     vibes: { role: 'view', module: 'shaders', off: 'Shaders are off on this node.' },
     nodes: { role: 'full', local: true, owner: 'The owner adds other nodes.' },
     screen: { role: 'full', owner: 'The owner sets this node up.' },
-    health: { role: 'view' } };
+    health: { role: 'view' },
+    // (the classic pages the three D170 pages lead to: the Owner's, as the classic panel has them)
+    dmx: { role: 'full', module: 'control-dmx', owner: 'The owner sets the DMX desk.', off: 'DMX is off on this node.' },
+    osc: { role: 'full', owner: 'The owner sets OSC.' },
+    support: { role: 'full', owner: 'The owner sets this node up.' },
+    backup: { role: 'full', owner: 'The owner sets this node up.' },
+    look: { role: 'full', owner: 'The owner sets this node up.' } };
   function visitId(a) { var m = /#classic=(.+)$/.exec(a.getAttribute('href') || ''); return m ? m[1] : ''; }
   function visitWhyNot(id) {
     var v = VISITS[id], d = S.device;
@@ -3884,6 +3904,18 @@
       if (due('au', SET_SLOW_MS)) setRead('au', '/api/audio', function (r) { T.au = readOr(T.au, r); }, true);
     } else if (p === 'shaders') {
       if (due('shd', SET_SLOW_MS)) setRead('shd', '/api/shaders', function (r) { T.shd = readOr(T.shd, r); });
+    } else if (p === 'inputs') {
+      // (senders come and go: read every few seconds, as the classic page does; the capture devices seldom)
+      if (due('ndi', SET_POLL_MS)) setRead('ndi', '/api/ndi', function (r) { T.ndi = r.ok ? r.data : r.status === 409 ? { why: IN_OFF } : readOr(T.ndi, r); }, !!(T.mods && !modOn('inputs-ndi')));
+      if (due('caps', SET_SLOW_MS)) setRead('caps', '/api/inputs', function (r) { T.caps = readOr(T.caps, r); }, true);
+    } else if (p === 'controllers') {
+      // (every second while a control is learned, for its countdown and the control it caught)
+      if (due('midi', setFast() ? 1000 : SET_POLL_MS)) setRead('midi', '/api/midi', miGot);
+    } else if (p === 'node') {
+      if (due('scr', setFast() ? 1000 : SET_SLOW_MS)) setRead('scr', '/api/screen', function (r) { T.scr = ndKeep(T.scr, r); if (r.ok) T.scrEnd = ndEnd(r.data.pending); });
+      if (due('rnd', SET_SLOW_MS)) setRead('rnd', '/api/renderer', function (r) { T.rnd = ndKeep(T.rnd, r); });
+      if (due('stats', T.stats && T.stats.on ? 4000 : SET_SLOW_MS)) setRead('stats', '/api/stats-overlay', function (r) { T.stats = ndKeep(T.stats, r); });
+      if (due('out', SET_SLOW_MS)) setRead('out', '/api/output', function (r) { T.out = readOr(T.out, r); });
     } else if (p === 'system') {
       if (due('sys', SET_SLOW_MS)) setRead('sys', '/api/system', function (r) { T.sys = r.ok ? r.data : (T.sys && !T.sys.why ? T.sys : { why: sentence(r.data.error || 'Not read') + '.' }); if (r.ok) gotClock(r); });
       // (the node's zone, for its clock: the schedule says it to everyone while it is on, the zone's own read to the Owner)
@@ -3901,14 +3933,14 @@
   // what a page holds only while it is open: its popups, a link just made, the PIN on show; and what is secret leaves
   // the page's rows at once, so a page that is not shown holds no PIN, link or code (the codes still valid are read
   // again and shown when the page is opened again)
-  function pgLeave() { pgHideAll(); acForget(); }
+  function pgLeave() { pgHideAll(); acForget(); miLeave(); }
   function acForget() {
     T.link = null;
     acPinHide();
     ['nxacpin', 'nxaclink', 'nxaccodes'].forEach(function (id) { var b = $(id); b.textContent = ''; b.removeAttribute('data-sig'); });
   }
   // (leaving the panel, for a classic page among others: the page may be kept by the browser to come back to)
-  window.addEventListener('pagehide', acForget);
+  window.addEventListener('pagehide', function () { acForget(); miLeave(); });
   window.addEventListener('pageshow', function (e) { if (e.persisted) drawSetup(); });
   function setOpen(p, from, pop) {
     // (a tap before the node has said who this is: the page opens, or says why not, when it has)
@@ -3922,7 +3954,9 @@
     T.from = from || null;
     if (!pop) hPage(p);
     if (p === 'startup') T.stForm = null;
-    if (p === 'output') { T.outPick = null; T.outNorm = ''; }
+    if (p === 'output' || p === 'node') { T.outPick = null; T.outNorm = ''; }
+    if (p === 'inputs') T.inPick = false;
+    if (p === 'node') { T.scrPick = null; T.rndForm = {}; }
     $('nxmain').scrollTop = 0;
     setLoad(true);
     if (p === 'schedule' || p === 'startup') { if (!T.room) setRead('room', '/api/room', function (r) { if (r.ok) T.room = r.data; }); }
@@ -3969,7 +4003,7 @@
       if (T.page === p) row.setAttribute('aria-current', 'page'); else row.removeAttribute('aria-current');
     });
     var p = T.page;
-    if (p && pageWhyNot(p)) { T.page = p = null; }      // the role changed under the open page
+    if (p && pageWhyNot(p)) { T.page = p = null; miLeave(); }      // the role changed under the open page
     $('nxset').classList.toggle('nx-open', !!p);
     $('nxsetnone').hidden = !!p;
     $('nxpgtop').hidden = !p;
@@ -3987,6 +4021,9 @@
     else if (p === 'output') drawOutput();
     else if (p === 'audio') drawAudio();
     else if (p === 'shaders') drawShaderFiles();
+    else if (p === 'inputs') drawInputs();
+    else if (p === 'controllers') drawControllers();
+    else if (p === 'node') drawNode();
     if (T.sheet) drawScSheet();
   }
   function roleNote(p) {
@@ -3997,6 +4034,8 @@
     if (p === 'output') return 'Operator: the picture and FX files. The owner sets the output.';
     if (p === 'audio') return 'Operator: the sound output, the source and Tap. The rest is the owner\'s.';
     if (p === 'shaders') return 'Operator: shader files and Auto. The owner turns the flash limit off.';
+    if (p === 'inputs') return 'Operator: play a source. The rest is the owner\'s.';
+    if (p === 'controllers') return 'Operator: mappings, layouts and lights. The owner switches MIDI on or off.';
     return '';
   }
 
@@ -5922,7 +5961,7 @@
     } }] }));
     fillIn($('nxoutpic'), rows);
     drawOutFx();
-    drawOutConn();
+    drawOutConn($('nxoutconn'), 'nxout', 'out');
   }
   // FX files: the ones added here can be removed; the bundled ones are counted
   function fxWhy() { return T.fx && !T.fx.why && T.fx.enabled === false ? 'FX are off on this node: shaders are off.' : ''; }
@@ -5986,45 +6025,45 @@
   // the output: which connector the picture goes to, and the AV output of a Pi (D128); the Owner's
   function outWhy() { return !isOwner() ? 'The owner sets the output.' : advRemote() ? 'Not through remote support: the output is changed in the room.' : ''; }
   function outLabel(d, conn) { var o = (d.outputs || []).filter(function (x) { return x.connector === conn; })[0]; return o ? String(o.label) : String(conn || ''); }
-  function drawOutConn() {
+  function drawOutConn(box, pre, line) {
     var d = T.out, ok = !!(d && !d.why), why = outWhy(), rows = [];
     if (!isOwner()) rows.push(actRow({ key: 'oc-owner', name: 'Output', line: why }));
     else if (!ok) rows.push(actRow({ key: 'oc-read', name: 'Output', line: d ? d.why : 'Reading...', lineCls: d ? 'nx-warn' : '' }));
     else {
       var pick = T.outPick !== null ? T.outPick : String(d.saved), busy = !!T.busy.outuse;
       var list = [['auto', 'Automatic']].concat((d.outputs || []).map(function (o) { return [String(o.connector), String(o.label) + (o.connected ? '' : ' (nothing connected)')]; }));
-      var sel = selOf('nxoutconnpick', 'The output the picture goes to', withValue(list, d.saved, String(d.saved)), pick, function (v) { T.outPick = v; drawSetup(); }, busy);
+      var sel = selOf(pre + 'connpick', 'The output the picture goes to', withValue(list, d.saved, String(d.saved)), pick, function (v) { T.outPick = v; drawSetup(); }, busy);
       if (why) naMark(sel, why);
       var using = 'In use: ' + (d.using ? outLabel(d, d.using) : 'none') + (d.why ? ' · ' + d.why : '');
-      rows.push(btnRow({ key: 'oc-pick', name: 'Output', line: using, lineCls: (d.why ? 'nx-warn ' : '') + 'nx-st2', cls: 'nx-advsel', ctl: sel, btns: [{ t: 'Use', id: 'nxoutconnuse', na: why, off: busy || pick === String(d.saved), busy: busy, press: function () {
-        if (pgNa('out', outWhy())) return;
+      rows.push(btnRow({ key: 'oc-pick', name: 'Output', line: using, lineCls: (d.why ? 'nx-warn ' : '') + 'nx-st2', cls: 'nx-advsel', ctl: sel, btns: [{ t: 'Use', id: pre + 'connuse', na: why, off: busy || pick === String(d.saved), busy: busy, press: function () {
+        if (pgNa(line, outWhy())) return;
         // (the node saves it and restarts the player at once, which reads it at its start: asked first)
         var want = pick, name = want === 'auto' ? 'Automatic' : outLabel(d, want);
         setAsk({ key: 'oc-pick', over: true, what: 'Use ' + name + '?', why: 'The player restarts now. ' + (want === 'auto' ? 'The node picks the output.' : 'The picture goes to ' + name + '.'),
-          yes: 'Use', keep: 'Not now', no: 'The output is as it was.', from: 'nxoutconnuse', line: 'out' }, function () {
-          setSend('outuse', '/api/output', { output: want }, 'out', function (r) { T.out = r; T.outPick = null; return ['Output: ' + (want === 'auto' ? 'Automatic' : outLabel(r, want)) + '. The player restarted with it.']; });
+          yes: 'Use', keep: 'Not now', no: 'The output is as it was.', from: pre + 'connuse', line: line }, function () {
+          setSend('outuse', '/api/output', { output: want }, line, function (r) { T.out = r; T.outPick = null; return ['Output: ' + (want === 'auto' ? 'Automatic' : outLabel(r, want)) + '. The player restarted with it.']; });
         });
       } }] }));
       var av = d.av || {}, avBusy = !!T.busy.outav, can = !!av.supported && av.helper !== false;
       var avLine = !av.supported ? sentence(String(av.why || 'this node has no AV output')) : av.helper === false ? 'The system helper is not running'
         : (av.enabled ? (av.active ? 'On' : 'On after the next restart') : (av.active ? 'Off after the next restart' : 'Off')) + (av.restart_needed ? ' · restart the node' : '');
       var turnOn = !av.enabled;
-      rows.push(btnRow({ key: 'oc-av', name: 'AV output', line: avLine, lineCls: (av.restart_needed || av.helper === false ? 'nx-warn ' : '') + 'nx-st2', btns: can ? [{ t: turnOn ? 'Turn on' : 'Turn off', id: 'nxoutav', na: why, off: avBusy, busy: avBusy, press: function () {
-        if (pgNa('out', outWhy())) return;
+      rows.push(btnRow({ key: 'oc-av', name: 'AV output', line: avLine, lineCls: (av.restart_needed || av.helper === false ? 'nx-warn ' : '') + 'nx-st2', btns: can ? [{ t: turnOn ? 'Turn on' : 'Turn off', id: pre + 'av', na: why, off: avBusy, busy: avBusy, press: function () {
+        if (pgNa(line, outWhy())) return;
         var costs = (av.costs || []).join(' ') || 'A restart of the node is needed for it.';
-        setAsk({ key: 'oc-av', over: true, what: turnOn ? 'Turn the AV output on?' : 'Turn the AV output off?', why: costs, yes: turnOn ? 'Turn on' : 'Turn off', keep: 'Not now', no: 'The AV output is as it was.', from: 'nxoutav', line: 'out' }, function () {
+        setAsk({ key: 'oc-av', over: true, what: turnOn ? 'Turn the AV output on?' : 'Turn the AV output off?', why: costs, yes: turnOn ? 'Turn on' : 'Turn off', keep: 'Not now', no: 'The AV output is as it was.', from: pre + 'av', line: line }, function () {
           var body = { enable: turnOn, confirm: 'av' };
           if (turnOn) body.norm = T.outNorm || av.norm || av.default_norm;
-          setSend('outav', '/api/output/av', body, 'out', function (r) { T.out = r; return [turnOn ? 'The AV output is on after the next restart.' : 'The AV output is off after the next restart.']; });
+          setSend('outav', '/api/output/av', body, line, function (r) { T.out = r; return [turnOn ? 'The AV output is on after the next restart.' : 'The AV output is off after the next restart.']; });
         });
       } }] : [] }));
       // (the TV standard applies only while the AV output is off and can be turned on: its room is kept otherwise)
       var norms = (av.norms || []).map(function (n) { return [String(n), n + (n === av.default_norm ? ' (usual)' : '')]; });
-      var nsel = selOf('nxoutnorm', 'TV standard of the AV output', norms.length ? norms : [['', '-']], T.outNorm || av.norm || av.default_norm || '', function (v) { T.outNorm = v; }, !norms.length || avBusy);
+      var nsel = selOf(pre + 'norm', 'TV standard of the AV output', norms.length ? norms : [['', '-']], T.outNorm || av.norm || av.default_norm || '', function (v) { T.outNorm = v; }, !norms.length || avBusy);
       if (why) naMark(nsel, why);
       rows.push(offRow(btnRow({ key: 'oc-norm', name: 'TV standard', cls: 'nx-advsel', ctl: nsel }), !(can && turnOn)));
     }
-    fillIn($('nxoutconn'), rows);
+    fillIn(box, rows);
   }
 
   // -- Audio and tempo --
@@ -6222,6 +6261,557 @@
     advUpload(this, 'shfadd', 'shf', '/api/shaders', T.shd && T.shd.limits ? T.shd.limits.bytes : 0, function (d) { T.shd = d; });
   });
 
+  // ---- Setup, Advanced: Inputs, Controllers and This node (D170) ----
+  // Three more pages of the Advanced list, drawn as the three above (D169): rows that do not apply keep their room,
+  // what the node knows is a menu, Add stands at the top, and what interrupts the output, restarts the player or
+  // removes something asks in place first. What is large or rare stays on the classic page, one row away.
+  //   Inputs: what the node looks for and shows of NDI (GET /api/ndi; POST /api/ndi {action: add_address,
+  //   remove_address, add_group, remove_group, add_discovery, remove_discovery, forget, sound, sound_from, sound_delay},
+  //   the Owner's), Play of a source (POST /api/play {ndi}, an Operator's too), and the capture devices plugged in (GET
+  //   /api/inputs, read only: they are played from the Library and the pads).
+  //   Controllers: MIDI (GET /api/midi; POST /api/midi {enabled}, the Owner's; {builtin}, {controller, standard},
+  //   {controller, lights}, {controller, brightness}; POST /api/midi/learn {start}; POST /api/midi/map {add | remove |
+  //   clear | reset}; POST /api/midi/lights {controller, test}: an Operator's too, except a control that shows an access
+  //   code). DMX and OSC are the Owner's classic pages.
+  //   This node, the Owner's: the screen mode (GET and POST /api/screen {mode}, POST /api/screen/confirm, the keep, not
+  //   through remote support, and /api/screen/revert), the output (as on Output and effects), the renderer (GET and
+  //   POST /api/renderer {use, detail, sources, final}, not through remote support) and the stats on the output (GET
+  //   and POST /api/stats-overlay {on, corner}, not through remote support).
+  var IN_OFF = 'The NDI input is off on this node. More in the classic panel, below, switches it on.';
+  // a kind of entry Add makes: [the field's name, the action, the field sent, its longest, an example, the node's
+  // most, the list it joins, the row's name, the line under it]
+  var IN_KINDS = {
+    address: ['Address', 'add_address', 'address', 15, '192.168.1.20', 'max_addresses', 'addresses', 'Add an address to ask', 'The computer that sends, on a private network'],
+    group: ['Group', 'add_group', 'group', 64, 'Leyline', 'max_groups', 'groups', 'Add a group', 'As the sending program names it, capitals too'],
+    discovery: ['Server', 'add_discovery', 'server', 21, '192.168.1.5', 'max_discovery', 'discovery_saved', 'Add a discovery server', 'NDI starts again: a source on the screen stops'] };
+  T.ndi = null; T.caps = null; T.inPick = false; T.inKind = 'address'; T.inPlaying = ''; T.inDelay = null;
+  T.midi = null; T.miForm = { action: 'opacity', bank: 0, index: 0 }; T.miLearn = false; T.miGen = 0; T.miCtls = {};
+  T.scr = null; T.scrPick = null; T.scrEnd = null; T.rnd = null; T.rndForm = {}; T.stats = null; T.statsCorner = '';
+  // (pages whose node waits on an answer: read every second)
+  function setFast() {
+    if (T.page === 'network') return !!(T.net && !T.net.why && (T.net.pending || T.net.reverting));
+    if (T.page === 'controllers') return !!(T.miLearn || (T.midi && !T.midi.why && T.midi.learn && T.midi.learn.active));
+    if (T.page === 'node') return !!(T.scr && !T.scr.failed && T.scr.pending);
+    return false;
+  }
+  function endStop(t) { t = String(t || ''); return sentence(t) + (/[.!?]$/.test(t) ? '' : '.'); }
+
+  // -- Inputs --
+  function inWhy() { return isOwner() ? '' : 'The owner sets NDI up.'; }
+  function inPost(body, key, said) { setSend(key, '/api/ndi', body, 'in', function (r) { T.ndi = r; T.inPick = false; return [said]; }); }
+  function inNotice(d) {                     // why the node finds no source now, or ''
+    if (d.setup === false) return 'NDI is not set up on this node yet.';
+    if (!d.helper) return 'The NDI helper is not running: restart the node.';
+    var rt = d.runtime || {};
+    if (rt.loaded && !rt.problem) return '';
+    return rt.present ? endStop(rt.problem || 'the NDI runtime is on the node and not loaded yet') : 'The NDI runtime is not on this node yet.';
+  }
+  function inPlayWords(p) {
+    return ({ playing: 'on the screen', still: 'on the screen, a still picture', ready: 'starting', connecting: 'connecting',
+      waiting: 'waiting for the sender', changed: 'loading it again' })[p.state] || 'on the screen';
+  }
+  function inSoundWords(d) {                 // what arrives of NDI sound now, in a line
+    var ss = d.sound_source, p = d.playing, a = p && p.audio;
+    if (!d.sound) return 'NDI pictures play without sound';
+    if (ss && !(p && p.id === ss.id)) {
+      if (ss.state === 'away') return ss.name + ' is not on the network now: pictures play without sound';
+      if (ss.state === 'restless') return ss.name + ' keeps changing its sound: pictures play without it for now';
+      if (ss.state === 'twins') return 'Two senders are named ' + ss.name + ': pictures play without sound';
+      if (!p) return 'From ' + ss.name + ' at ' + ss.from + ', when an NDI picture plays';
+      if (ss.state !== 'playing') return 'Connecting to ' + ss.name;
+      return a && a.arriving && !a.silent ? 'From ' + ss.name + ', loudest at ' + a.level_db + ' dB' : ss.name + ' sends no sound now';
+    }
+    if (!p) return 'Each picture plays its own sound. No source is on the screen';
+    if (!a || !a.rate) return 'The source on the screen sends no sound';
+    return !a.arriving ? 'No sound arrived in the last second' : a.silent ? 'Sound arrives, and it is silent' : 'Sound arrives, loudest at ' + a.level_db + ' dB';
+  }
+  function inScopeWords(d) {
+    if (d.setup === false || !d.helper || !(d.runtime && d.runtime.loaded)) return 'Not looking: NDI is not ' + (d.setup === false ? 'set up' : 'running') + ' on this node';
+    var g = d.groups_now && d.groups_now.length ? 'In ' + (d.groups_now.length === 1 ? 'the group ' : 'the groups ') + d.groups_now.join(', ') : 'In NDI\'s default group, Public';
+    var s = d.discovery_now && d.discovery_now.length ? ', asking ' + d.discovery_now.join(', ') + ' and' : ',';
+    var wait = JSON.stringify(d.discovery || []) !== JSON.stringify(d.discovery_now || []) ? '. A new server is not in force yet' : '';
+    return g + s + ' on the local network' + wait;
+  }
+  function inUseSound(src) { inPost({ action: 'sound_from', id: src.id }, 'insound', 'NDI sound now comes from ' + src.name + '.'); }
+  // Play a source: what plays is replaced, so that is asked first while something is loaded
+  function inPlay(s, key, from) {
+    var go = function () {
+      T.inPlaying = s.id;
+      setSend('inplay', '/api/play', { ndi: s.id }, 'in', function () { poll(); return ['Showing ' + s.name + '.']; });
+    };
+    if (!isLoaded((S.status && S.status.player) || {})) { go(); return; }
+    setAsk({ key: key, over: true, what: 'Show ' + s.name + '?', why: 'It takes the place of what is playing now.', yes: 'Show it', keep: 'Not now', no: 'Nothing was changed.', from: from, line: 'in' }, go);
+  }
+  function inAdd() {
+    if (pgNa('in', inWhy())) return;
+    var k = IN_KINDS[T.inKind], raw = $('nxintext').value, v = T.inKind === 'group' ? raw : raw.trim();
+    if (!v.trim()) { setSaid('in', [T.inKind === 'group' ? 'Type the group\'s name first.' : 'Type the address first.', true]); return; }
+    var body = { action: k[1] };
+    body[k[2]] = v;
+    var go = function () { setSend('inadd', '/api/ndi', body, 'in', function (r) { T.ndi = r; $('nxintext').value = ''; return [v + ' is added.']; }); };
+    // (a discovery server starts NDI on the node again: a source on the screen stops, so that is asked first)
+    var pl = (S.status && S.status.player) || {};
+    if (T.inKind !== 'discovery' || !pl.ndi) { go(); return; }
+    setAsk({ key: 'in-add', over: true, what: 'Add ' + v + '?', why: 'NDI starts again on the node: the source on the screen stops, and is started again by hand.', yes: 'Add', keep: 'Not now', no: 'Nothing was added.', from: 'nxinadd', line: 'in' }, go);
+  }
+  function drawInputs() {
+    var d = T.ndi, ok = !!(d && !d.why), owner = isOwner(), why = inWhy();
+    setLine('nxinmsg', T.said.in || (!d ? ['Reading NDI...'] : d.why ? [d.why, true] : null));
+    // Add: the kind, what is typed (an address or a name the node cannot know), then Add
+    var k = IN_KINDS[T.inKind], have = ok ? d[k[6]] || (T.inKind === 'discovery' ? d.discovery || [] : []) : [], full = ok && have.length >= d[k[5]];
+    var kind = $('nxinkind'), text = $('nxintext');
+    if (kind.value !== T.inKind) kind.value = T.inKind;
+    kind.disabled = !owner || !!T.busy.inadd;
+    setText($('nxintextname'), k[0]);
+    if (text.maxLength !== k[3]) text.maxLength = k[3];
+    if (text.placeholder !== k[4]) text.placeholder = k[4];
+    text.inputMode = T.inKind === 'address' ? 'decimal' : 'text';
+    text.disabled = !owner || !ok || full || !!T.busy.inadd;
+    fillIn($('nxinaddrow'), [btnRow({ key: 'in-add', name: full ? 'The list is full' : k[7], line: full ? 'At most ' + d[k[5]] + '. Remove one first.' : k[8], lineCls: 'nx-st2',
+      btns: [{ t: 'Add', id: 'nxinadd', cls: 'nx-pri', na: why, off: !ok || full || !!T.busy.inadd, busy: !!T.busy.inadd, press: inAdd }] })]);
+    // the senders on the network now, each with Play (and Use for sound, the Owner's, for one that sent only sound)
+    var rows = [], pl = (S.status && S.status.player) || {};
+    if (!ok) rows.push(actRow({ key: 'in-state', name: 'On the network', line: d ? d.why : 'Reading...', lineCls: (d ? 'nx-warn ' : '') + 'nx-st2' }));
+    else {
+      var note = inNotice(d) || (d.ended ? d.ended.name + ' stopped: ' + endStop(d.ended.message) : '') || (d.notice ? endStop(d.notice) : '')
+        || (d.cut ? 'More senders are on the network than this list holds (' + d.max_sources + '). Add the address of one that is missing.' : '');
+      var n = (d.sources || []).length;
+      rows.push(actRow({ key: 'in-state', name: 'On the network', line: note || (n ? plural(n, 'source') : 'None yet. Switch NDI output on in the sending program.'), lineCls: (note ? 'nx-warn ' : '') + 'nx-st2' }));
+      (d.sources || []).forEach(function (s, i) {
+        var p = d.playing, mine = !!p && p.id === s.id && p.state !== 'refused' && p.state !== 'stopped';
+        var isSound = d.sound_from === s.id, only = !!s.sound_only, btns = [];
+        var line = String(s.from) + (mine ? ' · ' + inPlayWords(p) : only ? ' · sound only' : '') + (isSound ? ' · ' + (d.sound ? 'the sound source' : 'kept for sound') : '');
+        if (only && owner && !isSound) btns.push({ t: 'Use for sound', id: 'nxinuse-' + i, label: 'Use ' + s.name + ' for sound', off: !!T.busy.insound, busy: !!T.busy.insound, press: function () { inUseSound(s); } });
+        // (one button a row: a sender that sent only sound is the Owner's sound source; Play of it stays in the Library)
+        if (!(isSound && d.sound) && !(only && owner && !isSound)) {
+          btns.push({ t: 'Play', id: 'nxinplay-' + i, cls: only ? '' : 'nx-pri', label: 'Play ' + s.name, off: !!T.busy.inplay, busy: !!T.busy.inplay && T.inPlaying === s.id,
+            press: function () { inPlay(s, 'in-src-' + s.id, 'nxinplay-' + i); } });
+        }
+        rows.push(btnRow({ key: 'in-src-' + s.id, name: String(s.name), line: line, lineCls: 'nx-st2', btns: btns }));
+      });
+      if (!pl.ndi) T.inPlaying = '';
+    }
+    fillIn($('nxinsrc'), rows);
+    // the sources pads may hold: an Operator adds one by putting it on a pad; the Owner removes one, asked first
+    var here = {}, pads = [];
+    (ok ? d.sources || [] : []).forEach(function (x) { here[x.id] = true; });
+    (ok ? d.allowed || [] : []).forEach(function (a, i) {
+      pads.push(actRow({ key: 'in-pad-' + a.id, name: String(a.name), line: a.from + ' · ' + (here[a.id] ? 'on the network now' : 'not on the network now'),
+        btn: 'Remove', id: 'nxinforget-' + i, cls: 'nx-danger', label: 'Remove ' + a.name, na: why, off: !why && !!T.busy.inforget, busy: !!T.busy.inforget, press: function () {
+          if (pgNa('in', inWhy())) return;
+          setAsk({ key: 'in-pad-' + a.id, over: true, what: 'Remove ' + a.name + '?', why: 'Pads that hold it stop playing it until a source is chosen for them again.', yes: 'Remove', keep: 'Keep',
+            no: 'Nothing was removed.', from: 'nxinforget-' + i, line: 'in' }, function () { inPost({ action: 'forget', id: a.id }, 'inforget', a.name + ' is removed.'); });
+        } }));
+    });
+    if (!pads.length) pads.push(actRow({ key: 'in-pad-none', name: 'None yet', line: ok ? 'A source joins when it is put on a pad' : '' }));
+    fillIn($('nxinpads'), pads);
+    // NDI sound: none, the source on the screen, or one source for every picture (its delay only then)
+    var sr = [];
+    if (!ok) sr.push(actRow({ key: 'in-sound', name: 'Sound', line: '' }));
+    else {
+      if (T.inPick && (T.inPick.sound !== !!d.sound || T.inPick.from !== String(d.sound_from || '') || Date.now() - T.inPick.at > 60000)) T.inPick = false;
+      var ss = d.sound_source, mode = T.inPick ? 'one' : !d.sound ? 'none' : d.sound_from ? 'one' : 'own', sb = !!T.busy.insound;
+      var msel = selOf('nxinsoundmode', 'Where NDI sound comes from', [['none', 'No sound'], ['own', 'The source on the screen'], ['one', 'One source for every picture']], mode, function (v) {
+        if (pgNa('in', inWhy())) { drawSetup(); return; }
+        T.inPick = false;
+        if (v === 'none') inPost({ action: 'sound', on: false }, 'insound', 'NDI pictures play without sound.');
+        else if (v === 'own') inPost({ action: 'sound_from', id: '' }, 'insound', 'Each NDI picture plays its own sender\'s sound.');
+        else if (d.sound_from && ss) inPost({ action: 'sound', on: true }, 'insound', 'NDI sound comes from ' + ss.name + ' again.');
+        else { T.inPick = { sound: !!d.sound, from: String(d.sound_from || ''), at: Date.now() }; setSaid('in', ['Choose the sound source below.']); }
+      }, sb);
+      if (why) naMark(msel, why);
+      sr.push(btnRow({ key: 'in-sound', name: 'Sound', cls: 'nx-advsel', line: inSoundWords(d), lineCls: 'nx-st2', ctl: msel }));
+      var listed = (d.sources || []).filter(function (x) { return !x.twins; });
+      var picks = (d.sound_from ? [] : [['', listed.length ? 'Choose a sender' : 'No sender on the network now']])
+        .concat(listed.map(function (x) { return [String(x.id), x.name + ' (' + x.from + ')' + (x.sound_only ? ', sound only' : '')]; }));
+      if (d.sound_from && !listed.some(function (x) { return x.id === d.sound_from; })) picks.push([String(d.sound_from), (ss ? ss.name : d.sound_from) + ' (not on the network now)']);
+      var psel = selOf('nxinsoundfrom', 'The sound source', picks, d.sound_from || '', function (v) {
+        if (pgNa('in', inWhy())) { drawSetup(); return; }
+        var src = listed.filter(function (x) { return x.id === v; })[0];
+        if (src && src.id !== d.sound_from) inUseSound(src);
+      }, sb);
+      if (why) naMark(psel, why);
+      sr.push(offRow(btnRow({ key: 'in-soundfrom', name: 'Sound source', cls: 'nx-advsel', ctl: psel }), mode !== 'one'));
+      // (the delay of one source's sound against a picture from another sender, set by ear; a picture's own is never moved)
+      var range = d.sound_delay_range || [-250, 500], ms = T.inDelay !== null ? T.inDelay : d.sound_delay_ms || 0;
+      var bl = el('label', 'nx-sl nx-grow', null, { for: 'nxinsounddelay' });
+      var bar = el('input', null, null, { type: 'range', id: 'nxinsounddelay', min: String(range[0]), max: String(range[1]), step: '10', 'aria-label': 'Sound against the picture, in ms' });
+      bar.value = String(ms);
+      bar.disabled = !!why || sb;
+      hand(bar, 'input', function () { setText(this.parentNode.querySelector('output'), (+this.value > 0 ? '+' : '') + this.value); });
+      hand(bar, 'change', function () {
+        var v = +this.value;
+        T.inDelay = v;
+        setSend('insound', '/api/ndi', { action: 'sound_delay', ms: v }, 'in', function (r) {
+          T.ndi = r; T.inDelay = null;
+          return [v ? 'The sound of an NDI picture comes ' + Math.abs(v) + ' ms ' + (v > 0 ? 'later.' : 'earlier.') : 'The sound of an NDI picture is not moved.'];
+        });
+      });
+      bl.appendChild(bar);
+      bl.appendChild(el('output', null, (ms > 0 ? '+' : '') + ms));
+      sr.push(offRow(btnRow({ key: 'in-delay', name: 'Delay (ms)', cls: 'nx-advsl', ctl: bl }), !(d.sound && d.sound_from && mode === 'one')));
+      if (!T.busy.insound) T.inDelay = null;
+    }
+    fillIn($('nxinsound'), sr);
+    // where the node looks: its groups, the discovery servers it asks and the addresses it asks, each removed asked first
+    var sc = [];
+    if (ok) {
+      sc.push(actRow({ key: 'in-scope', name: 'Looking', line: inScopeWords(d), lineCls: 'nx-st2' }));
+      [['groups', 'Group', 'remove_group', 'group', 'The node stops looking in it.'],
+        ['discovery_saved', 'Discovery server', 'remove_discovery', 'server', 'NDI starts again on the node: a source on the screen stops, and is started again by hand.'],
+        ['addresses', 'Address to ask', 'remove_address', 'address', 'The node stops asking it for sources.']].forEach(function (g) {
+        var items = g[0] === 'discovery_saved' ? d.discovery_saved || d.discovery || [] : d[g[0]] || [];
+        items.forEach(function (v, i) {
+          var key = 'in-' + g[3] + '-' + v, id = 'nxinrm-' + g[3] + '-' + i;
+          sc.push(actRow({ key: key, name: String(v), line: g[1], btn: 'Remove', id: id, cls: 'nx-danger', label: 'Remove ' + v, na: why, off: !why && !!T.busy.inrm, busy: !!T.busy.inrm, press: function () {
+            if (pgNa('in', inWhy())) return;
+            setAsk({ key: key, over: true, what: 'Remove ' + v + '?', why: g[4], yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: id, line: 'in' }, function () {
+              var b = { action: g[2] };
+              b[g[3]] = v;
+              inPost(b, 'inrm', v + ' is removed.');
+            });
+          } }));
+        });
+      });
+    } else sc.push(actRow({ key: 'in-scope', name: 'Looking', line: '' }));
+    fillIn($('nxinscope'), sc);
+    // the capture devices plugged in, as the node lists them
+    var c = T.caps, cr = [];
+    if (!c || c.why) cr.push(actRow({ key: 'in-cap', name: 'Capture devices', line: c ? c.why : 'Reading...', lineCls: c ? 'nx-warn' : '' }));
+    else if (!(c.devices || []).length) cr.push(actRow({ key: 'in-cap', name: 'None plugged in', line: 'A USB capture device or camera' }));
+    else {
+      c.devices.forEach(function (x) {
+        var on = !!(c.running && c.current && typeof c.current === 'object' && c.current.device === x.id);
+        cr.push(actRow({ key: 'in-cap-' + x.id, name: String(x.name), line: String(x.id) + (on ? ' · on the screen' : '') }));
+      });
+    }
+    fillIn($('nxincap'), cr);
+  }
+  $('nxinkind').addEventListener('change', function () { T.inKind = this.value in IN_KINDS ? this.value : 'address'; drawSetup(); });
+  $('nxintext').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inAdd(); } });
+
+  // -- Controllers --
+  // what a control can be made to do (app.js MIDI_ACTIONS, the same words)
+  var MIDI_ACTIONS = [['pad', 'Play a pad'], ['stop', 'Stop'], ['pause', 'Pause / resume'], ['blackout', 'Blackout on / off'], ['fadeout', 'Fade out'],
+    ['fade', 'Fade out, then in (one button)'],
+    ['reset', 'Reset mix'], ['opacity', 'Opacity (fader)'], ['size', 'Zoom: the size (fader)'], ['position', 'Position X (fader)'], ['position_y', 'Position Y (fader)'],
+    ['rotate', 'Rotate a quarter turn'], ['flip_h', 'Mirror left to right on / off'], ['flip_v', 'Mirror top to bottom on / off'], ['overlay', 'Overlay picture on / off'],
+    ['seek_back', 'Back 10 seconds'], ['seek_forward', 'Forward 10 seconds'], ['loop', 'Loop on / off'], ['mute', 'Sound off / on'], ['test_pattern', 'Test pattern on / off'],
+    ['mapping_mode', 'Mapping mode on / off (needs the switch on the Mapping page)'], ['map_surface_next', 'Mapping mode: next surface'], ['map_surface_prev', 'Mapping mode: the surface before'],
+    ['map_corner_next', 'Mapping mode: next corner'], ['map_corner_prev', 'Mapping mode: the corner before'], ['map_left', 'Mapping mode: nudge left'], ['map_right', 'Mapping mode: nudge right'],
+    ['map_up', 'Mapping mode: nudge up'], ['map_down', 'Mapping mode: nudge down'], ['map_step', 'Mapping mode: step size (1, 10, 50)'], ['map_undo', 'Mapping mode: undo the last nudge'],
+    ['map_x', 'Mapping mode: nudge left and right by turning (fader)'], ['map_y', 'Mapping mode: nudge up and down by turning (fader)'],
+    ['layer_geometry', 'Geometry on / off: the controls marked "geometry" set zoom and position'],
+    ['speed', 'Speed (fader)'],
+    ['volume', 'Volume (fader)'], ['blackout_hold', 'Blackout while held up (fader)'],
+    ['vibes', 'Vibes on / off'], ['vibes_next', 'Vibes: next shader'], ['vibes_dwell', 'Vibes: time each shader stays (fader)'],
+    ['shader_speed', 'Shader: speed (fader)'], ['shader_prev', 'Shader: the one before'], ['shader_next', 'Shader: the next one']]
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return ['shader_control_' + n, 'Shader: control ' + n + ' of the one playing (knob)']; }))
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return ['shader_preset_' + n, 'Shader: preset ' + n + ' of the one playing']; }))
+    .concat([['shader_hue', 'Shader: colour turn (fader)'], ['shader_brightness', 'Shader: brightness (fader)'],
+      ['vibes_ambient', 'Vibes: start the set Ambient'], ['vibes_show', 'Vibes: start the set Show'],
+      ['clip_prev', 'Previous clip'], ['clip_next', 'Next clip'], ['fadein', 'Fade in'],
+      ['bank_pad', 'Play a pad of the controllers\' bank'], ['bank_prev', 'Controllers\' bank: the one before'], ['bank_next', 'Controllers\' bank: the next']])
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return ['scene_' + n, 'Room scene ' + n]; }))
+    .concat([['effect_amount', 'Effect: amount (fader)'], ['effect_toggle', 'Effect on / off'], ['effect_prev', 'Effect: the one before'], ['effect_next', 'Effect: the next one'], ['clock_tap', 'Tap the tempo (node clock)'],
+      ['strobe_hold', 'Strobe, while held (a pad or button; stops when you let go)'], ['strobe_rate', 'Strobe: flashes a second (fader)']])
+    .concat([1, 2, 3, 4, 5, 6, 7, 8].map(function (n) { return ['effect_control_' + n, 'Effect: control ' + n + ' of the one that is on (knob)']; }))
+    .concat([['code_join', 'Show a one-time guest code on the display (hold 3 seconds, let go)'],
+      ['code_owner', 'Show a one-time owner code on the display (hold 3 seconds, let go)']]);
+  // a control that shows an access code is the Owner's: the node refuses it to anyone else (D80)
+  function miOwners(name) { return name === 'code_join' || name === 'code_owner'; }
+  function miMay(a) { return isOwner() || (mayAssign() && !(a && miOwners(a.action))); }
+  function miChoices() { return MIDI_ACTIONS.filter(function (a) { return isOwner() || !miOwners(a[0]); }); }
+  function miControl(e) { return (e.kind === 'note' ? 'Note ' : e.kind === 'cc' ? 'CC ' : 'Program ') + e.number + (e.channel ? ', channel ' + e.channel : ''); }
+  function miDoes(e) {
+    var what = MIDI_ACTIONS.filter(function (a) { return a[0] === e.action; })[0];
+    return (what ? what[1] : String(e.action)) + (e.action === 'pad' ? ' ' + 'ABC'[e.bank] + (e.index + 1) : e.action === 'bank_pad' ? ' ' + (e.index + 1) : '');
+  }
+  function miPost(path, body, key, said) { setSend(key, path, body, 'mi', function (r) { T.midi = r; return said ? [said] : null; }); }
+  var MI_LEARN_S = 20;                      // how long the node waits for a control (midi.py LEARN_SECONDS), until it says
+  function miHere() { return T.page === 'controllers' && setVisible(); }
+  // A learn is this page's only from the node's yes to Learn until the page, the Setup tab or the browser tab is left;
+  // then the node is told to stop (as Cancel does), so a control moved later is never mapped on coming back.
+  function miLeave() {
+    T.miGen++;
+    if (!T.miLearn) return;
+    T.miLearn = false;
+    api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);
+  }
+  function miStart() {
+    var gen = T.miGen;
+    setSend('milearn', '/api/midi/learn', { start: true }, 'mi', function (r) {
+      T.midi = r;
+      if (gen === T.miGen && miHere()) T.miLearn = true;
+      else api('POST', '/api/midi/learn', { start: false }, SET_POST_MS);      // (left while it was asked: stopped again)
+      return null;
+    });
+  }
+  // a read of MIDI; while a control is learned here, the control it caught is mapped to what the form says
+  function miGot(r) {
+    T.midi = readOr(T.midi, r);
+    if (!r.ok || !T.miLearn || T.busy.milearn) return;
+    if (!miHere()) { miLeave(); return; }
+    var l = r.data.learn || {};
+    if (l.captured) { T.miLearn = false; miSave(l.captured); }
+    else if (!l.active) { T.miLearn = false; setSaid('mi', ['Learning stopped: nothing was moved or pressed.', true]); }
+  }
+  function miSave(c) {
+    var f = T.miForm, entry = { source: c.source, kind: c.kind, channel: 0, number: c.number, action: f.action };
+    if (f.action === 'pad') entry.bank = f.bank;
+    if (f.action === 'pad' || f.action === 'bank_pad') entry.index = f.index;
+    miPost('/api/midi/map', { add: entry }, 'mimap', 'Mapped: ' + miControl(entry) + ' of ' + (entry.source === '*' ? 'any controller' : entry.source) + ' to ' + miDoes(entry) + '.');
+  }
+  function drawControllers() {
+    var d = T.midi, ok = !!(d && !d.why), owner = isOwner(), learning = ok && !!(d.learn && d.learn.active);
+    setLine('nxmimsg', T.said.mi || (!d ? ['Reading MIDI...'] : d.why ? [d.why, true] : null));
+    // Add a mapping: what it does, the pad when it plays one, then Learn and the control moved
+    var f = T.miForm, held = !ok || learning;
+    var choices = miChoices().map(function (a) { return [a[0], a[1]]; });
+    if (!choices.some(function (a) { return a[0] === f.action; })) f.action = 'opacity';
+    var add = [btnRow({ key: 'mi-action', name: 'What it does', cls: 'nx-advsel', ctl: selOf('nxmiaction', 'What the control does', choices, f.action, function (v) { T.miForm.action = v; drawSetup(); }, held) })];
+    var bsel = selOf('nxmibank', 'Bank', [['0', 'Bank A'], ['1', 'Bank B'], ['2', 'Bank C']], String(f.bank), function (v) { T.miForm.bank = parseInt(v, 10) || 0; }, held);
+    var psel = selOf('nxmipad', 'Pad', Array.apply(null, Array(12)).map(function (_, i) { return [String(i), 'Pad ' + (i + 1)]; }), String(f.index), function (v) { T.miForm.index = parseInt(v, 10) || 0; }, held);
+    // (the bank only for a pad of a bank; the row only for a pad: their room is kept otherwise)
+    if (f.action !== 'pad') bsel.classList.add('nx-off');
+    var prow = btnRow({ key: 'mi-pad', name: 'Pad', cls: 'nx-advsel', ctl: bsel });
+    prow.appendChild(psel);
+    add.push(offRow(prow, f.action !== 'pad' && f.action !== 'bank_pad'));
+    var lb = !!T.busy.milearn;
+    // (through remote support the node sets no control that shows an access code, D84: said before Learn)
+    var learnWhy = function () {
+      var m = T.midi;
+      return m && !m.why && !m.enabled ? 'Switch MIDI on first.' : advRemote() && miOwners(T.miForm.action) ? 'Not through remote support: a control that shows an access code is set in the room.' : '';
+    };
+    var lw = ok ? learnWhy() : '';
+    add.push(btnRow({ key: 'mi-learn', name: learning ? 'Move or press a control now' : 'Learn a control', lineCls: (lw ? 'nx-warn ' : '') + 'nx-st2',
+      line: learning ? d.learn.seconds_left + ' s left, on any controller' : lw || 'Then move or press it within ' + MI_LEARN_S + ' s', btns: [learning
+        ? { t: 'Cancel', id: 'nxmilearn', off: lb, busy: lb, press: function () { T.miLearn = false; miPost('/api/midi/learn', { start: false }, 'milearn', 'Learning stopped.'); } }
+        : { t: 'Learn', id: 'nxmilearn', cls: 'nx-pri', na: lw, off: !ok || lb, busy: lb, press: function () {
+          if (pgNa('mi', learnWhy())) return;
+          miStart();
+        } }] }));
+    fillIn($('nxmiadd'), add);
+    // MIDI itself: on or off (the Owner's) and the built-in map
+    var mr = [];
+    if (!ok) mr.push(actRow({ key: 'mi-on', name: 'MIDI', line: d ? d.why : 'Reading...', lineCls: d ? 'nx-warn' : '' }));
+    else {
+      var n = (d.devices || []).length;
+      var line = !d.enabled ? 'Off' : n ? 'On · ' + plural(n, 'controller') + ' plugged in' : 'On · no controller plugged in';
+      mr.push(btnRow({ key: 'mi-on', name: 'MIDI', line: line, lineCls: 'nx-st2', ctl: onOff('nxmion', 'MIDI', !!d.enabled, function (v) {
+        if (v === !!d.enabled || pgNa('mi', owner ? '' : 'The owner switches MIDI on or off.')) return;
+        miPost('/api/midi', { enabled: v }, 'mion', v ? 'MIDI is on.' : 'MIDI is off.');
+      }, owner ? '' : 'The owner switches MIDI on or off.', !!T.busy.mion) }));
+      mr.push(btnRow({ key: 'mi-builtin', name: 'Built-in map', line: 'Notes 36 to 71 play pads', lineCls: 'nx-st2', ctl: onOff('nxmibuiltin', 'Built-in map', !!d.builtin, function (v) {
+        if (v !== !!d.builtin) miPost('/api/midi', { builtin: v }, 'mibuiltin', v ? 'The built-in map is on.' : 'The built-in map is off.');
+      }, '', !!T.busy.mibuiltin) }));
+    }
+    fillIn($('nxmimidi'), mr);
+    // each controller plugged in: what the node knows of it, its standard layout and its lights. While MIDI is off the
+    // node lists no controller: the ones it last listed here, still plugged in, keep their rows, greyed, so On and Off
+    // move nothing
+    var cr = [], midiOff = ok && !d.enabled, here = {};
+    (ok ? d.devices || [] : []).forEach(function (x) { here[x.name] = true; });
+    if (ok && d.enabled) { T.miCtls = {}; (d.controllers || []).forEach(function (c) { T.miCtls[c.name] = c; }); }
+    var ctls = !ok ? [] : d.enabled ? d.controllers || [] : Object.keys(T.miCtls).map(function (k) { return T.miCtls[k]; }).filter(function (c) { return here[c.name]; });
+    var offSay = 'Switch MIDI on first.';
+    ctls.forEach(function (c, i) {
+      var nm = c.profile ? String(c.profile.name) : String(c.name), reading = c.connected ? '' : ', not reading';
+      var mine = (c.controls || []).filter(function (x) { return x.origin === 'yours'; }).length;
+      var layer = c.layer === 'mapping' ? '. Mapping mode is on' : c.layer ? '. Geometry is on' : '';
+      var codes = (c.controls || []).some(function (x) { return (x.standard && miOwners(x.standard.action)) || (x.action && miOwners(x.action.action)); });
+      cr.push(actRow({ key: 'mi-c-' + c.name, name: nm, lineCls: (midiOff || c.messages > 0 ? '' : 'nx-warn ') + 'nx-st2',
+        line: midiOff ? 'MIDI is off' : (!c.profile ? 'No built-in layout' + reading + '. Map its controls above' : 'Recognized' + reading + (mine ? ', ' + plural(mine, 'control') + ' changed' : '')) + layer + (c.messages > 0 ? '' : '. Nothing received yet: move a control') }));
+      if (c.profile) {
+        // (the node's rule, D80 and D84: a layout with a control that shows an access code is switched by the Owner,
+        // in the room)
+        var stdWhy = midiOff ? offSay : codes && !owner ? 'The owner switches this layout: it has a control that shows an access code.'
+          : codes && advRemote() ? 'Not through remote support: this layout has a control that shows an access code.' : '';
+        cr.push(btnRow({ key: 'mi-std-' + c.name, name: 'Standard layout', line: nm, ctl: onOff('nxmistd-' + i, 'Standard layout of ' + nm, !!c.standard, function (v) {
+          if (v === !!c.standard || pgNa('mi', stdWhy)) return;
+          miPost('/api/midi', { controller: c.name, standard: v }, 'mistd', 'The standard layout of ' + nm + ' is ' + (v ? 'on.' : 'off.'));
+        }, stdWhy, !!T.busy.mistd) }));
+      }
+      if (c.lights) {
+        var L = c.lights, lwhy = midiOff ? offSay : '';
+        cr.push(btnRow({ key: 'mi-lights-' + c.name, name: 'Lights', line: midiOff ? '' : String(L.line || '') + (L.testing ? ' Testing: each light comes on in turn.' : ''), lineCls: 'nx-st2', ctl: onOff('nxmilights-' + i, 'Lights of ' + nm, !!L.on, function (v) {
+          if (v === !!L.on || pgNa('mi', lwhy)) return;
+          miPost('/api/midi', { controller: c.name, lights: v }, 'milights', 'The lights of ' + nm + ' are ' + (v ? 'on.' : 'off.'));
+        }, lwhy, !!T.busy.milights) }));
+        // (the brightness where the controller has one, and the test sweep, only while the lights are on: room kept)
+        if (L.levels) {
+          cr.push(offRow(btnRow({ key: 'mi-bright-' + c.name, name: 'Brightness', cls: 'nx-advrot', ctl: segOf('nxmibright-' + i, 'Brightness of the lights of ' + nm, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], L.brightness, function (v) {
+            if (v !== L.brightness && !pgNa('mi', lwhy)) miPost('/api/midi', { controller: c.name, brightness: v }, 'milights', 'Brightness ' + v + '.');
+          }, lwhy) }), !L.on));
+        }
+        cr.push(offRow(btnRow({ key: 'mi-test-' + c.name, name: 'Test lights', line: 'Each light comes on in turn', btns: [{ t: 'Test', id: 'nxmitest-' + i, na: lwhy, off: !lwhy && (!!L.testing || !!T.busy.mitest), busy: !!L.testing, press: function () {
+          if (pgNa('mi', lwhy)) return;
+          miPost('/api/midi/lights', { controller: c.name, test: true }, 'mitest', 'Each light of ' + nm + ' comes on in turn, then they go back.');
+        } }] }), L.state !== 'on'));
+      }
+      // (the controls changed on the classic page's drawn layout, all back at once: asked first. The row stays when
+      // none is changed, so a reset moves nothing)
+      if (c.profile) {
+        var rwhy = midiOff ? offSay : codes && advRemote() ? 'Not through remote support: this layout has a control that shows an access code.' : '';
+        cr.push(actRow({ key: 'mi-reset-' + c.name, name: 'Back to the standard', line: mine ? plural(mine, 'control') + ' you changed' : 'No control changed', lineCls: 'nx-st2',
+          btn: 'Reset', id: 'nxmireset-' + i, label: 'Back to the standard layout of ' + nm, na: rwhy, off: !rwhy && (!mine || !!T.busy.mireset), press: function () {
+            if (pgNa('mi', rwhy)) return;
+            setAsk({ key: 'mi-reset-' + c.name, over: true, what: 'Put ' + plural(mine, 'control') + ' back?', why: 'The controls you changed on ' + nm + ' do what its standard layout says again.', yes: 'Reset', keep: 'Keep mine',
+              no: 'Nothing was changed.', from: 'nxmireset-' + i, line: 'mi' }, function () { miPost('/api/midi/map', { reset: { controller: c.name } }, 'mireset', nm + ' is back to the standard.'); });
+          } }));
+      }
+    });
+    if (!cr.length) cr.push(actRow({ key: 'mi-c-none', name: 'None', line: !ok ? '' : midiOff ? 'MIDI is off' : 'Plug a controller in by USB' }));
+    fillIn($('nxmictl'), cr);
+    // the mappings made here or on the classic page, each removed asked first, and all of them
+    var map = ok ? d.map || [] : [], rows = [];
+    map.forEach(function (e, i) {
+      var may = miMay(e);
+      rows.push(actRow({ key: 'mi-map-' + e.id, name: miControl(e) + ' to ' + miDoes(e), line: (e.source === '*' ? 'Any controller' : String(e.source)) + (may ? '' : ' · the owner\'s: it shows an access code'), lineCls: 'nx-st2',
+        btn: 'Remove', id: 'nxmirm-' + i, cls: 'nx-danger', label: 'Remove ' + miControl(e) + ' to ' + miDoes(e), na: may ? '' : 'The owner removes this one: it shows an access code.', off: may && !!T.busy.mimap, press: function () {
+          if (pgNa('mi', may ? '' : 'The owner removes this one: it shows an access code.')) return;
+          setAsk({ key: 'mi-map-' + e.id, over: true, what: 'Remove ' + miControl(e) + ' to ' + miDoes(e) + '?', why: 'The control goes back to what it did before.', yes: 'Remove', keep: 'Keep', no: 'Nothing was removed.', from: 'nxmirm-' + i, line: 'mi' }, function () {
+            miPost('/api/midi/map', { remove: e.id }, 'mimap', 'Mapping removed.');
+          });
+        } }));
+    });
+    if (map.length > 1) {
+      // (an Operator's Remove all leaves the Owner's mappings that show an access code, as the node does)
+      var gone = map.filter(function (e) { return miMay(e); }).length, stay = map.length - gone;
+      rows.push(actRow({ key: 'mi-clear', name: 'All mappings', line: plural(gone, 'mapping') + (stay ? ' · the owner\'s ' + stay + ' stay' : ''), lineCls: 'nx-st2',
+        btn: 'Remove all', id: 'nxmiclear', cls: 'nx-danger', off: !gone || !!T.busy.mimap, press: function () {
+          setAsk({ key: 'mi-clear', over: true, what: 'Remove ' + (stay ? '' : 'all ') + plural(gone, 'mapping') + '?', why: 'Each control goes back to what it did before.' + (stay === 1 ? ' The owner\'s mapping that shows an access code stays.' : stay ? ' The owner\'s ' + stay + ' mappings that show an access code stay.' : ''),
+            yes: 'Remove all', keep: 'Keep them', no: 'Nothing was removed.', from: 'nxmiclear', line: 'mi' }, function () {
+            miPost('/api/midi/map', { clear: true }, 'mimap', stay ? plural(gone, 'mapping') + ' removed. The owner\'s stay.' : 'All mappings are removed.');
+          });
+        } }));
+    }
+    if (!rows.length) rows.push(actRow({ key: 'mi-map-none', name: 'None yet', line: ok ? 'Add a mapping at the top of this page' : '' }));
+    fillIn($('nxmimap'), rows);
+  }
+
+  // -- This node --
+  // (these reads carry a "why" of their own, a word of the node's: a failed read is kept apart)
+  function ndKeep(old, r) { return r.ok ? r.data : old && !old.failed ? old : { failed: endStop(r.data.error || 'not read') }; }
+  function ndEnd(p) { return p && typeof p.seconds_left === 'number' ? Date.now() + p.seconds_left * 1000 : null; }
+  function ndRemote(what) { return advRemote() ? 'Not through remote support: ' + what : ''; }
+  function scrWords(t) {                     // "1920x1080@60.00" -> "1920 x 1080 at 60 Hz"
+    var m = /^(\d+)x(\d+)@(\d+\.\d\d)$/.exec(t || '');
+    return m ? m[1] + ' x ' + m[2] + ' at ' + String(parseFloat(m[3])) + ' Hz' : 'The screen\'s own mode';
+  }
+  var RND_NAMES = { classic: 'Classic (mpv)', 'new': 'New (mctl-render)' };
+  var RND_DETAIL = { auto: 'Automatic', 540: '540 lines', 720: '720 lines', output: 'The screen\'s own size' };
+  var RND_FINAL = { auto: 'Automatic', full: 'The screen\'s own size', 720: '720 lines, scaled by the display' };
+  var STATS_CORNERS = [['tl', 'Top left'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['br', 'Bottom right']];
+  function ndNum(v) { return /^\d+$/.test(String(v)) ? parseInt(v, 10) : String(v); }
+  function drawNode() {
+    setLine('nxndmsg', T.said.nd || null);
+    // the screen mode: tried, then kept within the node's time, or it goes back by itself
+    var d = T.scr, ok = !!(d && !d.failed), sr = [], keepWhy = ndRemote('a screen mode is kept by someone who sees the screen.');
+    if (!ok) sr.push(actRow({ key: 'nd-inuse', name: 'In use', line: d ? d.failed : 'Reading...', lineCls: d ? 'nx-warn' : '' }));
+    else {
+      var warn = d.why ? endStop(d.why) : d.note ? String(d.note) : '';
+      sr.push(actRow({ key: 'nd-inuse', name: 'In use', line: (d.used ? scrWords(d.used) + (d.saved === 'auto' ? ', Automatic' : ', chosen by hand') + (warn ? '. ' + warn : '') : warn || 'Not known yet'), lineCls: (warn ? 'nx-warn ' : '') + 'nx-st2' }));
+      // (the mode, then the keep: the keep row keeps its room while nothing waits, so a try moves nothing)
+      var p = d.pending;
+      if (!(d.modes || []).length && !p) {
+        sr.push(actRow({ key: 'nd-mode', name: 'Mode', line: d.connected ? 'The screen\'s modes are read each time the player starts' : 'No screen is connected. Connect one, then restart the player', lineCls: 'nx-st2' }));
+      } else {
+        if (T.scrPick === null || (T.scrPick !== 'auto' && !(d.modes || []).some(function (m) { return m.mode === T.scrPick; }))) T.scrPick = String(d.saved);
+        var list = [['auto', 'Automatic' + (d.automatic ? ' (' + scrWords(d.automatic) + ')' : '')]].concat((d.modes || []).map(function (m) { return [String(m.mode), m.words + (m.mode === d.own ? ' (the screen\'s own)' : '')]; }));
+        var msel = selOf('nxndmode', 'Screen mode', withValue(list, d.saved, scrWords(d.saved)), T.scrPick, function (v) { T.scrPick = v; drawSetup(); }, !!T.busy.scrtry || !!p);
+        sr.push(btnRow({ key: 'nd-pick', name: 'Mode', cls: 'nx-advsel', ctl: msel }));
+        sr.push(btnRow({ key: 'nd-mode', name: 'Try this mode', line: 'Automatic is recommended' + (d.connector ? ' · ' + d.connector : ''), lineCls: 'nx-st2', btns: [{ t: 'Try', id: 'nxndscrtry', cls: 'nx-pri',
+          off: !!p || T.scrPick === String(d.saved) || !!T.busy.scrtry, busy: !!T.busy.scrtry, press: function () {
+            var want = T.scrPick, words = want === 'auto' ? 'Automatic' : scrWords(want);
+            var secs = d.keep_seconds || 15;
+            setAsk({ key: 'nd-mode', over: true, what: 'Try ' + words + '?', why: 'The player restarts and the screen goes dark for a few seconds. ' + (advRemote()
+              ? 'It is not kept through remote support: it goes back by itself after ' + secs + ' seconds.' : 'Then you have ' + secs + ' seconds to keep it, or it goes back by itself.'),
+              yes: 'Try it', keep: 'Not now', no: 'The screen mode is as it was.', from: 'nxndscrtry', line: 'nd' }, function () {
+              setSend('scrtry', '/api/screen', { mode: want }, 'nd', function (r) { T.scr = r; T.scrPick = null; T.scrEnd = ndEnd(r.pending); return ['Trying ' + words + '. Keep it if the picture is right.']; });
+            });
+          } }] }));
+        var left = p && T.scrEnd ? Math.max(0, Math.ceil((T.scrEnd - Date.now()) / 1000)) : p ? p.seconds_left : 0;
+        var what = p ? (p.mode === 'auto' ? 'Automatic' : scrWords(p.mode)) : '';
+        sr.push(offRow(btnRow({ key: 'nd-keep', name: p ? 'Keep ' + what + '?' : 'Keep this mode?', line: !p ? '' : p.state === 'waiting' ? 'Goes back in ' + left + ' s unless kept' : 'The player is starting with it...', lineCls: 'nx-warn nx-st2', btns: [
+          { t: 'Go back now', id: 'nxndscrback', off: !p || !!T.busy.scrback, press: function () { setSend('scrback', '/api/screen/revert', {}, 'nd', function (r) { T.scr = r; T.scrEnd = null; return ['Going back to the mode before.']; }); } },
+          { t: 'Keep', id: 'nxndscrkeep', cls: 'nx-pri', na: keepWhy, off: !p || p.state !== 'waiting' || !!T.busy.scrkeep, press: function () {
+            if (pgNa('nd', keepWhy)) return;
+            setSend('scrkeep', '/api/screen/confirm', {}, 'nd', function (r) { T.scr = r; T.scrEnd = null; return ['Kept.']; });
+          } }] }), !p));
+      }
+    }
+    fillIn($('nxndscreen'), sr);
+    drawOutConn($('nxndconn'), 'nxnd', 'nd');
+    // the renderer: which program draws, and the new renderer's own settings (shown only while it is chosen)
+    var r = T.rnd, rok = !!(r && !r.failed), rr = [], rWhy = ndRemote('the renderer is chosen in the room.');
+    if (!rok) rr.push(actRow({ key: 'nd-rnow', name: 'Drawing now', line: r ? r.failed : 'Reading...', lineCls: r ? 'nx-warn' : '' }));
+    else {
+      var rf = T.rndForm, use = rf.use !== undefined ? rf.use : String(r.use);
+      var rnote = r.why ? 'New was chosen; classic draws: ' + r.why : r.switched ? 'The player ended mctl-render: ' + r.switched : !r.available ? 'mctl-render is not built on this node' : '';
+      rr.push(actRow({ key: 'nd-rnow', name: 'Drawing now', line: (RND_NAMES[r.drawing] || String(r.drawing)) + (rnote ? '. ' + endStop(rnote) : ''), lineCls: (r.why || r.switched ? 'nx-warn ' : '') + 'nx-st2' }));
+      if (r.profile) rr.push(actRow({ key: 'nd-tier', name: 'This node', line: String(r.profile.tier_words || r.profile.tier) + (r.profile.model ? ' · ' + r.profile.model : '') + (r.profile_note ? '. ' + r.profile_note : ''), lineCls: (r.profile_note ? 'nx-warn ' : '') + 'nx-st2' }));
+      var rb = !!T.busy.rnd, pickF = function (k) { return function (v) { if (!pgNa('nd', ndRemote('the renderer is chosen in the room.'))) T.rndForm[k] = v; drawSetup(); }; };
+      var usel = selOf('nxndruse', 'Renderer', (r.uses || []).map(function (u) { return [String(u), RND_NAMES[u] || String(u)]; }), use, pickF('use'), rb);
+      Array.prototype.forEach.call(usel.options, function (o) { if (o.value === 'new' && !r.available && r.use !== 'new') o.disabled = true; });
+      if (rWhy) naMark(usel, rWhy);
+      rr.push(btnRow({ key: 'nd-ruse', name: 'Renderer', cls: 'nx-advsel', ctl: usel }));
+      var isNew = use === 'new';
+      var dsel = selOf('nxndrdetail', 'Picture detail inside', (r.details || []).map(function (v) { return [String(v), RND_DETAIL[v] || String(v)]; }), rf.detail !== undefined ? rf.detail : String(r.detail), pickF('detail'), rb);
+      if (rWhy) naMark(dsel, rWhy);
+      rr.push(offRow(btnRow({ key: 'nd-rdetail', name: 'Picture detail', cls: 'nx-advsel', ctl: dsel }), !isNew));
+      var src = r.sources || null;
+      if (src && src.cap >= 1) {
+        var counts = [['auto', 'Automatic: ' + src['default']]];
+        for (var n = 1; n <= src.cap; n++) counts.push([String(n), plural(n, 'source')]);
+        var ssel = selOf('nxndrsources', 'Sources the new renderer plays at once', counts, rf.sources !== undefined ? rf.sources : src.chosen === null ? 'auto' : String(src.chosen), pickF('sources'), rb);
+        if (rWhy) naMark(ssel, rWhy);
+        rr.push(offRow(btnRow({ key: 'nd-rsources', name: 'Sources', cls: 'nx-advsel', ctl: ssel }), !isNew));
+      }
+      if (r.finals) {
+        var fsel = selOf('nxndrfinal', 'Final picture', r.finals.map(function (v) { return [String(v), RND_FINAL[v] || String(v)]; }), rf.final !== undefined ? rf.final : String(r.final), pickF('final'), rb);
+        if (rWhy) naMark(fsel, rWhy);
+        rr.push(offRow(btnRow({ key: 'nd-rfinal', name: 'Final picture', cls: 'nx-advsel', ctl: fsel }), !isNew));
+      }
+      var changed = Object.keys(rf).length > 0;
+      rr.push(btnRow({ key: 'nd-rapply', name: 'Use these settings', line: 'The player restarts with them', btns: [{ t: 'Use', id: 'nxndruse-go', cls: 'nx-pri', na: rWhy, off: !changed || rb, busy: rb, press: function () {
+        if (pgNa('nd', ndRemote('the renderer is chosen in the room.'))) return;
+        var want = { use: use, detail: ndNum(rf.detail !== undefined ? rf.detail : r.detail) };
+        if (r.finals) want.final = ndNum(rf.final !== undefined ? rf.final : r.final);
+        if (src && src.cap >= 1) { var sv = rf.sources !== undefined ? rf.sources : src.chosen === null ? 'auto' : src.chosen; want.sources = sv === 'auto' ? 'auto' : parseInt(sv, 10); }
+        setAsk({ key: 'nd-rapply', over: true, what: 'Restart the player?', why: 'The screen goes dark for a few seconds while the player starts with ' + (RND_NAMES[use] || use) + '.', yes: 'Restart', keep: 'Not now',
+          no: 'The renderer is as it was.', from: 'nxndruse-go', line: 'nd' }, function () {
+          setSend('rnd', '/api/renderer', want, 'nd', function (x) { T.rnd = x; T.rndForm = {}; return ['Saved. The player is restarting.']; });
+        });
+      } }] }));
+    }
+    fillIn($('nxndrender'), rr);
+    // the stats on the output: a debugging overlay, off by itself after a while
+    var st = T.stats, sok = !!(st && !st.failed), xr = [], sWhy = ndRemote('the stats are turned on in the room.');
+    if (!sok) xr.push(actRow({ key: 'nd-stats', name: 'Show stats', line: st ? st.failed : 'Reading...', lineCls: st ? 'nx-warn' : '' }));
+    else {
+      var corner = T.statsCorner || String(st.corner || 'tl'), cname = (STATS_CORNERS.filter(function (c) { return c[0] === corner; })[0] || STATS_CORNERS[0])[1];
+      var mins = Math.max(1, Math.round((st.seconds_left || 0) / 60));
+      var words2 = st.on ? 'On, ' + cname.toLowerCase() + (st.hidden ? ', hidden for now: ' + st.hidden : '') + '. Off by itself in ' + plural(mins, 'minute') : 'For checking a node, never for a show';
+      var sb2 = !!T.busy.stats;
+      xr.push(btnRow({ key: 'nd-stats', name: 'Show stats', line: words2, lineCls: 'nx-st2', ctl: onOff('nxndstats', 'Show stats on the output', !!st.on, function (v) {
+        if (v === !!st.on || pgNa('nd', ndRemote('the stats are turned on in the room.'))) return;
+        var body = { on: v };
+        if (v) body.corner = corner;
+        setSend('stats', '/api/stats-overlay', body, 'nd', function (x) { T.stats = x; return [v ? 'The stats are on the output.' : 'The stats are off.']; });
+      }, sWhy, sb2) }));
+      var csel = selOf('nxndcorner', 'Corner for the stats', STATS_CORNERS, corner, function (v) {
+        if (pgNa('nd', ndRemote('the stats are turned on in the room.'))) { drawSetup(); return; }
+        T.statsCorner = v;
+        if (st.on) setSend('stats', '/api/stats-overlay', { on: true, corner: v }, 'nd', function (x) { T.stats = x; T.statsCorner = ''; return ['The stats moved.']; });
+        else drawSetup();
+      }, sb2);
+      if (sWhy) naMark(csel, sWhy);
+      xr.push(btnRow({ key: 'nd-corner', name: 'Corner', cls: 'nx-advsel', ctl: csel }));
+    }
+    fillIn($('nxndstats'), xr);
+  }
+
   // ---- the back key (D163) ----
   // A Setup page and each popup is one step of this tab's history: the phone's back key closes the popup on top,
   // then the page, back to the Setup list, and only then leaves the panel. The steps are the panel's own (history
@@ -6313,9 +6903,9 @@
   // (Setup, as the node and other devices leave it: each read of the open page as it falls due, while in view)
   setInterval(function () { if (setVisible()) setLoad(false); }, SET_POLL_MS);
   // (a network change that waits for its confirmation: read every second while it is in view)
-  setInterval(function () { if (setVisible() && T.page === 'network' && T.net && !T.net.why && (T.net.pending || T.net.reverting)) { setLoad(false); drawSetup(); } }, 1000);
+  setInterval(function () { if (setVisible() && setFast()) { setLoad(false); drawSetup(); } }, 1000);
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') { strobeLetGo(); return; }
+    if (document.visibilityState === 'hidden') { strobeLetGo(); miLeave(); return; }
     poll(); askHealth(); if (!P.sheet) loadPads(); if (fxVisible()) fxLoad(); if (shVisible()) shLoad(); if (ctlVisible()) ctlLoad(); if (setVisible()) setLoad(true);
   });
   window.mctlNext = true;
