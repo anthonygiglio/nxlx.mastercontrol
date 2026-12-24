@@ -1575,6 +1575,18 @@ class Engine:
     NOW = object()          # for `mark`: the level's mark is taken when the shader is shown, not handed in
 
     def show(self, sid, values=None, hue=0.0, offset=0.0, epoch=None, cut=True, controls=None, preset=None, mark=NOW, alive=None, native=None):
+        """Put a shader on the screen (see _show). A level put to 0 for a fade from black (D173) that was not followed by
+        the shader's own level (the GPU refused it, something newer took the screen, an error) goes back here."""
+        dark = {}
+        try:
+            return self._show(sid, values, hue, offset, epoch, cut, controls, preset, mark, alive, native, dark)
+        finally:
+            if dark.get("token") is not None and not dark.get("lit"):
+                back = getattr(self.api, "_level_back", None)
+                if back is not None:
+                    back(dark["token"])
+
+    def _show(self, sid, values, hue, offset, epoch, cut, controls, preset, mark, alive, native, dark):
         """Put a shader on the screen. With `epoch`, only if nothing else was played since (None is returned then).
         `cut` (a preview from the panel) sets the picture's opacity like any other play; a rotation that fades by
         itself passes False. `controls` are speed, hue and brightness (see clean_controls); `preset` is only the
@@ -1615,6 +1627,15 @@ class Engine:
             before = self.on_screen()
             kept = None                 # the GPU's words, if the renderer refused a program that was to fade in
             fade = self._fade_for(before, sid, cut, native)
+            # Nothing on the screen and a timed transition chosen: the shader comes up from black over the Mix's
+            # duration (D173), where it had popped in. Only a shader chosen by hand or by a pad (`cut`); Vibes keeps its dip.
+            # A shader of this engine on the screen (the same one again, from the sliders) is not an empty screen: no
+            # question of the player then.
+            starter = getattr(self.api, "_black_start", None) if (cut and fade is None and before is None) else None
+            try:
+                black = starter() if starter else None
+            except Exception:
+                black = None
             try:
                 out = self._write(text)
             except OSError as e:
@@ -1638,6 +1659,8 @@ class Engine:
                     # (its still being taken) looks under this same lock and does not load over it (Api.play).
                     with (getattr(player, "_lock", None) or locks.make("player")):
                         try:
+                            if black is not None and not (alive is not None and not alive()):
+                                dark["token"] = self.api._darken(level_mark)
                             new = None if (alive is not None and not alive()) else \
                                 self._take_screen(player, out, carrier, epoch, fade)
                         except FadeRefused as e:
@@ -1712,7 +1735,9 @@ class Engine:
                     # unless a wish for the level came while the GPU looked at it; after the operator's Fade out
                     # the shader comes up from black, as a clip does (it has no end and no blend: half the Mix's
                     # duration, the way a dip comes up)
-                    show(level_mark, rise=True)
+                    dark["lit"] = True
+                    token = dark.get("token")
+                    show(level_mark if token is None else token, rise=True, black=black if token is not None else None)
                 else:
                     self.api._apply_opacity(0 if self.api.mix["blackout"] else self.api.mix["opacity"])
             self.api._started_playing()

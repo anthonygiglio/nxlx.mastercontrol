@@ -430,10 +430,145 @@ class Crossfade(Base):
         self.assertAlmostEqual(self.now[0], 52.0, places=6)
         self.assertEqual(len(self.player.levels) - 2, 40)
 
-    def test_with_nothing_playing_the_clip_just_starts(self):
+    def from_black(self):
+        """The levels written from the load on, once the fader has run to its end."""
+        import time as clock
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and self.player.calls[-1:] != [("opacity", 255)]:
+            clock.sleep(0.005)
+        clock.sleep(0.02)
+        names = self.names()
+        return [c[1] for c in self.player.calls[names.index("play"):] if c[0] == "opacity"]
+
+    def test_from_stopped_a_crossfade_brings_the_clip_up_from_black_over_the_mix_time(self):
+        # D173: a pad or a clip started with nothing on the screen popped in at full brightness; there is nothing to
+        # blend from, so it fades in from black over the Mix's duration
+        # (the stand-in's player down: a real player that is down refuses the level and the load, see D173)
+        for label, empty in (("the player down", lambda: setattr(self.player, "running", False)),
+                             ("stopped: the player runs with nothing loaded", lambda: self.player.props.update({"idle-active": True}))):
+            self.player.running, self.player.props["idle-active"] = True, False
+            self.api.fader.cancel()
+            empty()
+            del self.player.calls[:]
+            self.assertEqual(self.play(), {"playing": "a.mp4"}, label)
+            levels = self.from_black()
+            names = self.names()
+            self.assertNotIn("still", names, label)
+            self.assertNotIn("overlay", names, label)
+            self.assertEqual(self.player.calls[0], ("opacity", 0), "%s: darkened before the load, while the screen is empty" % label)
+            self.assertEqual(levels[0], 0, label)
+            self.assertEqual(levels[-1], 255, label)
+            self.assertEqual(levels, sorted(levels), label)
+            self.assertEqual(len(levels), 1 + 20, "%s: twenty steps a second over the whole second asked for, not half of it" % label)
+
+    def test_from_stopped_every_wipe_and_slide_also_comes_up_from_black(self):
+        for style in ("wipe-from-left", "slide-up"):
+            self.settings.data["mix"] = T.stored(style, 2.0)
+            self.player.running = False
+            self.api.fader.cancel()
+            del self.player.calls[:]
+            self.play()
+            levels = self.from_black()
+            self.assertNotIn("still", self.names(), style)
+            self.assertEqual((levels[0], levels[-1], len(levels)), (0, 255, 1 + 40), style)
+
+    def test_from_stopped_a_cut_is_still_a_cut_and_a_dip_keeps_its_way_up(self):
+        self.settings.data["mix"] = {"transition": "cut", "duration": 1.0}
         self.player.running = False
         self.play()
+        self.assertEqual(self.player.calls, [("play", [os.path.join(self.media, "a.mp4")], True, False), ("opacity", 255)])
+        self.settings.data["mix"] = {"transition": "dip", "duration": 1.0}
+        self.player.running = False
+        self.api.fader.cancel()
+        del self.player.calls[:]
+        self.play()
+        levels = self.from_black()
+        self.assertEqual((levels[0], levels[-1], len(levels)), (0, 255, 1 + 10), "the dip's way up: half its duration, as before")
+
+    def test_from_stopped_under_blackout_the_clip_stays_dark(self):
+        self.api.blackout({"on": True}, None, "t")
+        self.player.running = False
+        del self.player.calls[:]
+        self.play()
         self.assertEqual(self.names(), ["play", "opacity"])
+        self.assertEqual(self.player.calls[-1], ("opacity", 0))
+
+    def test_from_stopped_a_list_also_comes_up_from_black(self):
+        # a slideshow, a preset, a USB drive: every list goes through Api._start_list
+        self.player.running = False
+        self.api._start_list([os.path.join(self.media, "a.mp4"), os.path.join(self.media, "b.mov")], "loop", False)
+        levels = self.from_black()
+        self.assertEqual(self.player.calls[0], ("opacity", 0))
+        self.assertEqual((levels[0], levels[-1], len(levels)), (0, 255, 1 + 20))
+
+    def test_from_stopped_a_clip_that_does_not_load_leaves_the_level_where_the_mix_has_it(self):
+        from mctl.api import ApiError
+        self.player.running = False
+        self.player.fail.add("play")
+        with self.assertRaises(ApiError):
+            self.play()
+        self.assertEqual(self.player.calls[0], ("opacity", 0))
+        self.assertEqual(self.player.calls[-1], ("opacity", 255), "the darkening for the fade was put back")
+        self.player.fail.discard("play")
+        del self.player.calls[:]
+        self.api._start_list([os.path.join(self.media, "a.mp4")], "loop", False)
+        self.from_black()
+        self.player.running = False
+        self.player.fail.add("play")
+        del self.player.calls[:]
+        with self.assertRaises(ApiError):
+            self.api._start_list([os.path.join(self.media, "a.mp4")], "loop", False)
+        self.assertEqual(self.player.calls[-1], ("opacity", 255), "a list: the darkening was put back too")
+
+    def two_sources(self, rows, shaders):
+        """The player has two sources, as mctl-render says (Player.sources, sources_state and its mctl-shaders rows)."""
+        self.player.sources = lambda: 2
+        self.player.sources_state = lambda: rows
+        self.player.props["mctl-shaders"] = shaders
+        self.player.props["idle-active"] = True             # source 1: stopped, nothing loaded
+
+    IDLE = [{"source": 1, "idle": True}, {"source": 2, "idle": True}]
+    OFF = [{"source": 1, "slot": 0, "kind": "", "state": "off"}, {"source": 2, "slot": 0, "kind": "", "state": "off"}]
+
+    def darkened(self):
+        names = self.names()
+        return ("opacity", 0) in self.player.calls[:names.index("play")]
+
+    def test_a_clip_on_source_2_is_not_an_empty_screen(self):
+        # the whole output's level would go to 0 under it
+        self.two_sources([{"source": 1, "idle": True}, {"source": 2, "idle": False}], self.OFF)
+        self.play()
+        self.assertFalse(self.darkened(), self.player.calls)
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_a_shader_on_source_2_is_not_an_empty_screen_also_after_the_panel_restarted(self):
+        # the renderer's own rows say so: this process's record (chains.on) is empty after a restart of the service
+        self.assertEqual(self.api.chains.on, {})
+        self.two_sources(self.IDLE, [self.OFF[0], {"source": 2, "slot": 0, "kind": "generator", "state": "on"}])
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_with_both_sources_idle_and_no_generator_the_clip_comes_up_from_black(self):
+        self.two_sources(self.IDLE, self.OFF + [{"source": 2, "slot": 1, "kind": "filter", "state": "on"}])
+        self.play()
+        levels = self.from_black()
+        self.assertTrue(self.darkened())
+        self.assertEqual((levels[0], levels[-1], len(levels)), (0, 255, 1 + 20))
+
+    def test_a_renderer_that_cannot_say_what_source_2_shows_is_taken_to_show_something(self):
+        self.two_sources(self.IDLE, GONE)
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+        self.two_sources(None, self.OFF)
+        del self.player.calls[:]
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_over_a_playing_clip_the_crossfade_is_the_still_as_before(self):
+        self.player.props["idle-active"] = False
+        self.play()
+        self.assertEqual(self.names()[:4], ["pause", "still", "overlay", "play"])
+        self.assertNotIn(("opacity", 0), self.player.calls, "the level is not touched under a blend")
 
     def test_a_dark_screen_is_not_blended_from(self):
         for label, make in (("Blackout", lambda: self.api.blackout({"on": True}, None, "t")),
@@ -519,9 +654,13 @@ class Crossfade(Base):
 
     def test_a_player_that_runs_with_nothing_loaded_has_nothing_to_blend_from(self):
         # on a box the player always runs: after Stop and at power-up it is idle, and `running` is still true
+        # (D173: and the clip comes up from black over the Mix's duration, see test_from_stopped_...)
         self.player.props["idle-active"] = True
         self.play()
-        self.assertEqual(self.names(), ["play", "opacity"])
+        levels = self.from_black()
+        self.assertNotIn("still", self.names())
+        self.assertEqual(self.names()[:2], ["opacity", "play"])
+        self.assertEqual((levels[0], levels[-1]), (0, 255))
         self.assertEqual(self.lines, [], "the ordinary first play is not worth a line in the journal")
 
     def test_stop_ends_it_at_once(self):
@@ -2761,6 +2900,50 @@ class LayeredCrossfade(ServerBase):
         self.api.play({"file": "a.mp4"}, None, "t")
         self.assertEqual(self.mpv.commands.count("get_property mctl-render"), 1)
         self.assertEqual(self.mpv.log[-1], ("fade", "file", "a.mp4"))
+
+    def test_on_the_new_renderer_a_clip_after_stop_comes_up_from_black(self):
+        # D173: the renderer cuts when nothing is on the screen ("fades-from-nothing"), so the panel never asks it for a
+        # fade there: it loads the clip plainly and brings the level up from black over the Mix's duration
+        self.mpv.layers = True
+        self.settings.data["mix"] = T.stored("crossfade", 0.3)
+        self.api.control({"action": "stop"}, None, "t")
+        seen, real = [], self.player.opacity
+        self.player.opacity = lambda v: (seen.append(v), real(v))[1]
+        asked = len(self.mpv.commands)
+        self.assertEqual(self.api.play({"file": "b.mov"}, None, "t"), {"playing": "b.mov"})
+        self.assertEqual(self.mpv.log[-1], ("load", "file", "b.mov"))
+        self.assertNotIn("mctl-crossfade", self.mpv.commands[asked:])
+        self.assertNotIn("screenshot-to-file", self.mpv.commands[asked:])
+        deadline = self.time.monotonic() + 5
+        while self.time.monotonic() < deadline and seen[-1:] != [255]:
+            self.time.sleep(0.01)
+        self.assertEqual(seen[0], 0, seen)
+        self.assertEqual(seen[-1], 255, seen)
+        self.assertGreater(len(seen), 4, "a ramp, not a jump: %s" % seen)
+        self.assertEqual(self.mpv.props.get("brightness"), 0)
+        # and over the clip that now plays, the next pad is the renderer's crossfade as before
+        self.assertEqual(self.api.play({"file": "a.mp4"}, None, "t"), {"playing": "a.mp4"})
+        self.assertEqual(self.mpv.log[-1], ("fade", "file", "a.mp4"))
+
+    def test_on_the_new_renderer_a_second_pad_during_the_rise_keeps_the_level_continuous(self):
+        # the review of trans-follow: the second play set the level to full at once while the renderer crossfaded
+        self.mpv.layers = True
+        self.settings.data["mix"] = T.stored("crossfade", 2.0)
+        self.api.control({"action": "stop"}, None, "t")
+        seen, real = [], self.player.opacity
+        self.player.opacity = lambda v: (seen.append(v), real(v))[1]
+        self.api.play({"file": "b.mov"}, None, "t")
+        self.time.sleep(0.4)
+        at = seen[-1]
+        self.assertTrue(0 < at < 200, seen)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertEqual(self.mpv.log[-1], ("fade", "file", "a.mp4"), "over the clip: the renderer's crossfade")
+        self.assertLess(seen[-1], 255, "the level jumped to full at the second pad: %s" % seen)
+        deadline = self.time.monotonic() + 5
+        while self.time.monotonic() < deadline and seen[-1:] != [255]:
+            self.time.sleep(0.01)
+        self.assertEqual(seen[-1], 255)
+        self.assertEqual(seen, sorted(seen), "the rise went on without a jump or a drop: %s" % seen)
 
     def test_on_classic_mpv_the_crossfade_is_the_still_as_before(self):
         self.api.play({"file": "b.mov"}, None, "t")

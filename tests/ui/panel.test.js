@@ -583,13 +583,13 @@ function startServer(env) {          // env: more for the harness's environment 
       await page.route('**/api/status', async (route) => {
         const response = await route.fetch();
         const body = await response.json();
-        if (cuts) body.mix.shader_cut = 'On this node a shader pad still arrives with a cut, whatever is chosen here.';
+        if (cuts) body.mix.shader_cut = 'On this node a shader pad still arrives with a cut over a picture, whatever is chosen here; from stopped it fades in.';
         else delete body.mix.shader_cut;
         await route.fulfill({ response, json: body });
       });
       await page.click('#transitioncard button:has-text("Crossfade")');
       await page.waitForSelector('#mixshadercut', { timeout: 15000 });
-      assert.strictEqual(await page.textContent('#mixshadercut'), 'On this node a shader pad still arrives with a cut, whatever is chosen here.');
+      assert.strictEqual(await page.textContent('#mixshadercut'), 'On this node a shader pad still arrives with a cut over a picture, whatever is chosen here; from stopped it fades in.');
       cuts = false;
       await page.waitForFunction(() => !document.getElementById('mixshadercut'), null, { timeout: 15000 });
       await page.unroute('**/api/status');

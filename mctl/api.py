@@ -442,27 +442,35 @@ class Api:
         way cannot land after a level set under it."""
         return getattr(self.fader, "stepping", None) or locks.make("fader.stepping")
 
-    def _show_level(self, mark=None, rise=False):
+    def _show_level(self, mark=None, rise=False, black=None):
         """Set the picture's level to what the mix says now (dark under Blackout, the mix opacity otherwise) and
         take the fader, unless somebody has taken it since `mark` (see the rule above): then nothing is touched and
         False is returned. Without a mark it is always done. The look, the taking and the write are one step, and
         the mix is read inside it, so of two that meet the later one has the last word and reads the newer state.
         With `rise` (a shader chosen by hand or by a pad), a screen the operator had faded out comes up from black
-        over half the Mix's duration, as a clip does after a Fade out, and does not jump to full."""
+        over half the Mix's duration, as a clip does after a Fade out, and does not jump to full. With `black` (seconds,
+        from `_black_start`, asked before the load), the picture came onto an empty screen with a timed transition
+        chosen: it comes up from black over that time (D173)."""
         with self._levels():
             current = getattr(self.fader, "current", None)
             if mark is not None and current is not None and not current(mark):
                 return False
+            if black is not None and not self.mix["blackout"] and getattr(self.fader, "ramp", None) is not None:
+                self._rise_from_black(black)
+                return True
             faded_out = getattr(self.fader, "label", None) == "out"
             if rise and faded_out and not self.mix["blackout"] and getattr(self.fader, "ramp", None) is not None:
                 self._apply_opacity(0)
                 self.fader.ramp(0, self.mix["opacity"], self.settings.data["mix"]["duration"] / 2)
                 return True
+            if not self.mix["blackout"] and self._rising():
+                return True             # a rise from black that runs goes on: the level never jumps to full under it (D173)
             self.fader.cancel()
             self._apply_opacity(0 if self.mix["blackout"] else self.mix["opacity"])
             return True
 
     _fade_asked = -1e9
+    _black_rise = None              # the fader's token of the last rise from black (D173), to tell it from other ramps
 
     def _mix_settings(self):
         """The Mix settings as the API gives them: the transition by its name (see mctl/transitions.py for how it is
@@ -486,7 +494,7 @@ class Api:
             except Exception:
                 pass
         if out["transition"] in transitions_mod.STYLES and fades is not None and fades() is False:
-            out["shader_cut"] = "On this node a shader pad still arrives with a cut, whatever is chosen here."
+            out["shader_cut"] = "On this node a shader pad still arrives with a cut over a picture, whatever is chosen here; from stopped it fades in."
         return out
 
     def _layered_fade(self, ask=True, kind="crossfade"):
@@ -528,6 +536,94 @@ class Api:
         except PlayerError:
             return None
         return float(mix["duration"]), kind
+
+    def _screen_empty(self, status=None):
+        """True when nothing is on the screen: the player does not run, or it runs with nothing loaded (after a Stop, at
+        power-up: on a node the player always runs) and no shader is the picture (on the New renderer a program in a layer
+        with no clip; the status names it) and no other source draws. `status` is the player's status if it was read
+        already. A player that cannot say is taken to show something (the old behaviour: no fade from black)."""
+        player = self.player
+        try:
+            st = status if status is not None else player.status()
+            if not st.get("running"):
+                return True
+            if st.get("path") or player.ipc.request("get_property", "idle-active") is not True:
+                return False
+        except PlayerError:
+            return False
+        count = getattr(player, "sources", None)
+        try:
+            many = count is not None and count() > 1
+        except (PlayerError, TypeError):
+            return False
+        if many:
+            # Sources 2 and up, as the renderer says, never this process's memory: after a restart of the panel service
+            # the renderer still draws what an earlier process put there (nothing takes the chains off at start). A clip
+            # that plays there, or a generator in a source's first slot. Any doubt: not empty (the old cut).
+            try:
+                rows = player.sources_state()
+                shaders = player.ipc.request("get_property", "mctl-shaders")
+                if not isinstance(rows, list) or not isinstance(shaders, list):
+                    return False
+                if any(not isinstance(r, dict) or (r.get("source") != 1 and r.get("idle") is not True) for r in rows):
+                    return False
+                if any(not isinstance(r, dict) or (r.get("source") != 1 and r.get("slot") == 0 and r.get("kind") == "generator"
+                                                   and r.get("state") not in (None, "off")) for r in shaders):
+                    return False
+            except (PlayerError, TypeError, AttributeError):
+                return False
+        # a shader that is another source's picture (D106 step d): the chains' own record, read without its lock (a copy of
+        # the keys; the lock is taken before the player's elsewhere, and this may be asked under the shader engine's)
+        held = getattr(getattr(self, "chains", None), "on", None)
+        try:
+            if isinstance(held, dict) and any(k[0] != 1 and k[1] == 0 for k in list(held)):
+                return False
+        except (TypeError, IndexError, RuntimeError):
+            return False
+        return True
+
+    def _black_start(self, status=None):
+        """Seconds over which a new picture comes up from black, or None (D173). With a Crossfade, a wipe or a slide
+        chosen and nothing on the screen (stopped, black, at power-up) there is nothing to blend from: the clip, the
+        shader or the list fades in from black over the Mix's duration instead of popping in. Not under Blackout, at
+        opacity 0, or after the operator's Fade out (that has its own way up, half the duration, as the dip's). A Dip
+        from black keeps its way up; a Cut stays a cut. Every way of starting a picture on Source 1 asks this: a clip
+        or a pad (Api._play_one), a shader or a shader pad (Engine.show), a list, a slideshow or a preset (_start_list)."""
+        mix = self.settings.data["mix"]
+        if transitions_mod.named(mix) not in transitions_mod.STYLES:
+            return None
+        if self.mix["blackout"] or self.mix["opacity"] <= 0 or getattr(self.fader, "label", None) == "out":
+            return None
+        if getattr(self.fader, "ramp", None) is None:
+            return None
+        return float(mix["duration"]) if self._screen_empty(status) else None
+
+    def _darken(self, mark=None):
+        """Before a picture that will come up from black (`_black_start`) is loaded: the fader is taken and the level
+        goes to 0 while the screen is still empty, so the first frame is not drawn at the old level for a moment, and a
+        Fade in that was running over the black screen cannot lift the level before the picture is there and then see
+        it drop to 0 (it ends here; the rise after the load brings the picture up instead). Nothing is done if somebody
+        has taken the fader since `mark`: None. Else the token of this taking, which the level's own wish after the load
+        is asked with (`_show_level(token, black=...)`), so a wish for the level made after this one still wins. A load
+        that then does not happen puts the level back (`_level_back(token)`)."""
+        with self._levels():
+            current = getattr(self.fader, "current", None)
+            if mark is not None and current is not None and not current(mark):
+                return None
+            token = self.fader.cancel()
+            self._apply_opacity(0)
+            return token
+
+    def _rise_from_black(self, seconds):
+        """(under `_levels`) The rise of a picture that came onto an empty screen (D173): from 0 to the Mix opacity over
+        `seconds`, labelled "in" as a Fade in is, so the one fade button turns round from where the level is."""
+        self._apply_opacity(0)
+        self._black_rise = self.fader.ramp(0, self.mix["opacity"], seconds, label="in")
+
+    def _rising(self):
+        """True while the last rise from black runs and nobody has taken the fader since."""
+        token, current = self._black_rise, getattr(self.fader, "current", None)
+        return token is not None and current is not None and current(token) and getattr(self.fader, "label", None) == "in"
 
     def _apply_opacity(self, percent):
         try:
@@ -1993,8 +2089,15 @@ class Api:
             paths = list(paths)
             random.SystemRandom().shuffle(paths)
         mark = self._level_mark()
-        self._as_newest("another play", self.player.play, paths, ending == "loop", None, False, self.spawn, ending, image_seconds)
-        self._show_level(mark)
+        black = self._black_start()         # a list onto an empty screen comes up from black with a timed transition (D173)
+        dark = self._darken(mark) if black is not None else None
+        try:
+            self._as_newest("another play", self.player.play, paths, ending == "loop", None, False, self.spawn, ending, image_seconds)
+        except BaseException:
+            if dark is not None:
+                self._level_back(dark)
+            raise
+        self._show_level(dark if dark is not None else mark, black=black if dark is not None else None)
         self._started_playing()
         return paths
 
@@ -2320,7 +2423,11 @@ class Api:
             ending = "stop"            # one clip: there is no next
         loop = ending == "loop"
         transition = self.settings.data["mix"]
-        playing = self._player_call(self.player.status).get("running")
+        status = self._player_call(self.player.status)
+        playing = status.get("running")
+        # Nothing on the screen (stopped, black, at power-up) and a timed transition chosen: nothing to blend from, so the
+        # clip comes up from black over the Mix's duration (D173) instead of the cut it was. Asked before anything loads.
+        black = self._black_start(status)
         # This play is the newest wish from here on, and whatever is asked for after it (another play of any kind,
         # a Stop) is newer. Two things are one step under the player's own lock: the screen is claimed, so that a
         # shader rotation or a generator's queued change, which hold the epoch from before, are refused by the
@@ -2351,7 +2458,7 @@ class Api:
         # for a slow still. Out of a generator or a live input, D71's still as on classic (it works on mctl-render too;
         # _layered_fade).
         blend = layered = False
-        if kind in transitions_mod.STYLES:
+        if kind in transitions_mod.STYLES and black is None:
             if playing and not self.mix["blackout"] and self.mix["opacity"] > 0 and not faded_out:
                 if self._layered_fade(kind=kind):
                     layered = True
@@ -2368,6 +2475,8 @@ class Api:
         if self.pinscreen is not None:
             self.pinscreen.clear()          # an on-screen pairing PIN goes at the tap, as it always did
 
+        darkened = []                       # [token] once the fader was taken and the level put to 0 for a fade from black (D173)
+
         def start(token=0, mark=tapped):
             """Load the clip, if this play is still the newest wish. True if it was loaded. The picture's level is
             then set, unless somebody has taken the fader since `mark` (the tap; for a dip, its own way down): a
@@ -2381,6 +2490,10 @@ class Api:
                     if not self.transitions.newest(ticket):
                         self.transitions.abandon(token)
                         return False
+                    if black is not None:
+                        darkened.append(self._darken(mark))
+                        if darkened[0] is not None:
+                            mark = darkened[0]      # the level's wish below is asked from this taking on
                     if layered:
                         # the renderer's own over the Mix's duration; a cut where it cannot or would not
                         self._player_call(self.player.play, [path], loop, None, False, self.spawn, ending, None, transition["duration"], kind)
@@ -2401,16 +2514,23 @@ class Api:
                 current = getattr(self.fader, "current", None)
                 with self._levels():
                     if mark is None or current is None or current(mark):
-                        if rise and not self.mix["blackout"]:
+                        if black is not None and darkened and darkened[0] is not None and not self.mix["blackout"]:
+                            # onto an empty screen: from black over the Mix's duration (D173)
+                            self._rise_from_black(black)
+                        elif rise and not self.mix["blackout"]:
                             self._apply_opacity(0)
                             self.fader.ramp(0, self.mix["opacity"], transition["duration"] / 2)
+                        elif not self.mix["blackout"] and self._rising():
+                            pass                # a rise from black runs (D173): it goes on, the level does not jump to full
                         else:
                             self.fader.cancel()
                             self._apply_opacity(0 if self.mix["blackout"] else self.mix["opacity"])
             except BaseException:
                 # Whatever it was: no still stays over a clip that did not start, and the old clip, which the still
-                # froze, plays on.
+                # froze, plays on. A level darkened for a fade from black goes back.
                 self.transitions.abandon(token)
+                if darkened and darkened[0] is not None:
+                    self._level_back(darkened[0])
                 raise
             self.transitions.run(token, transition["duration"])
             return True

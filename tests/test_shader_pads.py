@@ -302,6 +302,120 @@ class Tapped(PadBase):
             self.assertTrue(0 < now < 255, "%s: after 0.3 s the level is %s: it does not rise over half the Mix duration" % (how, now))
             self.assertTrue(self.wait(lambda: self.player.level == 100.0, 3), how)
 
+    def stopped(self):
+        """The player runs with nothing loaded, as after a Stop on a node: it says so as mpv does (`idle-active`)."""
+        real = self.player.ipc.request
+
+        def request(*command):
+            if command[:2] == ("get_property", "idle-active"):
+                return self.player.path is None
+            return real(*command)
+        self.player.ipc.request = request
+        self.api.control({"action": "stop"}, None, "t")
+        self.api.fader.cancel()
+        del self.player.calls[:]
+
+    def test_from_stopped_a_shader_pad_fades_in_with_a_crossfade(self):
+        # D173, the reported case (a shader pad, Halftone on A8): with Crossfade chosen it popped in at full from black
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 1.0}
+        self.give()
+        for how in ("pad", "hand"):
+            self.stopped()
+            self.tap() if how == "pad" else self.engine.api_play({"id": ONE}, None, "t")
+            names = [c[0] for c in self.player.calls]
+            self.assertLess(names.index("opacity"), names.index("play_source"), "%s: darkened before the shader is drawn" % how)
+            levels = [c[1] for c in self.player.calls if c[0] == "opacity"]
+            self.assertEqual(levels[:2], [0, 0], how)
+            time.sleep(0.3)                                             # under a third of the second: on its way, not there
+            now = [c[1] for c in self.player.calls if c[0] == "opacity"][-1]
+            self.assertTrue(0 < now < 200, "%s: after 0.3 s the level is %s: it does not rise over the Mix's duration" % (how, now))
+            self.assertTrue(self.wait(lambda: self.player.level == 100.0, 3), how)
+            self.assertEqual(self.on(), ONE)
+
+    def levels_since(self, n):
+        return [c[1] for c in self.player.calls[n:] if c[0] == "opacity"]
+
+    def test_from_stopped_a_fade_in_that_runs_over_the_black_screen_never_lifts_the_picture_before_its_rise(self):
+        # A of the review: the Fade in's steps landed after the level of 0, then the level dropped to 0 after the load
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 1.0}
+        self.give()
+        for name in ("play_source", "play"):
+            # a load that takes a while (the GPU's look at a new shader, a clip that opens slowly): the Fade in's steps
+            # come in between
+            def slow(*a, real=getattr(self.player, name), **k):
+                time.sleep(0.25)
+                return real(*a, **k)
+            setattr(self.player, name, slow)
+        for how in ("shader pad", "clip"):
+            self.stopped()
+            self.api.fadein({"seconds": 5}, None, "t")             # not cancelled: it runs over the black screen
+            self.assertTrue(self.wait(lambda: self.api.fader.label == "in" and self.player.level > 2))
+            n = len(self.player.calls)
+            self.tap() if how == "shader pad" else self.api.play({"file": "a.mp4"}, None, "t")
+            self.assertTrue(self.wait(lambda: self.player.level == 100.0, 4), how)
+            levels = self.levels_since(n)
+            self.assertEqual(levels[0], 0, "%s: %s" % (how, levels))
+            self.assertEqual(levels, sorted(levels), "%s: the picture showed and then dropped: %s" % (how, levels))
+            self.assertLess(len(levels), 40, "%s: the Fade in's own steps went on: %s" % (how, levels))
+
+    def test_the_fade_button_during_the_rise_turns_round_from_where_the_level_is(self):
+        # C of the review: the rise had no label, so the Fade button went down from the Mix opacity (full first)
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 2.0}
+        self.give()
+        self.stopped()
+        self.tap()
+        self.assertTrue(self.wait(lambda: 5 < self.player.level < 60))
+        self.assertEqual(self.api.fader.label, "in")
+        at = self.player.level * 2.55
+        n = len(self.player.calls)
+        self.assertEqual(self.api.fade({"seconds": 0.5}, None, "t")["fade"], "out")
+        self.assertTrue(self.wait(lambda: self.player.level == 0.0, 3))
+        levels = self.levels_since(n)
+        self.assertLessEqual(levels[0], at + 13, "the level jumped up first: %s from %s" % (levels, at))
+        self.assertEqual(levels, sorted(levels, reverse=True), levels)
+
+    def test_the_same_shader_again_from_its_sliders_does_not_darken(self):
+        # D of the review: the same shader shown again is exchanged in place; it never asks for a fade from black
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.give()
+        self.stopped()
+        self.tap()
+        self.assertTrue(self.wait(lambda: self.player.level == 100.0, 3))
+        asked = []
+        real = self.api._black_start
+        self.api._black_start = lambda *a: (asked.append(a), real(*a))[1]
+        n = len(self.player.calls)
+        self.engine.api_play({"id": ONE, "values": {}}, None, "t")
+        self.assertNotIn(0, self.levels_since(n))
+        self.assertEqual(asked, [], "the player was asked about an empty screen with the shader on it")
+        self.assertEqual(self.player.level, 100.0)
+
+    def test_from_stopped_a_shader_pad_with_a_cut_is_a_cut(self):
+        self.give()
+        self.stopped()
+        self.tap()
+        self.assertEqual([c[1] for c in self.player.calls if c[0] == "opacity"], [255])
+
+    def test_from_stopped_a_shader_the_gpu_refuses_leaves_the_level_where_the_mix_has_it(self):
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 1.0}
+        self.give()
+        self.stopped()
+        self.player.vo = "gpu"
+        FakeTap.lines = REFUSAL
+        with self.assertRaises(ApiError):
+            self.tap()
+        levels = [c[1] for c in self.player.calls if c[0] == "opacity"]
+        self.assertEqual((levels[0], levels[-1]), (0, 255), levels)
+
+    def test_a_shader_pad_over_a_playing_clip_is_unchanged_by_the_fade_from_black(self):
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 1.0}
+        self.give()
+        self.stopped()
+        self.player.play([os.path.join(self.media, "a.mp4")])
+        del self.player.calls[:]
+        self.tap()
+        self.assertEqual([c[1] for c in self.player.calls if c[0] == "opacity"], [255], "something was on the screen: no fade from black")
+
     def test_a_shader_that_no_longer_reads_is_said_at_the_tap_and_vibes_goes_on(self):
         # low, the review of #114: a controller's tap answered "pending", ended Vibes and showed nothing
         os.makedirs(self.engine.dir, exist_ok=True)

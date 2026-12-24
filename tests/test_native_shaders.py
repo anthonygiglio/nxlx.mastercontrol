@@ -2752,6 +2752,34 @@ class EngineFadeTest(NativeBase):
         px = self.r.pixel(W // 2, H // 2)
         self.assertTrue(px[1] > 240 and px[0] < 6, px)
 
+    def watch_level(self):
+        seen, real = [], self.player.opacity
+        self.player.opacity = lambda v: (seen.append(v), real(v))[1]
+        return seen
+
+    def risen(self, seen):
+        self.assertTrue(self.r.wait(lambda: seen[-1:] == [255], 20, 0.02), seen)
+        self.assertEqual(seen[0], 0, seen)
+        self.assertGreater(len(seen), 5, "a ramp, not a jump: %s" % seen)
+        self.assertEqual(seen, sorted(seen), seen)
+        self.assertEqual(self.r("get_property", "brightness"), 0)
+
+    def test_from_stopped_a_shader_and_a_clip_come_up_from_black_with_a_crossfade(self):
+        # D173, the reported case: a shader pad (and a clip) started with nothing on the screen popped in at full
+        self.api.settings.data["mix"] = self.T.stored("crossfade", 0.5)
+        seen = self.watch_level()
+        out = self.api.shaders.play("nxlx-bloom.fs")
+        self.assertTrue(out["ok"], out)
+        self.assertEqual(self.st()["program-fades"], 0, "nothing to fade from: a load, and the level rises")
+        self.risen(seen)
+        self.api.control({"action": "stop"}, None, "t")
+        del seen[:]
+        fades = self.st()["fades"]
+        self.api.play({"file": "red.png"}, None, "t")
+        self.assertEqual(self.st()["fades"], fades, "the renderer is not asked to fade from nothing")
+        self.risen(seen)
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[0] > 240, 5))
+
     def test_a_wipe_is_the_chosen_style_and_a_cut_stays_a_cut(self):
         self.api.settings.data["mix"] = self.T.stored("wipe-from-left", 3.0)
         self.api.play({"file": "red.png"}, None, "t")
@@ -2803,7 +2831,8 @@ class EngineFadeTest(NativeBase):
         with self.assertRaises(ApiError) as e:
             self.api.shaders.play("broken.fs")
         self.assertIn("The picture before it stays on", e.exception.message)
-        self.assertTrue(self.r.pixel(W // 2, H // 2)[0] > 240)
+        # the clip came onto an empty screen, so it rises from black over the Mix's 3 s (D173): it stays, and gets there (each step of the level is slow on a software GPU)
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[0] > 240, 30))
 
     def test_a_node_that_cuts_says_so_on_the_mix_card_and_cuts(self):
         self.api.play({"file": "red.png"}, None, "t")
