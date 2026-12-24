@@ -547,7 +547,7 @@ async function check(o) {
     // Reset picture, the flash limit --
     resetFakes();
     fake.out.av.costs = AV_COSTS;
-    for (const [w, h] of [[320, 760], [390, 844], [600, 800], [820, 1180]]) {
+    for (const [w, h] of [[320, 760], [360, 800], [390, 844], [600, 800], [820, 1180]]) {
       await page.setViewportSize({ width: w, height: h });
       for (const [p, press, key, words, label] of [['output', '#nxoutav', 'oc-av', 'Turn the AV output on?' + AV_COSTS.join(' '), 'Turn on'],
         ['output', '#nxout-reset', 'out-reset', 'Reset the picture?Opacity, size, position, flip, rotate and speed go back to normal.', 'Reset'],
@@ -562,6 +562,20 @@ async function check(o) {
         assert.deepStrictEqual(await at(page, ROWS(p)), was, key + ': opening the question moves nothing at ' + w + ' px');
         assert.strictEqual(await page.textContent('[data-key="' + key + '"] .nx-ask .nx-q'), words, key + ': its words');
         assert.deepStrictEqual(await page.evaluate(notWhole, '[data-key="' + key + '"] .nx-ask .nx-q b, [data-key="' + key + '"] .nx-ask .nx-q i, [data-key="' + key + '"] .nx-ask .nx-btn'), [], key + ': read whole at ' + w + ' px');
+        // (its words end at a clean edge: no heading or row under the asking row peeks out from under them, the
+        // heading of the next group and its first row after Reset picture, the last row of Picture)
+        const peek = await page.evaluate((k) => {
+          const a = document.querySelector('[data-keep="' + k + '"]').closest('.nx-qover'), q = a.querySelector('.nx-q').getBoundingClientRect(), top = a.getBoundingClientRect().bottom, out = [];
+          if (getComputedStyle(a.querySelector('.nx-q')).backgroundColor === 'rgba(0, 0, 0, 0)') out.push('not opaque');
+          a.closest('.nx-pg').querySelectorAll('.nx-cap, .nx-row, .nx-padmsg, .nx-pair').forEach((n) => {
+            if (n.contains(a)) return;
+            const r = n.getBoundingClientRect();
+            if (r.height && r.top >= top - 1 && r.top < q.bottom - 1 && r.bottom > q.bottom + 1) out.push((n.getAttribute('data-key') || n.textContent.slice(0, 20)) + ' peeks ' + Math.round(r.bottom - q.bottom) + ' px');
+          });
+          return out;
+        }, key);
+        assert.deepStrictEqual(peek, [], key + ': its words end at a clean edge at ' + w + ' px');
+        if (w === 360 && key === 'out-reset') console.log('    360 px: Reset picture\'s words reach down ' + await page.evaluate(() => document.querySelector('[data-key="out-reset"] .nx-qover .nx-q').style.minHeight || 'as built'));
         await keepIt(page, key);
         await until(async () => await page.$('[data-keep="' + key + '"]') === null || 'still asked', key + ' is kept');
       }
