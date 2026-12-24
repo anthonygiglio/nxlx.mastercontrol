@@ -26,8 +26,10 @@
 // harness has no support tunnel) moves values and has no Save. A value the node refuses is said and goes back; two
 // devices agree on the preset and on Save's target; another shader in the middle of a drag gets nothing of it.
 // Nothing on the page moves when a control changes state, a question is asked or a name is typed (the rectangles are
-// compared), the buttons stay in view while the rows scroll, and the page holds at 390 x 844, 820 x 1180, 1440 x 900
-// and 1180 x 820 in the dark, light and night looks.
+// compared), the buttons stay in view while the rows scroll, and the page holds at 390 x 844, 820 x 1180, 1440 x 900,
+// 1180 x 820, 360 x 800, 320 x 700 and 600 x 960 in the dark, light and night looks. Every row is one line, under 760
+// one of 46 to 56 px (an event's button keeps 56); at 360 x 800 six rows stand whole in the list's box; where the
+// page has room Preset shares the line of the buttons.
 // No request for values is sent while nothing is moved. The sound mapping, the look, the guests' lock and the
 // shaders module are put back; the uploaded shader (and with it its presets) is deleted.
 'use strict';
@@ -188,7 +190,8 @@ async function check(o) {
     const small = await page.evaluate(() => Array.from(document.querySelectorAll('#nxm-controls button, #nxm-controls select, #nxm-controls input')).filter((x) => x.getClientRects().length)
       .map((x) => [x.id || x.textContent, Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < 44));
     assert.deepStrictEqual(small, [], 'nothing under 44 px tall');
-    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxshrows > .nx-shrow')).filter((r) => r.getBoundingClientRect().height < 56).map((r) => r.id)), [], 'every row 56 px or more');
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxshrows > .nx-shrow')).filter((r) => r.id !== 'nxsh-in-6-row')
+      .map((r) => [r.id, Math.round(r.getBoundingClientRect().height)]).filter((x) => x[1] < 46 || x[1] > 56)), [], 'every row one line of 46 to 56 px at 390');
     assert.ok(await page.$eval('#nxsh-in-6', (e) => e.getBoundingClientRect().height >= 56), 'the event button is a live action, 56 px');
 
     // -- each kind sends its value, and the node has it --
@@ -458,7 +461,7 @@ async function check(o) {
     const looks = (await get('/api/theme')).available.map((t) => t.id || t.name);
     const want = ['signal', 'signal-light', 'night-red'].filter((t) => looks.includes(t));
     assert.strictEqual(want.length, 3, 'the dark, light and night looks are there: ' + looks.join(', '));
-    for (const [w, h, look] of [[390, 844, want[0]], [820, 1180, want[1]], [1440, 900, want[2]], [1180, 820, want[0]]]) {
+    for (const [w, h, look] of [[390, 844, want[0]], [820, 1180, want[1]], [1440, 900, want[2]], [1180, 820, want[0]], [360, 800, want[1]], [320, 700, want[2]], [600, 960, want[0]]]) {
       assert.strictEqual(await post('/api/theme', { name: look, accent: null }), 200);
       await page.setViewportSize({ width: w, height: h });
       await page.reload();
@@ -474,12 +477,21 @@ async function check(o) {
         last.scrollIntoView({ block: 'nearest' });
         const lr = last.getBoundingClientRect(), sv = r('nxshsave');
         const kept = Math.round(sv.top) === top && sv.top >= pg.top - 1 && sv.bottom <= innerHeight && (document.getElementById('nxshrows').scrollTop > 0 || document.getElementById('nxshrows').scrollHeight <= document.getElementById('nxshrows').clientHeight);
-        const empty = rows.filter((x) => x.classList.contains('nx-shsl') && !x.querySelector('.nx-shar')).some((x) => x.querySelector('output').getBoundingClientRect().right < x.getBoundingClientRect().right - 140);
+        // (a slider without Audio-reactive: its last part reaches the row's padding, so no room is left empty for it)
+        const empty = rows.filter((x) => x.classList.contains('nx-shsl') && !x.querySelector('.nx-shar'))
+          .some((x) => Math.max(...Array.from(x.children).map((c) => c.getBoundingClientRect().right)) < x.getBoundingClientRect().right - 16);
+        const list = r('nxshrows'), lt = list.top, lb = list.bottom;
+        document.getElementById('nxshrows').scrollTop = 0;
+        const whole = rows.filter((x) => { const q = x.getBoundingClientRect(); return q.top >= lt - 0.5 && q.bottom <= lb + 0.5; }).length;
+        const heights = rows.map((x) => [x.id, Math.round(x.getBoundingClientRect().height)]);
+        const cut = rows.map((x) => x.querySelector('output')).filter((o) => o && o.scrollWidth > o.clientWidth + 1).map((o) => o.id || o.parentNode.id);
+        const pre = document.getElementById('nxshpreset').parentNode.getBoundingClientRect();
         return { beside: now.left >= pg.right - 1, under: now.bottom <= pg.top + 1, inMain: pg.top >= main.top - 1 && pg.bottom <= main.bottom + 1,
           lastIn: lr.top >= pg.top - 1 && lr.bottom <= pg.bottom + 1, windowScrolls: document.scrollingElement.scrollHeight > window.innerHeight + 1,
           oneLine: rows.filter((x) => x.classList.contains('nx-shsl')).every((x) => x.getBoundingClientRect().height < 80),
           colour: getComputedStyle(document.getElementById('nxshsave')).backgroundColor, ground: getComputedStyle(document.body).backgroundColor,
-          boxes: [pg, now, main].map((x) => [Math.round(x.left), Math.round(x.top), Math.round(x.right), Math.round(x.bottom)]), kept, empty };
+          boxes: [pg, now, main].map((x) => [Math.round(x.left), Math.round(x.top), Math.round(x.right), Math.round(x.bottom)]), kept, empty,
+          whole, heights, cut, listH: Math.round(lb - lt), preBeside: Math.abs(pre.top - sv.top) < 24 };
       });
       assert.ok(lay.kept, w + ': Save, Save as preset and Reset stay in view while the rows scroll');
       assert.strictEqual(lay.empty, false, w + ': a slider without Audio-reactive leaves no empty room for it');
@@ -489,7 +501,12 @@ async function check(o) {
       assert.notStrictEqual(lay.colour, lay.ground, look + ': Save stands out from the ground');
       if (w * 3 >= h * 4 && w >= 760) assert.ok(lay.beside, w + ' x ' + h + ': the Now panel stands beside Controls: ' + JSON.stringify(lay.boxes));
       else assert.ok(lay.under, w + ' x ' + h + ': the Now panel stands over Controls: ' + JSON.stringify(lay.boxes));
-      assert.strictEqual(lay.oneLine, w >= 760, w + ': a slider has one line from 760, two under it');
+      assert.strictEqual(lay.oneLine, true, w + ': a slider has one line at every width');
+      if (w < 760) assert.deepStrictEqual(lay.heights.filter((x) => x[0] !== 'nxsh-in-6-row' && (x[1] < 46 || x[1] > 56)), [], w + ': every row 46 to 56 px under 760 (an event keeps 56)');
+      assert.deepStrictEqual(lay.cut, [], w + ': no value is cut');
+      if (w === 360) assert.ok(lay.whole >= 6, '360 x 800: six rows or more stand whole in the list (' + lay.whole + ' in ' + lay.listH + ' px: ' + JSON.stringify(lay.heights.slice(0, 7)) + ')');
+      if (process.env.CONTROLS_SIZES) console.log(w + ' x ' + h + ': list ' + lay.listH + ' px, ' + lay.whole + ' rows whole, ' + JSON.stringify(lay.heights.slice(0, 7)));
+      if (w >= 820) assert.ok(lay.preBeside || lay.beside, w + ': Preset shares the line of the buttons where the page has room');
       // nothing moves at this width either
       const at = await page.evaluate(places);
       await page.click('#nxsh-in-1 [data-v="true"]');
