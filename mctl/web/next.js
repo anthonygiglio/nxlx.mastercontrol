@@ -428,6 +428,29 @@
     if (had && document.activeElement !== had) had.focus({ preventScroll: true });
   }
   railPlace();
+
+  // The foot of a web app saved to the Home Screen of an iPhone (J-202). With the status bar laid over the page
+  // (black-translucent), iOS gives the page a window one status bar shorter than the screen and draws the page from
+  // the top of the screen: the panel, pinned to the window's edges, stopped that much short of the foot and the page's
+  // colour showed under the tabs. Only in such an app (navigator.standalone, which only iOS has), only when the window
+  // is as wide as the screen, and only when the height missing is the top safe area to a pixel, is the panel let down
+  // by it (--nx-fill, next.css); everywhere else it is 0, so a fix of this by iOS leaves nothing to undo.
+  function fillFoot() {
+    var gap = 0, s = window.screen, bar = document.querySelector('.nx-sbar');
+    if (navigator.standalone === true && s && bar) {
+      var side = window.innerWidth > window.innerHeight;
+      var across = side ? Math.max(s.width, s.height) : Math.min(s.width, s.height);
+      var tall = side ? Math.min(s.width, s.height) : Math.max(s.width, s.height);
+      var top = bar.getBoundingClientRect().height, short = tall - window.innerHeight;
+      if (top > 0 && short > 0 && Math.abs(short - top) <= 1 && Math.abs(across - window.innerWidth) <= 1) gap = Math.round(short);
+    }
+    root.style.setProperty('--nx-fill', gap + 'px');
+  }
+  fillFoot();
+  window.addEventListener('resize', fillFoot);
+  window.addEventListener('orientationchange', fillFoot);
+  window.addEventListener('pageshow', fillFoot);       // (iOS may settle the window's height after this ran, with no resize)
+  window.addEventListener('load', fillFoot);
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------

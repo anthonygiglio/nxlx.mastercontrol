@@ -12,19 +12,20 @@ const web = process.argv[2], release = process.argv[3];
 const out = {};
 
 // ---- the service worker --------------------------------------------------
-function worker(fetchImpl) {
+function worker(fetchImpl, opts) {
+  const o = opts || {};
   const handlers = {}, store = {}, puts = [], deleted = [], fetched = [];
   const caches = {
-    open: (name) => Promise.resolve({
+    open: (name) => { if (!store[name]) store[name] = []; return Promise.resolve({
       addAll: (urls) => { store[name] = (store[name] || []).concat(urls); return Promise.resolve(); },
       put: (u) => { puts.push([name, String(u)]); return Promise.resolve(); },
       match: (u) => Promise.resolve((store[name] || []).indexOf(u) >= 0 ? new Response('AWAY PAGE ' + u, { status: 200 }) : undefined),
-    }),
+    }); },
     keys: () => Promise.resolve(Object.keys(store)),
     delete: (n) => { deleted.push(n); delete store[n]; return Promise.resolve(true); },
   };
   class Response { constructor(body, init) { this.body = body; this.status = (init && init.status) || 200; } }
-  const self = { location: { origin: 'https://node.local' }, addEventListener: (t, f) => { handlers[t] = f; },
+  const self = { location: { origin: 'https://node.local' }, navigator: { onLine: o.online !== false }, addEventListener: (t, f) => { handlers[t] = f; },
     skipWaiting: () => { self.skipped = true; return Promise.resolve(); }, clients: { claim: () => { self.claimed = true; return Promise.resolve(); } } };
   self.registration = { unregister: () => { self.unregistered = true; return Promise.resolve(true); } };
   const g = { self, caches, Response, URL, Promise, fetch: (req) => { const u = typeof req === 'string' ? req : req.url; fetched.push(u); return fetchImpl(req, u); } };
@@ -66,6 +67,31 @@ async function nav(w, url, extra) {
   await install(w);
   const gone = await nav(w, 'https://node.local/');
   out.awayBody = gone && gone.body;
+  // a page that does not come gets the away page every time, online or offline (J-202): the worker keeps no state
+  const said = async (w, url) => {
+    const e = { request: { method: 'GET', mode: 'navigate', url }, waitUntil(p) { this.kept = p; }, respondWith(p) { this.answer = p; } };
+    w.handlers.fetch(e);
+    const a = e.answer ? await e.answer : null;
+    if (e.kept) await e.kept;
+    return !e.answer ? 'browser' : a.body;
+  };
+  const failing = () => Promise.reject(new TypeError('network'));
+  for (const online of [true, false]) {
+    w = await install(worker(failing, { online }));
+    const k = online ? 'online' : 'offline';
+    out[k] = [];
+    for (const u of ['https://node.local/', 'https://node.local/next.html', 'https://node.local/']) out[k].push(await said(w, u));
+    out[k + 'Caches'] = Object.keys(w.store);
+  }
+  // the away page's second link: that request is left to the browser (no answer from the worker), with the word alone
+  // or among others; a word that only looks like it, or the word on a request that is not a page, is as before
+  w = await install(worker(failing));
+  out.direct = {};
+  for (const [k, u] of Object.entries({ alone: 'https://node.local/?nxlx-sw=browser', among: 'https://node.local/next.html?a=1&nxlx-sw=browser',
+    longer: 'https://node.local/?nxlx-sw=browserx', other: 'https://node.local/?nxlx-sw=no', inHash: 'https://node.local/#nxlx-sw=browser' })) out.direct[k] = await said(w, u);
+  w = await install(worker(() => Promise.resolve(live)));
+  out.directLive = await said(w, 'https://node.local/?nxlx-sw=browser');
+  out.directFetched = w.fetched.filter((u) => u.indexOf('nxlx-sw') >= 0).length;
   // never touched: an API address, a POST, a script or a picture, another site
   w = worker(() => Promise.resolve(live));
   const cases = {

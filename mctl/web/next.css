@@ -60,8 +60,11 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
   container-type: inline-size; container-name: app;
   /* (pinned to the four edges of the window rather than 100dvh tall: a web app saved to the Home Screen of an iPhone
      gives 100dvh without the status bar, which left a band under the tabs; in Safari the edges are those of the
-     page between its toolbars) */
-  position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+     page between its toolbars. The foot is let down by --nx-fill, set by next.js (fillFoot) in a Home Screen app of
+     an iPhone only: there iOS gives the page a window one status bar shorter than the screen and draws it from the top
+     of the screen, so the edge of the window stopped a status bar short of the foot of the screen. Everywhere else it
+     is 0) */
+  position: fixed; top: 0; right: 0; bottom: calc(0px - var(--nx-fill, 0px)); left: 0; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
   background: var(--nx-ground); color: var(--nx-text); font: 500 16px/22px var(--nx-sans);
 }
 @supports (color: color-mix(in srgb, red, blue)) {
@@ -726,6 +729,19 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-tabs button[data-tab="library"][aria-selected="true"] { border-left-color: var(--nx-library); }
   .nx .nx-tabs button[data-tab="control"][aria-selected="true"] { border-left-color: var(--nx-control-area); }
   .nx .nx-tabs button[data-tab="setup"][aria-selected="true"] { border-left-color: var(--nx-setup); }
+}
+/* -- A short window, under 440 px tall (a phone on its side in Safari, about 300 to 393 px under its bars; a laptop
+      window made short): the bars keep every part and take less of the height, so more of the open screen is in view.
+      The place bar 44 px, the status line 25, the strip's buttons and the tabs 44 (the least for a touch), at every
+      width; a taller window is as before -- */
+@media (max-height: 439.98px) {
+  .nx-place { min-height: calc(44px + var(--nx-sa-t)); }
+  .nx-place h1 { font-size: 18px; line-height: 22px; }
+  .nx-status { height: 25px; padding-top: 4px; padding-bottom: 4px; }
+  .nx-status.nx-laid > .nx-said { border-bottom-width: 4px; }
+  .nx-strip { padding-top: 4px; padding-bottom: 4px; }
+  .nx .nx-hold { height: 44px; }
+  .nx .nx-tabs button { min-height: 44px; }
 }
 /* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
       choice above it keeps its room, so nothing moves when the choice changes -- */

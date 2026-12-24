@@ -1172,7 +1172,13 @@ kept for a screen reader only (Live, FX and Controls and the banks take its line
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
 has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
-iOS shows that colour there. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
+iOS shows that colour there. In a Home Screen app on an iPhone the window iOS gives the page is one status bar shorter
+than the screen while the page is drawn from the top of the screen, which left a band of the page's colour under the
+tabs: there only (`navigator.standalone`, a window as wide as the screen, the missing height equal to the top safe
+area to a pixel) the panel's foot is let down by that height (`--nx-fill`, `fillFoot` in next.js), measured again at
+each resize, turn, pageshow and load; everywhere else it is 0. A window under 440 px tall (a phone on its side in Safari, about 300 to
+393 px under its bars) has smaller bars at every width: the place bar 44 px, the status line 25, the strip's buttons
+and the tabs 44, so at 852 x 300 the open screen has about 157 px where it had 121; a taller window is as before. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
 banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never under 56 px (and, where
 the engine has `cqh`, never taller than wide). The pads' row of the grid is never less than four pads of 56 px, so
 where that does not fit (320 x 454, 640 x 360, a phone on its side) the open screen scrolls and every pad is reached;

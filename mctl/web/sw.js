@@ -11,6 +11,7 @@
 //     person (a status, a preview, a code, a list of devices) is ever stored.
 //   * It never keeps a page it fetched. The only things in its cache are the two files of the "away" page, put there
 //     when the worker is installed.
+//   * It never hides the browser's own page for good: the away page links to a request the worker leaves alone (below).
 //   * It never decides that a slow node is away. The away page is shown only when the browser reports that the
 //     request failed; a node that answers late (a loaded Pi, a phone that has just rejoined Wi-Fi) is waited for.
 //   * It does not run over plain http (a browser refuses it there, and the page does not ask).
@@ -26,6 +27,19 @@ var SHELL = ['/away.html', '/away.css'];
 
 function cached(path) {
   return caches.open(CACHE).then(function (cache) { return cache.match(path); });
+}
+
+// The worker cannot tell why a page did not come (J-202): the browser gives it the same bare error (a TypeError with
+// no reason) for a node that is off or booting, a network that is not the node's, a name that does not resolve, a
+// refused or cut connection, and a certificate this device does not trust; and it must say whether it answers a page
+// before the request has gone out. So a page that does not come gets the away page every time, and the away page has a
+// second link, to the node's first page with the word below in its address: that one request the worker leaves alone (no
+// answer from it), so the browser shows its own page, a certificate warning too. The panel's pages read no query, so
+// the word changes nothing when the node answers. The worker keeps no state for it.
+var DIRECT = 'nxlx-sw=browser';
+
+function direct(url) {
+  return url.search.slice(1).split('&').indexOf(DIRECT) >= 0;
 }
 
 function away() {
@@ -62,6 +76,8 @@ self.addEventListener('fetch', function (event) {
   // only a GET to this node that is not the API (a download link opens as a navigation too)
   if (req.method !== 'GET' || url.origin !== self.location.origin || url.pathname.indexOf('/api/') === 0) return;
   if (req.mode === 'navigate') {
+    // the away page's second link: the browser's own page, whatever it is (the worker does not answer)
+    if (direct(url)) return;
     // the node first, always; the away page only when the request fails. A page that comes is the real one.
     event.waitUntil(check());
     event.respondWith(fetch(req).catch(away));
