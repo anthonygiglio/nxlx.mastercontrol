@@ -92,11 +92,17 @@ async function check(o) {
   const { browser, base, cookies } = o;
   const problems = [];
   let printed = 0;
+  let allow = null;
+  // a refusal the step asks for (its status in the console is expected), as next-setup-basics does
+  const expecting = async (codes, step) => {
+    allow = new RegExp('the server responded with a status of (' + codes.join('|') + ') \\(');
+    try { return await step(); } finally { await pause(300); allow = null; }
+  };
   const watch = (pg, who) => {
     pg.on('console', (m) => {
       if (++printed === 500) problems.push(who + ' floods its console: ' + m.type() + ' ' + m.text());
       if (printed >= 500) return;
-      if (['error', 'warning'].includes(m.type())) problems.push(who + ': ' + m.text());
+      if (['error', 'warning'].includes(m.type()) && !(allow && allow.test(m.text()))) problems.push(who + ': ' + m.text());
     });
     pg.on('pageerror', (e) => { if (problems.length < 200) problems.push(who + ' pageerror: ' + e.message); });
   };
@@ -429,8 +435,10 @@ async function check(o) {
     assert.strictEqual(await text(page, '#nxmiadd [data-key="mi-learn"] i'), 'Then move or press it within 20 s', 'the node\'s own wait (midi.py LEARN_SECONDS)');
     // a Learn the node refuses says the node's words, and they stay
     fake.learnFail = true;
-    await page.click('#nxmilearn');
-    await says(page, 'Turn MIDI on first.');
+    await expecting(['409'], async () => {
+      await page.click('#nxmilearn');
+      await says(page, 'Turn MIDI on first.');
+    });
     await pause(3500);
     assert.strictEqual(await text(page, '#nxmimsg'), 'Turn MIDI on first.', 'the refusal is not replaced');
     assert.strictEqual(await text(page, '#nxmilearn'), 'Learn', 'nothing is learned');
@@ -497,7 +505,11 @@ async function check(o) {
     const ctl0 = nk.controls.filter((x) => !(x.standard && x.standard.action === 'mute'))[0];
     assert.strictEqual((await post('/api/midi/map', { set: { controller: 'nanoKONTROL2', control: ctl0.id, action: { action: 'mute' } } })).status, 200, 'a control changed');
     await until(async () => (await text(page, '#nxmictl [data-key="mi-reset-nanoKONTROL2"] i')) === '1 control you changed' || await text(page, '#nxmictl [data-key="mi-reset-nanoKONTROL2"]'), 'the change is counted');
-    box = await at(page, ROWS('controllers'));
+    // (the changed control is also one of the Mappings, so the reset takes it from that list: the rows above the
+    // list must not move, and the list must lose it)
+    const aboveMaps = async () => { const all = await at(page, ROWS('controllers')); const n = await page.evaluate((s) => [...document.querySelectorAll(s)].findIndex((r) => r.textContent.trim() === 'Mappings'), ROWS('controllers')); assert(n > 0, 'the Mappings heading'); return all.slice(0, n + 1); };
+    assert.strictEqual(await page.$$eval('#nxmimap [data-key^="mi-map-"]:not([data-key="mi-map-none"])', (r) => r.length), 1, 'the changed control is listed');
+    box = await aboveMaps();
     await guarded(page, '#nxmireset-0', 'mi-reset-nanoKONTROL2');
     await keepIt(page, 'mi-reset-nanoKONTROL2');
     await says(page, 'Nothing was changed.');
@@ -506,7 +518,8 @@ async function check(o) {
     await says(page, 'Korg nanoKONTROL2 is back to the standard.');
     assert.deepStrictEqual(taken(), [['/api/midi/map', { reset: { controller: 'nanoKONTROL2' } }]]);
     await until(async () => (await text(page, '#nxmictl [data-key="mi-reset-nanoKONTROL2"] i')) === 'No control changed' || 'not yet', 'none changed now');
-    assert.deepStrictEqual(await at(page, ROWS('controllers')), box, 'a reset moves nothing');
+    assert.deepStrictEqual(await aboveMaps(), box, 'a reset moves nothing above the mappings');
+    await until(async () => await page.isVisible('#nxmimap [data-key="mi-map-none"]') || await text(page, '#nxmimap'), 'the changed control left the mappings');
     // Remove all, after a question
     for (const n of [61, 62]) assert.strictEqual((await post('/api/midi/map', { add: { source: 'keys', kind: 'note', channel: 0, number: n, action: 'stop' } })).status, 200);
     const all = (await get('/api/midi')).map.length;
@@ -705,7 +718,9 @@ async function check(o) {
       await rp.click('#nxmilearn', { force: true });
       await says(rp, 'Not through remote support: a control that shows an access code is set in the room.');
       await rp.selectOption('#nxmiaction', 'stop');
-      await until(async () => (await rp.getAttribute('#nxmilearn', 'aria-disabled')) === 'false' || 'greyed', 'another action is learned');
+      // (a control that is not greyed has no aria-disabled at all)
+      await until(async () => ((await rp.getAttribute('#nxmilearn', 'aria-disabled')) === null && await rp.isEnabled('#nxmilearn')) || 'greyed', 'another action is learned');
+      assert.doesNotMatch(await text(rp, '[data-key="mi-learn"]'), /Not through remote support/, 'the reason went with the access-code action');
       assert.deepStrictEqual(rsent, [], 'nothing refused was sent');
       await rp.close();
     }
