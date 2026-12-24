@@ -174,15 +174,15 @@ async function check(o) {
 
   // Nobody is paired on this page: a part arriving late draws nothing again, so a PIN being typed stays.
   await open([]);
-  await pg.evaluate(() => { document.querySelector('input.pin').value = '7'; document.querySelector('#app > *').setAttribute('data-was', '1'); document.dispatchEvent(new Event('mctlfile')); });   // eslint-disable-line no-undef
-  assert.deepStrictEqual(await pg.evaluate(() => [document.querySelector('input.pin').value, !!document.querySelector('#app > [data-was]')]), ['7', true], 'the connect screen is left alone');   // eslint-disable-line no-undef
+  await pg.evaluate(() => { document.querySelector('#joincode').value = '7'; document.querySelector('#app > *').setAttribute('data-was', '1'); document.dispatchEvent(new Event('mctlfile')); });   // eslint-disable-line no-undef
+  assert.deepStrictEqual(await pg.evaluate(() => [document.querySelector('#joincode').value, !!document.querySelector('#app > [data-was]')]), ['7', true], 'the connect screen is left alone');   // eslint-disable-line no-undef
 
   // On a paired page the panel draws again with the part that came late (app.js, the listener for "mctlfile").
   // (The page is loaded afresh first: it comes from whatever the checks before this one did, and here nothing but
   // the late part may be the reason for a new drawing.)
   const late = o.page;
   await late.goto(base + '/');
-  await late.waitForFunction(() => !!window.mctlApp && !!document.querySelector('#app > *') && !document.querySelector('#app .pin'), null, { timeout: 15000 });   // eslint-disable-line no-undef
+  await late.waitForFunction(() => !!window.mctlApp && !!document.querySelector('#app > *') && !document.querySelector('#app #joincode'), null, { timeout: 15000 });   // eslint-disable-line no-undef
   await pause(1500);
   assert.strictEqual(await late.evaluate(() => { if (document.activeElement) document.activeElement.blur(); document.querySelector('#app > *').setAttribute('data-was', '1'); document.dispatchEvent(new Event('mctlfile')); return !!document.querySelector('#app > [data-was]'); }), false,   // eslint-disable-line no-undef
     'the panel draws again when a part arrives late');

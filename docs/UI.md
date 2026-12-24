@@ -42,7 +42,7 @@ Measured in headless Chromium (CI) and headless Edge (the dev Mac). Nobody has s
 
 ## Pairing
 
-Enter the 6 digit PIN shown on the box (`sudo nxlx-pin`, or the projector test screen) in the code field, the same field as a guest or operator code. An older 4 digit PIN goes under "Owner: an older 4 digit PIN". A device is remembered until it is removed.
+Enter the 6 digit PIN shown on the node (`sudo nxlx-pin`, or the projector test screen) in the code field, the same field as a guest or operator code. A device is remembered until it is removed.
 
 ![Connect screen](images/ui/connect.png)
 

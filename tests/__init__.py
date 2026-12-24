@@ -29,7 +29,7 @@ _blamed = set()                         # a thread is one test's fault: the test
 
 
 def pin_stands_in(pin, text):
-    """Whether the PIN (6 digits, 4 for an older one, D173) is in the text as a word of its own. A guest code, a
+    """Whether the PIN (6 digits, 4 for an older one, D174) is in the text as a word of its own. A guest code, a
     port, a token, a device id or a hash is random and can hold the same digits by chance (seen in CI: the PIN 6283
     inside the guest code 628324), so a plain `in` fails a sound test now and then. A letter counts as a neighbour as well as a digit, so
     that hex (a token, an id, the PIN's own hash and salt) never matches; a leak of the PIN shows it between quotes,

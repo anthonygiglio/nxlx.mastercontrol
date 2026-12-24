@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """Device pairing and access control.
 
-* A 6-digit PIN (shown on the box) pairs a phone or tablet and yields a token. Every new PIN has PIN_LENGTH digits,
-  the shape of every other code a person types (D173); a 4-digit PIN made by an older release is still taken until the
-  next new PIN. A new PIN never equals a live 6-digit code, and a new code never equals the PIN: the two are
-  disjoint, so a 6-digit secret means one thing only.
+* A 6 digit PIN (shown on the node) pairs a phone or tablet and yields a token. Every new PIN has PIN_LENGTH digits,
+  the shape of every other code a person types (D174). A 4 digit PIN is still taken where one is set (set_pin, the
+  tests); a real node makes a new PIN at every start, so its PIN has 6 digits. A new PIN never equals a live 6 digit
+  code, and a new code never equals the PIN: the two are disjoint, so a 6 digit secret means one thing only.
 * Tokens are random 192-bit values; only their SHA-256 is stored.
 * Roles: view (read only) < live (play and mix) < full (everything).
 * A paired full-access device can also make short-lived JOIN CODES (6 digits) for guests (view) or presenters (live).
@@ -17,7 +17,7 @@
   devices, so guests and presenters can never fill the list and keep the owner's PIN from pairing; at most
   PRESENTER_CODES_PER_HOUR guest codes made by presenters in an hour; and a device that joined with a GUEST code is
   dropped once it has not been used for GUEST_IDLE_DAYS (its last use is written down at most once a day).
-* A CONTROLLER CODE (D61) is one more 6-digit code, made only by a deliberate hold on a MIDI controller plugged into
+* A CONTROLLER CODE (D61) is one more 6 digit code, made only by a deliberate hold on a MIDI controller plugged into
   the box and drawn only on the box's display, for someone who stands at the box with no paired device. It has its
   own single place here, apart from the join codes: it works once, for CONTROLLER_SECONDS, is never listed with its
   digits, and at most CONTROLLER_PER_HOUR are made in an hour. Its "join" kind pairs a presenter, its "owner" kind
@@ -44,7 +44,7 @@ import time
 import unicodedata
 
 ROLES = {"view": 1, "live": 2, "full": 3}
-PIN_LENGTH = 6                                  # every new PIN (D173): the shape of the join codes
+PIN_LENGTH = 6                                  # every new PIN (D174): the shape of the join codes
 PIN_LENGTHS = (4, 6)                            # what a PIN may be: 4 digits for one made by an older release
 JOIN_LENGTH = 6
 JOIN_ROLES = ("view", "live")
@@ -104,7 +104,7 @@ class NotPaired(AuthError):
 
 class PinNotHere(AuthError):
     """The right PIN came on a connection that may not take it (plain http while owner access is https-only, D79).
-    It crossed the network in the clear, so it was replaced before this was raised (D173)."""
+    It crossed the network in the clear, so it was replaced before this was raised (D174)."""
 
 
 def controller_setting(section):
@@ -195,7 +195,7 @@ class Auth:
     # --- PIN -----------------------------------------------------------
     def _new_pin(self, pin=None):
         """Make (or set) the PIN. One drawn here never equals a live join code or the code shown from a controller
-        (D173): a 6-digit secret then means one thing. Call with `_pair_lock` held where codes may be live."""
+        (D174): a 6 digit secret then means one thing. Call with `_pair_lock` held where codes may be live."""
         while pin is None:
             pin = generate_pin()
             if self._code_taken(pin):
@@ -208,7 +208,7 @@ class Auth:
         return pin
 
     def set_pin(self, pin):
-        """A PIN of the caller's choosing (the tests; a 4-digit one stands for a PIN an older release made)."""
+        """A PIN of the caller's choosing (the tests; a 4 digit one stands for a PIN an older release made)."""
         if not pin_shape(pin):
             raise AuthError("PIN must be %d digits" % PIN_LENGTH)
         with self._pair_lock:
@@ -221,7 +221,7 @@ class Auth:
         return digits in self._joins or bool(self._controller and self._controller["code"] == digits)
 
     def _is_pin(self, digits):
-        """Whether `digits` is the PIN: a new code must not be (D173). The PIN in clear when this run made it; else
+        """Whether `digits` is the PIN: a new code must not be (D174). The PIN in clear when this run made it; else
         its hash (one scrypt, only for a run that did not make the PIN). Call with `_pair_lock` held."""
         if self.current_pin is not None:
             return hmac.compare_digest(self.current_pin, digits)
@@ -287,8 +287,8 @@ class Auth:
     def pair(self, pin, name, client="?", pin_here=True):
         """Pair with the box's PIN (full access) or a join code (guest or presenter). A wrong try counts against the
         same throttle either way, once, whatever its length. `pin_here` False: this connection may not take the PIN
-        (plain http while owner access is https-only, D79). A 6-digit secret cannot be told from a code before it is
-        here, so the right PIN on such a connection is refused AND replaced at once, under the same lock (D173):
+        (plain http while owner access is https-only, D79). A 6 digit secret cannot be told from a code before it is
+        here, so the right PIN on such a connection is refused AND replaced at once, under the same lock (D174):
         whoever listened has a dead PIN. Raises PinNotHere then."""
         with self._pair_lock:
             wait = self._locked(client)
@@ -308,7 +308,7 @@ class Auth:
                 role = self._use_join(given)      # TooManyDevices: the code is right, is not used up, and no guess is counted
                 if role:          # the failure count is NOT reset: a real code must not buy more PIN guesses
                     return self._add_device(name, role, via="code")
-                # the Owner PIN has 6 digits too (D173): no code matched, so it may be the PIN. Still one guess.
+                # the Owner PIN has 6 digits too (D174): no code matched, so it may be the PIN. Still one guess.
                 if not self._check_pin(given):
                     self._record_fail(client)
                     raise AuthError("wrong or expired code")
@@ -320,7 +320,7 @@ class Auth:
                     self._record_fail(client)
                     raise AuthError("wrong or used recovery code")
                 return result
-            if not pin_shape(given) or not self._check_pin(given):     # (a 4-digit PIN of an older release; anything else is wrong)
+            if not pin_shape(given) or not self._check_pin(given):     # (a 4 digit PIN of an older release; anything else is wrong)
                 self._record_fail(client)
                 raise AuthError("wrong PIN")
             return self._pin_ok(name, client, pin_here)
@@ -514,7 +514,7 @@ class Auth:
                 raise AuthError("too many join codes; cancel one first")
             while True:
                 code = "%0*d" % (JOIN_LENGTH, secrets.randbelow(10 ** JOIN_LENGTH))
-                if not self._code_taken(code) and not self._is_pin(code):     # (never the PIN, D173)
+                if not self._code_taken(code) and not self._is_pin(code):     # (never the PIN, D174)
                     break
             self._joins[code] = {"role": role, "expires": self._clock() + minutes * 60, "uses": uses, "by": by}
             if by == "presenter":
@@ -624,7 +624,7 @@ class Auth:
             self._end_controller("replaced")
             while True:
                 code = "%0*d" % (JOIN_LENGTH, secrets.randbelow(10 ** JOIN_LENGTH))
-                if code not in self._joins and not self._is_pin(code):        # (never the PIN, D173)
+                if code not in self._joins and not self._is_pin(code):        # (never the PIN, D174)
                     break
             self._controller = {"code": code, "kind": kind, "role": role, "expires": t + CONTROLLER_SECONDS, "shown": int(self._now())}
             self._controller_made.append(t)

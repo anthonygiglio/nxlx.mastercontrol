@@ -7,7 +7,7 @@
      its Audio-reactive popup (D167) and the Library with
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
-     classic panel for one visit. A device that is not paired gets the Connect screen (D173). The classic panel (index.html) stays the default; this page is opened
+     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The classic panel (index.html) stays the default; this page is opened
      from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -37,7 +37,7 @@
     <button type="button" class="nx-node" id="nxnode" aria-expanded="false" aria-controls="nxnodes">This node</button>
     <span class="nx-node nx-cnode" id="nxcnode" hidden></span>
   </header>
-  <!-- Connect (D173): what a device that is not paired sees. One code of 6 digits for every role; the node knows the
+  <!-- Connect (D174): what a device that is not paired sees. One code of 6 digits for every role; the node knows the
        role from the code. Every line keeps its room whatever it says, so nothing moves. -->
   <section class="nx-connect" id="nxconnect" aria-labelledby="nxname" hidden>
     <div class="nx-cform">
@@ -939,8 +939,9 @@
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
     </div>
   </div>
-  <!-- Locked out? (D173, D81): a recovery code, an older 4 digit PIN, and the other ways back in. Over http:// while
-       owner access is https-only neither field is offered: what is typed would cross the network in the clear. -->
+  <!-- Locked out? (D174, D81): a recovery code and the other ways back in. Until the node has said how it takes owner
+       codes, and over http:// while owner access is https-only, the field is not offered: what is typed would cross the
+       network in the clear. -->
   <div class="nx-sheet" id="nxlocked" role="dialog" aria-modal="true" aria-labelledby="nxlockedhead" hidden>
     <div class="nx-hd">
       <h2 class="nx-et nx-grow" id="nxlockedhead">Locked out?</h2>
@@ -951,20 +952,12 @@
         <span class="nx-cap" id="nxreccap">Recovery code</span>
         <div class="nx-cbox" id="nxrecbox">
           <p class="nx-note" id="nxrecwait">One moment: asking the node how it takes owner codes.</p>
+          <button type="button" class="nx-btn" id="nxrecretry" hidden>Try again</button>
           <div class="nx-cpair" id="nxrecform" hidden>
             <input type="text" id="nxreccode" maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-labelledby="nxreccap">
             <button type="button" class="nx-btn nx-pri nx-cgo" id="nxrecgo">Connect with recovery code</button>
           </div>
           <p class="nx-note" id="nxrechttps" hidden></p>
-        </div>
-        <span class="nx-cap" id="nxoldcap">Older 4 digit PIN</span>
-        <div class="nx-cbox" id="nxoldbox">
-          <p class="nx-note" id="nxoldwait">One moment: asking the node how it takes owner codes.</p>
-          <div class="nx-cpair" id="nxoldform" hidden>
-            <div class="nx-digits nx-digits4" id="nxoldpin" role="group" aria-labelledby="nxoldcap"></div>
-            <button type="button" class="nx-btn nx-cgo" id="nxoldgo">Connect with PIN</button>
-          </div>
-          <p class="nx-note" id="nxoldhttps" hidden></p>
         </div>
         <p class="nx-note nx-cmsg" id="nxlockedmsg" role="status" aria-live="polite"></p>
         <span class="nx-cap">Other ways in</span>

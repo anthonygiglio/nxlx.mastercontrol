@@ -858,9 +858,9 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             box = self._https()
             if method == "POST" and path == "/api/pair" and box is not None and not box.pin_allowed(self._secure()) \
                     and len(str(body.get("pin", ""))) != 6:
-                # a 6-digit code (a guest or presenter, or the code from a controller) is still taken over plain http;
-                # so is a 6-digit PIN, which cannot be told from a code here: Api.pair refuses it and replaces it (D173).
-                # What is stopped here: a 4-digit PIN of an older release, and a recovery code
+                # a 6 digit code (a guest or presenter, or the code from a controller) is still taken over plain http;
+                # so is a 6 digit PIN, which cannot be told from a code here: Api.pair refuses it and replaces it (D174).
+                # What is stopped here: a 4 digit PIN of an older release, and a recovery code
                 return self._json(403, {"error": "the PIN pairs an owner over the secure connection only: open %s and pair there"
                                         % box.https_address(), "https": box.https_address()})
             api.request.secure = self._secure()                # which listener this request came in on, for the routes that need TLS (D132)

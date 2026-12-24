@@ -1,15 +1,18 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The new panel's Connect screen (D173), for a device that is not paired: the place bar says Connect and the node's
+// The new panel's Connect screen (D174), for a device that is not paired: the place bar says Connect and the node's
 // name; one code of 6 boxes, a device name, one Connect button and a message line; "Locked out?" opens a popup from
-// the top with a recovery code, an older 4 digit PIN and the other ways in. Checked here: at 390x844, 852x393,
+// the top with a recovery code and the other ways in. Checked here: at 390x844, 852x393,
 // 820x1180 and 1440x900 nothing is wider than the window, nothing sits under the bottom safe area, and the popup
 // fills the window from the top; the message line keeps its room, so an error moves no control (bounding boxes before
 // and after); a wrong code, too many tries (retry_after), the PIN refused over http:// (the https-only case); the
 // node's own answers: an Owner with the PIN and an Operator with a code, each "Connected as ...", then the panel; a
 // code from a scanned QR code, opened here or through the classic panel; the popup's rules for a recovery code; over
-// http:// with owner access https-only the popup's fields give way to the secure address, and nothing moves when
-// hello answers; the line of a saved app (D151); the name a device is given. Every device paired here is removed
+// http:// with owner access https-only the popup's field gives way to the secure address, and nothing moves when
+// hello answers; a hello that fails keeps the field shut, with Try again; a PIN from a QR code is not sent before
+// hello has answered nor over http:// on such a node; an address that is not https:// is never a link; Escape and
+// Tab in the popup; the typed code is cleared after a pairing; the line of a saved app (D151); the name a device is
+// given. Every device paired here is removed
 // again, and the code made here is ended.
 const assert = require('assert');
 
@@ -19,10 +22,11 @@ const FRAMES = [[390, 844], [852, 393], [820, 1180], [1440, 900]];
 const CONTROLS = ['#nxcode', '#nxdevname', '#nxconnectgo', '#nxconnectmsg', '#nxlockedopen'];
 
 async function check({ browser, base, cookies, pin }) {
-  assert(/^[0-9]{6}$/.test(pin || ''), 'the harness PIN has 6 digits (D173)');
+  assert(/^[0-9]{6}$/.test(pin || ''), 'the harness PIN has 6 digits (D174)');
   const problems = [];
-  // the 401 of a device not paired, the 403 of a wrong code and the 429 and 403 answers made up below are on purpose
-  const expected = /status of (401|403|429)/;
+  // the 401 of a device not paired, the 403 of a wrong code, the 429 and 403 answers made up below and the hello
+  // that is made to fail are on purpose
+  const expected = /status of (401|403|429)|net::ERR_FAILED/;
   const watch = (pg, who) => {
     pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message));
@@ -96,18 +100,23 @@ async function check({ browser, base, cookies, pin }) {
       const link = await pg.evaluate(() => { const m = document.getElementById('nxconnectmsg').getBoundingClientRect(), a = document.querySelector('#nxconnectmsg a').getBoundingClientRect(); return a.bottom <= m.bottom + 0.5 && a.top >= m.top - 0.5; });
       assert.strictEqual(link, true, at + 'the address is read whole in the line');
       await pg.unroute('**/api/pair');
-      // Locked out?: a popup from the top that fills the window, the older PIN and the help
+      // Locked out?: a popup from the top that fills the window, the recovery code and the help
       await pg.click('#nxlockedopen');
       await pg.waitForSelector('#nxlocked:not([hidden])');
       const sheet = await pg.evaluate(() => { const r = document.getElementById('nxlocked').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), Math.round(r.width), Math.round(r.height), window.innerWidth, window.innerHeight]; });
       assert.deepStrictEqual(sheet.slice(0, 4), [0, 0, sheet[4], sheet[5]], at + 'the popup fills the window from the top');
       assert.strictEqual(await pg.getAttribute('#nxlockedopen', 'aria-expanded'), 'true');
       await pg.waitForSelector('#nxreccode', { state: 'visible' });
-      assert.strictEqual(await pg.locator('#nxoldpin input').count(), 4, at + 'four boxes for an older PIN');
+      assert.strictEqual(await pg.locator('#nxlocked .nx-digits').count(), 0, at + 'no field for a 4 digit PIN');
       const help = await pg.textContent('#nxlocked');
-      for (const words of ['nxlx-recover', 'sudo nxlx-pin', 'factory reset', 'Older 4 digit PIN', 'Recovery code']) assert(help.includes(words), at + 'the popup says ' + words);
+      for (const words of ['nxlx-recover', 'sudo nxlx-pin', 'factory reset', 'Recovery code']) assert(help.includes(words), at + 'the popup says ' + words);
       assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'the popup is not wider than the window');
-      await pg.click('#nxlockedclose');
+      // its keys, as every popup's: Tab stays in it, both ways round, and Escape closes it
+      for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+        await pg.keyboard.press(key);
+        assert.strictEqual(await pg.evaluate(() => document.getElementById('nxlocked').contains(document.activeElement)), true, at + key + ' stays in the popup');
+      }
+      await pg.keyboard.press('Escape');
       await pg.waitForSelector('#nxlocked', { state: 'hidden' });
       assert.strictEqual(await pg.evaluate(() => document.activeElement && document.activeElement.id), 'nxlockedopen', at + 'the focus goes back to the row');
       await ctx.close();
@@ -133,6 +142,8 @@ async function check({ browser, base, cookies, pin }) {
       assert.strictEqual(pairs[0].name, 'connect test owner');
       await pg.waitForSelector('#nxconnect', { state: 'hidden', timeout: 5000 });
       await pg.waitForSelector('#nxnode', { state: 'visible' });
+      assert.strictEqual(await codeOf(pg), '', 'the typed code is not left in the page');
+      assert.strictEqual(await pg.inputValue('#nxreccode'), '', 'nor a recovery code');
       assert.strictEqual(await pg.textContent('#nxname'), 'Play', 'the panel opens');
       await pg.waitForFunction(() => /^(Connected as Owner\.|Ready\.)/.test(document.getElementById('nxstatus').textContent), null, { timeout: 8000 });
       const me = await pg.evaluate(() => fetch('/api/status').then((r) => r.json()));
@@ -181,7 +192,7 @@ async function check({ browser, base, cookies, pin }) {
       await shown(pg);
       await pg.click('#nxlockedopen');
       await pg.waitForSelector('#nxreccode', { state: 'visible' });
-      const parts = ['#nxrecbox', '#nxoldcap', '#nxoldbox', '#nxlockedmsg'];
+      const parts = ['#nxrecbox', '#nxlockedmsg'];
       const before = await boxes(pg, parts);
       await pg.fill('#nxreccode', 'abcd');
       assert.strictEqual(await pg.inputValue('#nxreccode'), 'ABCD', 'typed in capitals');
@@ -190,8 +201,6 @@ async function check({ browser, base, cookies, pin }) {
       await pg.fill('#nxreccode', 'ABCD-EFGH-JK0M');
       await pg.click('#nxrecgo');
       await msgIs(pg, /never have 0, O, 1, I or L/, '#nxlockedmsg');
-      await pg.click('#nxoldgo');
-      await msgIs(pg, /^Type the 4 digit PIN\.$/, '#nxlockedmsg');
       assert.deepStrictEqual(await boxes(pg, parts), before, 'the popup\'s errors move nothing');
       // the back key closes the popup and stays on the Connect screen
       await pg.goBack();
@@ -216,12 +225,11 @@ async function check({ browser, base, cookies, pin }) {
       await pg.click('#nxlockedopen');
       await pg.waitForSelector('#nxrecwait', { state: 'visible' });
       assert.strictEqual(await pg.isVisible('#nxreccode'), false, 'no field before the node has said how it takes owner codes');
-      const parts = ['#nxrecbox', '#nxoldcap', '#nxoldbox', '#nxlockedmsg'];
+      const parts = ['#nxrecbox', '#nxlockedmsg'];
       const before = await boxes(pg, parts);
       answer();
       await pg.waitForSelector('#nxrechttps', { state: 'visible' });
       assert.strictEqual(await pg.isVisible('#nxreccode'), false, 'no recovery code field over http://');
-      assert.strictEqual(await pg.isVisible('#nxoldpin'), false, 'no older PIN field over http://');
       assert.strictEqual(await pg.getAttribute('#nxrechttps a', 'href'), 'https://nxlx-node-01.local/');
       assert(/in the clear/.test(await pg.textContent('#nxrechttps')), 'one sentence why');
       assert.deepStrictEqual(await boxes(pg, parts), before, 'the answer of hello moves nothing');
@@ -229,6 +237,62 @@ async function check({ browser, base, cookies, pin }) {
       assert(/in the clear/.test(await msg(pg)), 'the Connect screen says it for the PIN');
       assert.strictEqual(await pg.getAttribute('#nxconnectmsg a', 'href'), 'https://nxlx-node-01.local/');
       assert.deepStrictEqual(sent, [], 'nothing was sent');
+      await ctx.close();
+    }
+
+    // -- hello does not answer: the recovery code stays shut, and a PIN from a QR code is not sent; then hello says
+    // owner codes are https-only: the PIN is still not sent, the secure address is given in its place --
+    {
+      const { ctx, pg } = await fresh(390, 844);
+      let how = 'fail';
+      const HTTPS_ONLY = { name: 'nxlx.mastercontrol', paired: false, board: 'x86', remote: false, owner_https_only: true, https: 'https://nxlx-node-01.local/' };
+      await pg.route('**/api/hello', (route) => (how === 'fail' ? route.abort()
+        : route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(HTTPS_ONLY) })));
+      const sent = [];
+      pg.on('request', (r) => { if (/\/api\/pair$/.test(r.url())) sent.push(r.url()); });
+      await pg.goto(base + '/next.html#pin=271828');
+      await shown(pg);
+      assert.strictEqual(await codeOf(pg), '271828');
+      await pg.click('#nxlockedopen');
+      await pg.waitForSelector('#nxrecretry', { state: 'visible' });
+      assert.strictEqual(await pg.textContent('#nxrecwait'), 'Could not ask the node.');
+      assert.strictEqual(await pg.isVisible('#nxreccode'), false, 'no recovery code field while the node has not said how it takes them');
+      const parts = ['#nxrecbox', '#nxlockedmsg'];
+      const before = await boxes(pg, parts);
+      await pg.keyboard.press('Escape');
+      await pg.waitForSelector('#nxlocked', { state: 'hidden' });
+      await pg.click('#nxconnectgo');
+      await msgIs(pg, /^Could not ask the node\. Try again\.$/);
+      assert.deepStrictEqual(sent, [], 'the PIN is not sent before hello has answered');
+      how = 'https-only';
+      await pg.click('#nxlockedopen');
+      await pg.click('#nxrecretry');
+      await pg.waitForSelector('#nxrechttps', { state: 'visible' });
+      assert.deepStrictEqual(await boxes(pg, parts), before, 'Try again and its answer move nothing');
+      assert.strictEqual(await pg.isVisible('#nxreccode'), false, 'and over http:// the field stays shut');
+      await pg.click('#nxlockedclose');
+      await msgIs(pg, /This is the Owner PIN\. Over http:\/\/ it is not sent/);
+      await pg.click('#nxconnectgo');
+      await msgIs(pg, /This is the Owner PIN\. Over http:\/\/ it is not sent/);
+      assert.strictEqual(await pg.getAttribute('#nxconnectmsg a', 'href'), 'https://nxlx-node-01.local/');
+      assert.deepStrictEqual(sent, [], 'nor over http:// on a node that takes owner codes over https:// only');
+      await ctx.close();
+    }
+
+    // -- an address from the node that is not an https:// one is never a link --
+    {
+      const { ctx, pg } = await fresh(390, 844);
+      await pg.route('**/api/hello', (route) => route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ name: 'nxlx.mastercontrol', paired: false, board: 'x86', remote: false, owner_https_only: true, https: 'javascript:alert(1)' }) }));
+      await pg.goto(base + '/next.html');
+      await shown(pg);
+      await pg.click('#nxlockedopen');
+      await pg.waitForSelector('#nxrechttps', { state: 'visible' });
+      assert.strictEqual(await pg.locator('#nxlocked a').count(), 0, 'no link in the popup');
+      assert(/the node's https:\/\/ address/.test(await pg.textContent('#nxrechttps')), 'its words without a link');
+      assert.strictEqual(await pg.isVisible('#nxreccode'), false, 'the field stays shut');
+      await pg.keyboard.press('Escape');
+      assert.strictEqual(await pg.locator('#nxconnect a').count(), 0, 'no link on the screen either');
       await ctx.close();
     }
 

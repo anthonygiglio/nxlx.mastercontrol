@@ -102,11 +102,12 @@ float over the page and a 1440 window is a 1440 panel. A Figma frame has no scro
 
 Built once by `render()` and `chrome()` in `app.js`:
 
-- **Pairing screen** (no device yet): "Connect to your box". A 6-digit field for a guest or operator code or the Owner PIN
-  (`#joincode`, D173) with "Join with code"; a name for the device (`#devname`); four boxes for an older 4 digit PIN
-  with "Pair with PIN"; "I have a recovery
-  code" (folded, D81; a 12-character field and "Pair with recovery code", or a link to https:// when the box takes owner
-  codes over https only); "Locked out?" (a fold that names every way back in). Calls `POST /api/pair`; a wrong code or
+- **Pairing screen** (no device yet): "Connect to your node". One 6 digit field, "Code or Owner PIN" (`#joincode`,
+  D174), with "Join with code"; a name for the device (`#devname`); "I have a recovery code" (folded, D81; a
+  12-character field and "Pair with recovery code", or a link to https:// when the node takes owner codes over https
+  only; until hello has answered the field is not offered, and "Try again" asks again); "Locked out?" (a fold that
+  names every way back in). A PIN from a scanned QR code is not sent over http:// while owner codes are https-only:
+  the link to https:// is shown in its place. Calls `POST /api/pair`; a wrong code or
   PIN is said in the message line, with "Try again in N seconds" when the box is holding off. A QR code puts the code or
   the PIN into the fields (`#code=` or `#pin=` in the address, removed at once). Through the support tunnel this screen is
   "Remote support" with one 9-character code field and Sign in (`POST /api/support/login`).
@@ -681,7 +682,7 @@ Setup:
   question laid over the rows stands over an error. A new answer is written again even when its words are the same,
   so a screen reader says it again; the FX popup's line (`#nxfxmsg`) is laid over the list already, on two lines so
   the list's first row stays in sight. The words are in the line's span (`.nx-said`); the line keeps its room.
-- **Connect** (`#nxconnect`, D173): a device that is not paired gets this screen in the page itself (it went to the
+- **Connect** (`#nxconnect`, D174): a device that is not paired gets this screen in the page itself (it went to the
   classic panel before). The place bar says Connect and the node's name (`#nxcnode`: the name the page was opened
   with, without `.local`), on Setup's colour; the status line, the tabs, the node button and the strip are not there.
   One code of 6 boxes (`#nxcode`): a guest or Operator code or the Owner PIN, the same field for every role; "Device
@@ -691,13 +692,16 @@ Setup:
   `POST /api/pair {pin, name, tz}` as the classic panel; then "Connected as Owner." (Operator, Guest) and the panel
   opens on its tab. A QR code fills the boxes (`#code=` or `#pin=` in the address, removed at once; also through the
   classic panel when this browser chose the new one). In a saved app's window the line of D151 says why it asks again.
-  **Locked out?** opens a popup from the top over the whole window (`#nxlocked`, the back key closes it): a recovery
-  code (12 characters, XXXX-XXXX-XXXX, never 0 O 1 I L), an older 4 digit PIN (4 boxes), and the other ways in (the USB
-  stick with `nxlx-recover`, `sudo nxlx-pin`, a factory reset). Both fields wait for hello (a box of their own height,
-  so nothing moves); when owner access is https-only and the page is on http:// the fields are not there and the secure
-  address is (a link), and nothing is sent. A 6 digit PIN typed over http:// in that case reaches the node, which
-  refuses it and makes a new one (D79 kept: the PIN that crossed the network in the clear is dead); the line says so
-  with the address. Through the support tunnel the page goes to the classic panel's Remote support. There is no "Ask
+  **Locked out?** opens a popup from the top over the whole window (`#nxlocked`; the back key and Escape close it, Tab
+  stays in it): a recovery code (12 characters, XXXX-XXXX-XXXX, never 0 O 1 I L) and the other ways in (the USB stick
+  with `nxlx-recover`, `sudo nxlx-pin`, a factory reset). The field waits for hello in a box of its own height, so
+  nothing moves; if hello does not answer the field stays shut, with "Could not ask the node." and Try again. When
+  owner access is https-only and the page is on http:// the field is not there and the secure address is (a link
+  only when it starts with https://), and nothing is sent. A PIN from a scanned QR code (`#pin=`) is known to be the
+  PIN: it is not sent before hello has answered, nor over http:// in that case (the line gives the address). A 6
+  digit PIN typed by hand over http:// in that case reaches the node, which refuses it and makes a new one (D79 kept:
+  the PIN that crossed the network in the clear is dead); the line says so with the address. After a pairing the
+  typed code and recovery code are cleared. Through the support tunnel the page goes to the classic panel's Remote support. There is no "Ask
   to join" yet.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version

@@ -751,8 +751,8 @@ class Api:
 
     def pair(self, body, device, client):
         box = getattr(self, "https", None)
-        # (plain http while owner access is https-only: the PIN is not taken here. A 6-digit PIN looks like a code, so
-        # it reaches the node; the right one is then replaced at once, D173, and the answer names the https address)
+        # (plain http while owner access is https-only: the PIN is not taken here. A 6 digit PIN looks like a code, so
+        # it reaches the node; the right one is then replaced at once, D174, and the answer names the https address)
         pin_here = box is None or box.pin_allowed(getattr(self.request, "secure", False))
         try:
             token, dev = self.auth.pair(str(body.get("pin", "")), str(body.get("name", "device")), client, pin_here=pin_here)

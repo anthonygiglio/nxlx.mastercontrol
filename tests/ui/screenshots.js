@@ -74,7 +74,7 @@ function startServer() {
     }
 
     await page.goto(base + '/');
-    await page.waitForSelector('.pin');
+    await page.waitForSelector('#joincode');
     await shot('connect', (f) => shell().screenshot({ path: f }));
     await shot('screen-phone-connect', (f) => page.screenshot({ path: f, fullPage: true }));
 

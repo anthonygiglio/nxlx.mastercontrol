@@ -361,14 +361,14 @@ class HttpsTest(HttpsBase):
         self.assertEqual(st, 403, body)
         self.assertIn(self.box.https_address("testbox.local"), body["error"])
         self.assertIn(":%d/" % self.tls_port, body["error"], "the address names the port when it is not 443")
-        # a 6-digit PIN looks like a code, so it reached the node over http: it crossed in the clear, so it is dead (D173)
+        # a 6 digit PIN looks like a code, so it reached the node over http: it crossed in the clear, so it is dead (D174)
         self.assertEqual((body.get("https"), body.get("pin_replaced")), (self.box.https_address(), True), body)
         self.assertEqual(len(self.settings.data["devices"]), devices, "no device was made")
         self.assertNotEqual(self.auth.current_pin, self.pin)
         self.assertFalse(tests.pin_stands_in(self.auth.current_pin, json.dumps(body)), "the new PIN is not in the answer")
         self.assertEqual(self.scall("POST", "/api/pair", {"pin": self.pin, "name": "the old PIN"})[0], 403, "the PIN that crossed is dead over TLS too")
         self.pin = self.auth.current_pin
-        # a 4-digit PIN of an older release is stopped before the node checks it, and so is not replaced
+        # a 4 digit PIN of an older release is stopped before the node checks it, and so is not replaced
         self.auth.set_pin("4821")
         st, body, _ = self.call("POST", "/api/pair", {"pin": "4821", "name": "older PIN"})
         self.assertEqual(st, 403, body)

@@ -26,7 +26,7 @@ const CHECKS = [
   ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
   ['next-release', 'new panel bars in the open area\'s colour, the primary button in every look, and an open page that loads a new release at a calm moment only'],
   ['next-thumbs', 'new panel pictures of clips and stills (D166): pads, the Library, the selector, late and missing ones, every width and look; the Volume thumb; More on an upright tablet'],
-  ['next-connect', 'new panel Connect (D173): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
+  ['next-connect', 'new panel Connect (D174): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
   ['next-home-screen', 'new panel saved to the Home Screen of an iPhone: the foot of the screen, the place bar, and short windows on a phone on its side'],
 ];
 

@@ -151,9 +151,9 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.goto(base + '/');
 
     // Connect screen
-    await page.waitForSelector('.pin');
+    await page.waitForSelector('#joincode');
     if (shots) await page.screenshot({ path: path.join(shots, '1-connect.png') });
-    // wrong PIN first. A new PIN has 6 digits (D173) and goes in the code field, as every code of 6 digits does
+    // wrong PIN first. A new PIN has 6 digits (D174) and goes in the code field, as every code of 6 digits does
     assert.strictEqual(info.pin.length, 6, 'a new PIN has 6 digits');
     const wrong = info.pin === '000000' ? '111111' : '000000';
     await page.fill('#joincode', wrong);
@@ -3860,7 +3860,7 @@ function startServer(env) {          // env: more for the harness's environment 
       });
       tzPage.on('request', (r) => { if (r.method() === 'POST' && /\/api\/pair$/.test(r.url())) pairs.push(r.postDataJSON()); });
       await tzPage.goto(base);
-      await tzPage.waitForSelector('.pin');
+      await tzPage.waitForSelector('#joincode');
       await tzPage.fill('#joincode', info.pin);
       await tzPage.click('#joinbtn');
       await tzPage.waitForSelector('#tzprompt');
@@ -3922,6 +3922,36 @@ function startServer(env) {          // env: more for the harness's environment 
     }
     // over plain http while the owner-only switch is on, the code is not asked for at all (review of #122, M2): the
     // page learns it from hello (stubbed here: this box has no certificate) and offers the https address instead
+    // a hello that does not answer keeps the recovery code shut, with Try again; a PIN from a QR code is not sent
+    // before hello has answered, nor over http:// while owner codes are https-only (D174)
+    {
+      const failCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const fp = await failCtx.newPage();
+      let how = 'fail';
+      await fp.route('**/api/hello', (route) => (how === 'fail' ? route.abort() : route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ name: 'nxlx.mastercontrol', paired: false, board: 'x86', remote: false, owner_https_only: true, https: 'https://nxlx-mastercontrol.local/' }) })));
+      const sent = [];
+      fp.on('request', (q) => { if (/\/api\/pair$/.test(q.url())) sent.push(q.url()); });
+      await fp.goto(base + '/#pin=271828');
+      await fp.waitForSelector('#joinbtn');
+      assert.strictEqual(await fp.inputValue('#joincode'), '271828', 'the scanned PIN is in the field');
+      assert.strictEqual(await fp.locator('input.pin').count(), 0, 'no boxes for a 4 digit PIN');
+      await fp.click('#recoverylink');
+      await fp.waitForSelector('#recoveryretry');
+      assert.strictEqual(await fp.locator('#recoverycode').count(), 0, 'no recovery code field while hello has not answered');
+      await fp.click('#joinbtn');
+      await fp.waitForFunction(() => /Could not ask the node/.test(document.getElementById('msg').textContent));
+      assert.deepStrictEqual(sent, [], 'the PIN is not sent before hello has answered');
+      how = 'https-only';
+      await fp.click('#recoveryretry');
+      await fp.waitForSelector('#recoveryhttps');
+      assert.strictEqual(await fp.locator('#recoverycode').count(), 0, 'and over http:// it stays shut');
+      await fp.click('#joinbtn');
+      await fp.waitForSelector('#pinhttps:not([hidden])');
+      assert.strictEqual(await fp.getAttribute('#pinhttpslink', 'href'), 'https://nxlx-mastercontrol.local/');
+      assert.deepStrictEqual(sent, [], 'the PIN is not sent over http:// on such a node');
+      await failCtx.close();
+    }
     const httpsCtx = await browser.newContext({ viewport: { width: 320, height: 844 } });
     const onHttp = await httpsCtx.newPage();
     await onHttp.route('**/api/hello', (route) => route.fulfill({ status: 200, contentType: 'application/json',
@@ -3944,7 +3974,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await onHttp.click('#logoutbtn');
     await onHttp.waitForSelector('#devicescard #confirmrow');
     await onHttp.click('#confirmyes');
-    await onHttp.waitForSelector('#pairbtn');
+    await onHttp.waitForSelector('#joinbtn');
     await onHttp.click('#recoverylink');
     await onHttp.waitForSelector('#recoveryhttps');
     assert.strictEqual(await onHttp.locator('#recoverycode').count(), 0, 'no code field after Log out either');
@@ -4471,9 +4501,9 @@ function startServer(env) {          // env: more for the harness's environment 
     await guest.click('#forgetdevice');
     await guest.waitForSelector('#confirmrow');
     await guest.click('#confirmyes');
-    await guest.waitForSelector('#pairbtn');
+    await guest.waitForSelector('#joinbtn');
     await guest.reload();
-    await guest.waitForSelector('#pairbtn');
+    await guest.waitForSelector('#joinbtn');
     assert.strictEqual(await guest.evaluate(() => fetch('/api/status').then((r) => r.status)), 401, 'the guest\'s cookie is gone after Log out');
     assert.strictEqual((await get('/api/devices')).devices.length, devicesBefore - 1, 'the guest\'s device is gone from the owner\'s list');
     await go(page, 'play/pads');
@@ -6365,7 +6395,7 @@ function startServer(env) {          // env: more for the harness's environment 
           const fresh = async () => { const c = await browser.newContext({ viewport: { width: 1366, height: 900 } }); mine.push(c); const pg = await c.newPage(); pg.on('pageerror', (e) => problems.push('inventory pageerror: ' + e.message)); return pg; };
           const owner = await fresh();
           await owner.goto(base2 + '/');
-          await owner.waitForSelector('.pin');
+          await owner.waitForSelector('#joincode');
           const paired = await owner.evaluate(([pin, name]) => fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify({ pin, name }) }).then((r) => r.status), [bare.info.pin, inv.OWNER]);
           assert.strictEqual(paired, 200, 'pairing with the box that has no player');
           await owner.goto(base2 + '/');

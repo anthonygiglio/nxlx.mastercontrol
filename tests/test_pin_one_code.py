@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""One code shape (D173): every new Owner PIN has 6 digits, a 4-digit PIN of an older release still pairs until the
-next new PIN, the PIN and the live 6-digit codes never share digits, and guessing is throttled exactly as before."""
+"""One code shape (D174): every new Owner PIN has 6 digits, a 4 digit PIN of an older release still pairs until the
+next new PIN, the PIN and the live 6 digit codes never share digits, and guessing is throttled exactly as before."""
 import os
 import shutil
 import tempfile
@@ -57,7 +57,7 @@ class PinOneCodeTest(unittest.TestCase):
         self.assertTrue(self.auth.authenticate(token))
         s2 = Settings(self.settings.path)
         s2.load()
-        kept = Auth(s2)                           # a run that makes no new PIN keeps the 4-digit one
+        kept = Auth(s2)                           # a run that makes no new PIN keeps the 4 digit one
         self.assertIsNone(kept.current_pin)
         self.assertEqual(kept.pair("0042", "again", "c2")[1]["role"], "full")
         new = self.auth.rotate_pin()

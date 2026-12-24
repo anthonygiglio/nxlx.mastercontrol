@@ -444,7 +444,7 @@ async function check(o) {
       await says('Ready.');
     }
 
-    // -- a device that is not paired gets the Connect screen here (D173; next-connect.js has the rest of it) --
+    // -- a device that is not paired gets the Connect screen here (D174; next-connect.js has the rest of it) --
     {
       const fresh = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const pg = await fresh.newPage();

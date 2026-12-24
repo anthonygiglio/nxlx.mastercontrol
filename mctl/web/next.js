@@ -7,7 +7,7 @@
 // plays, its presets and Audio-reactive; D167), the Library (D159), Control (D161) and Setup (D162):
 // Basics and Advanced in plain view, every Basics row a page here (D162, D163), and every Advanced row (D169, D170,
 // D172); a row inside a page opens a page of the classic panel for one visit, for what is rare or drawn by hand. A
-// device that is not paired gets the Connect screen here (D173): one 6 digit code for every role.
+// device that is not paired gets the Connect screen here (D174): one 6 digit code for every role.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157,
 // and the build of the panel's files, D168):
@@ -119,7 +119,7 @@
   }
 
   // ---- the node -------------------------------------------------------------
-  // This device is not signed in here: the Connect screen is the way in (D173). One that was signed in on this page
+  // This device is not signed in here: the Connect screen is the way in (D174). One that was signed in on this page
   // (it logged out, or an Owner removed it) loads the page again, so nothing of the session is left under the screen.
   function notPaired() {
     if (S.leaving || S.connect) return;
@@ -7448,20 +7448,22 @@
   // (loaded again, with a step for a popup that is not open now: back to the step of the page)
   (function () { var st = history.state; if (st && st.nx && st.page) H.restore = st.page; if (st && st.nx && (st.open || []).length) hsync(); })();
 
-  // ---- Connect (D173) ------------------------------------------------------------------
+  // ---- Connect (D174) ------------------------------------------------------------------
   // The screen of a device that is not paired: one code of 6 digits for every role, a name for the device and one
   // button. The node knows the role from the code (POST /api/pair {pin, name, tz}, the classic panel's own call) and
-  // the answer says it: "Connected as Owner.", then the panel opens. Under "Locked out?": a recovery code (D81), an
-  // older 4 digit PIN, and the other ways in. GET /api/hello says whether owner codes are https-only (D79): over
-  // http:// those two fields are not offered then, as nothing typed there may cross the network in the clear. A
-  // 6 digit PIN cannot be told from a guest's code before it is sent: the node replaces one that came over http://
-  // and the answer names the secure address. A code in the address (#code= or #pin=, from a scanned QR code) is
-  // put in its boxes and taken out of the address at once. In a window of a saved app, the line of D151 says why it
-  // asks again. Support through the tunnel signs in on the classic panel, which has its screen.
-  var CN = { hello: null, httpsOnly: false, busy: false, scanned: null, code: null, old: null };
+  // the answer says it: "Connected as Owner.", then the panel opens. Under "Locked out?": a recovery code (D81) and
+  // the other ways in. GET /api/hello says whether owner codes are https-only (D79): until it has answered, and over
+  // http:// when they are, the recovery code field is not offered, as nothing typed there may cross the network in the
+  // clear. A 6 digit PIN typed by hand cannot be told from a guest's code before it is sent: the node replaces one
+  // that came over http:// and the answer names the secure address. A PIN from a scanned QR code (#pin=) is known
+  // to be one: it is not sent until hello has answered, and never over http:// while owner codes are https-only. A
+  // code in the address (#code= or #pin=) is put in its boxes and taken out of the address at once. In a window of a
+  // saved app, the line of D151 says why it asks again. Support through the tunnel signs in on the classic panel.
+  var CN = { hello: null, asking: false, httpsOnly: false, busy: false, scanned: null, pinScan: null, code: null };
   var APP_NOTE = 'This app keeps its own sign-in, apart from the browser it was saved from, so it asks once more. Type the code or the PIN shown on the node\'s screen. (A QR code scanned with the camera opens the browser, not this app.)';
+  var ASKING = 'One moment: asking the node how it takes owner codes.', NO_HELLO = 'Could not ask the node.';
   (function () {
-    var m = /^#(code|pin)=([0-9]{4}|[0-9]{6})$/.exec(location.hash || '');
+    var m = /^#(code|pin)=([0-9]{6})$/.exec(location.hash || '');
     if (!m) return;
     CN.scanned = { kind: m[1], value: m[2] };
     try { history.replaceState(null, '', location.pathname); } catch (e) { /* the address keeps it */ }
@@ -7483,6 +7485,9 @@
   }
   function zone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
   function hostWord() { return String(location.hostname || '').replace(/\.local\.?$/i, '') || 'This node'; }
+  // an address the node gave, as a link only when it is an https:// one
+  function httpsOf(u) { u = String(u || ''); return /^https:\/\/[^\s]+$/i.test(u) ? { href: u } : null; }
+  function httpsLink() { return httpsOf(CN.hello && CN.hello.https); }
   // a line of words and links: [text, {href}, text]; its whole in its title
   function cSay(line, parts, isErr) {
     parts = Array.isArray(parts) ? parts : [parts || ''];
@@ -7494,6 +7499,10 @@
     var t = line.textContent;
     if (line.title !== t) line.title = t;
     line.classList.toggle('nx-err', !!isErr && !!t);
+  }
+  // "Open <the secure address>" when the node gave one, else its words without a link
+  function openThere(before, link, after) {
+    return link ? [before + 'Open ', link, after] : [before + 'Open the node\'s https:// address' + after];
   }
   // boxes of one digit each: a digit typed moves on, Backspace goes back, a paste or an autofilled code fills them all
   function digitBoxes(box, n, label, submit) {
@@ -7537,22 +7546,29 @@
       disable: function (b) { ins.forEach(function (d) { d.disabled = b; }); }
     };
   }
-  function httpsLink() { return { href: String(CN.hello && CN.hello.https || '') }; }
-  // what an answer that is not a pairing is said as (kind: code, recovery or old)
+  // what an answer that is not a pairing is said as (kind: code or recovery)
   function cWhy(r, kind) {
     if (r.status === 0) return NO_NODE + '.';
     if (r.status === 429 || r.data.retry_after) return 'Too many tries. Try again in ' + (r.data.retry_after || 60) + ' seconds.';
     if (r.status === 403 && r.data.https) {
-      if (r.data.pin_replaced) return ['This node takes the Owner PIN over https:// only. That PIN crossed the network in the clear, so the node made a new one. Use the new one at ', { href: String(r.data.https) }, '.'];
-      return ['This node pairs an Owner over https:// only. Open ', { href: String(r.data.https) }, ' and use the code there.'];
+      var link = httpsOf(r.data.https);
+      if (r.data.pin_replaced) {
+        return link ? ['This node takes the Owner PIN over https:// only. That PIN crossed the network in the clear, so the node made a new one. Use the new one at ', link, '.']
+          : 'This node takes the Owner PIN over https:// only. That PIN crossed the network in the clear, so the node made a new one. Use the new one at the node\'s https:// address.';
+      }
+      return openThere('This node pairs an Owner over https:// only. ', link, ' and use the code there.');
     }
-    if (r.status === 403) return kind === 'recovery' ? 'That recovery code is wrong or was used already.' : kind === 'old' ? 'That PIN is wrong.' : 'That code is wrong or has expired.';
+    if (r.status === 403) return kind === 'recovery' ? 'That recovery code is wrong or was used already.' : 'That code is wrong or has expired.';
     return (sentence(r.data.error || 'Could not connect') + '.').replace(/\.\.$/, '.');
+  }
+  // the PIN read from the node's QR code, on http:// while owner codes are https-only: never sent
+  function pinNotSent() {
+    return openThere('This is the Owner PIN. Over http:// it is not sent: it would cross the network in the clear. ', httpsLink(), ' and use it there.');
   }
   function cBusy(b) {
     CN.busy = b;
-    ['nxconnectgo', 'nxrecgo', 'nxoldgo'].forEach(function (id) { $(id).disabled = b; });
-    CN.code.disable(b); CN.old.disable(b);
+    ['nxconnectgo', 'nxrecgo'].forEach(function (id) { $(id).disabled = b; });
+    CN.code.disable(b);
   }
   function cJoin(secret, kind, line) {
     if (CN.busy) return;
@@ -7561,15 +7577,25 @@
     var name = $('nxdevname').value.trim() || deviceName();
     api('POST', '/api/pair', { pin: secret, name: name, tz: zone() }, 15000).then(function (r) {
       if (!r.ok || !r.data.device) { cBusy(false); cSay(line, cWhy(r, kind), true); return; }
+      // nothing typed stays in the page once it has done its work
+      CN.code.set(''); $('nxreccode').value = ''; CN.pinScan = null;
       var said = 'Connected as ' + roleWord(r.data.device.role) + '.';
       cSay(line, said + ' Opening the panel.');
       setTimeout(function () { cOpen(said, r.data.timezone); }, 900);
     });
   }
   function cGo() {
-    var v = CN.code.value();
-    if (v.length !== 6) { cSay($('nxconnectmsg'), 'Type the 6 digit code.', true); CN.code.focus(); return; }
-    cJoin(v, 'code', $('nxconnectmsg'));
+    var line = $('nxconnectmsg'), v = CN.code.value();
+    if (v.length !== 6) { cSay(line, 'Type the 6 digit code.', true); CN.code.focus(); return; }
+    if (CN.pinScan && v === CN.pinScan) {
+      if (!CN.hello) {
+        cSay(line, 'One moment: asking the node.');
+        if (!CN.asking) cAsk().then(function (ok) { if (ok) cGo(); else if (!S.leaving) cSay(line, NO_HELLO + ' Try again.', true); });
+        return;
+      }
+      if (CN.httpsOnly) { cSay(line, pinNotSent(), true); return; }
+    }
+    cJoin(v, 'code', line);
   }
   function recGo() {
     var line = $('nxlockedmsg'), typed = $('nxreccode').value, bare = typed.replace(/[-\s]/g, '');
@@ -7579,30 +7605,55 @@
     if (/[01OIL]/.test(bare)) { cSay(line, 'Recovery codes never have 0, O, 1, I or L in them. Read the paper again.', true); return; }
     cJoin(typed, 'recovery', line);
   }
-  function oldGo() {
-    var line = $('nxlockedmsg'), v = CN.old.value();
-    if (CN.httpsOnly || !CN.hello) return;
-    if (v.length !== 4) { cSay(line, 'Type the 4 digit PIN.', true); CN.old.focus(); return; }
-    cJoin(v, 'old', line);
+  // the recovery code's box while hello has not answered: the wait, or why not and Try again (the field stays shut)
+  function recWait(failed) {
+    setText($('nxrecwait'), failed ? NO_HELLO : ASKING);
+    $('nxrecwait').hidden = false;
+    $('nxrecretry').hidden = !failed;
+    $('nxrecform').hidden = true;
+    $('nxrechttps').hidden = true;
   }
-  // what hello said: the fields of the popup, or the secure address in their place
+  // GET /api/hello: true once it has truly answered
+  function cAsk() {
+    CN.hello = null; CN.asking = true;
+    recWait(false);
+    return api('GET', '/api/hello', undefined, 8000).then(function (r) {
+      CN.asking = false;
+      if (!r.ok || !r.data || typeof r.data !== 'object') {
+        var back = document.activeElement === $('nxrecretry');
+        recWait(true);
+        if (back) $('nxrecretry').focus();
+        return false;
+      }
+      CN.hello = r.data;
+      if (CN.hello.remote) { S.leaving = true; location.replace('/'); return false; }       // (support through the tunnel: the classic panel's screen)
+      cHello();
+      return true;
+    });
+  }
+  // what hello said: the recovery code's field, or the secure address in its place
   function cHello() {
-    var h = CN.hello || {};
-    CN.httpsOnly = !!(h.owner_https_only && h.https && location.protocol === 'http:');
-    $('nxrecwait').hidden = true; $('nxoldwait').hidden = true;
-    $('nxrecform').hidden = CN.httpsOnly; $('nxoldform').hidden = CN.httpsOnly;
-    $('nxrechttps').hidden = !CN.httpsOnly; $('nxoldhttps').hidden = !CN.httpsOnly;
+    var h = CN.hello || {}, link = httpsLink();
+    CN.httpsOnly = !!(h.owner_https_only && location.protocol === 'http:');
+    var moving = document.activeElement === $('nxrecretry');
+    $('nxrecwait').hidden = true; $('nxrecretry').hidden = true;
+    $('nxrecform').hidden = CN.httpsOnly;
+    $('nxrechttps').hidden = !CN.httpsOnly;
+    if (moving) (CN.httpsOnly ? $('nxlockedclose') : $('nxreccode')).focus();
     if (!CN.httpsOnly) return;
-    var why = ['Over http:// this node does not take owner codes: they would cross the network in the clear. Open ', httpsLink(), ' and type it there.'];
-    cSay($('nxrechttps'), why); cSay($('nxoldhttps'), why);
+    cSay($('nxrechttps'), openThere('Over http:// this node does not take owner codes: they would cross the network in the clear. ', link, ' and type it there.'));
     var line = $('nxconnectmsg');
-    if (!line.textContent) cSay(line, ['An Owner opens ', httpsLink(), ' to use the PIN: over http:// it would cross the network in the clear.']);
+    if (CN.pinScan) cSay(line, pinNotSent(), true);
+    else if (!line.textContent) cSay(line, openThere('An Owner uses the PIN over https:// only: over http:// it would cross the network in the clear. ', link, '.'));
   }
   function lockedOpen(open) {
     $('nxlocked').hidden = !open;
     $('nxlockedopen').setAttribute('aria-expanded', open ? 'true' : 'false');
-    if (open) { var f = $('nxreccode'); if (!$('nxrecform').hidden) f.focus(); else $('nxlockedclose').focus(); }
-    else $('nxlockedopen').focus();
+    if (open) {
+      if (!$('nxrecform').hidden) $('nxreccode').focus();
+      else if (!$('nxrecretry').hidden) $('nxrecretry').focus();
+      else $('nxlockedclose').focus();
+    } else $('nxlockedopen').focus();
   }
   function showConnect() {
     S.connect = true;
@@ -7618,27 +7669,25 @@
     if (inApp()) { setText($('nxappnote'), APP_NOTE); $('nxappnote').hidden = false; }
     if (!CN.code) {
       CN.code = digitBoxes($('nxcode'), 6, 'Code', cGo);
-      CN.old = digitBoxes($('nxoldpin'), 4, 'Older 4 digit PIN', oldGo);
       $('nxdevname').value = deviceName();
       $('nxdevname').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); cGo(); } });
       $('nxconnectgo').addEventListener('click', cGo);
       $('nxrecgo').addEventListener('click', recGo);
-      $('nxoldgo').addEventListener('click', oldGo);
+      $('nxrecretry').addEventListener('click', function () { if (!CN.asking) cAsk(); });
       $('nxreccode').addEventListener('input', function () { var f = $('nxreccode'), v = f.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20); if (f.value !== v) f.value = v; });
       $('nxreccode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); recGo(); } });
       $('nxlockedopen').addEventListener('click', function () { lockedOpen(true); });
       $('nxlockedclose').addEventListener('click', function () { lockedOpen(false); });
+      sheetKeys($('nxlocked'), function () { lockedOpen(false); });      // (Escape closes it; Tab stays in it)
     }
     var sc = CN.scanned;
     CN.scanned = null;
-    if (sc && sc.value.length === 6) { CN.code.set(sc.value); cSay($('nxconnectmsg'), 'Code read from the QR code. Tap Connect.'); }
-    else if (sc) { CN.old.set(sc.value); cSay($('nxconnectmsg'), 'An older 4 digit PIN was read from the QR code: it is under Locked out?.'); }
-    else CN.code.focus();
-    api('GET', '/api/hello').then(function (r) {
-      CN.hello = r.ok ? r.data : {};
-      if (CN.hello.remote) { S.leaving = true; location.replace('/'); return; }       // (support through the tunnel: the classic panel's screen)
-      cHello();
-    });
+    if (sc) {
+      CN.code.set(sc.value);
+      CN.pinScan = sc.kind === 'pin' ? sc.value : null;
+      cSay($('nxconnectmsg'), 'Code read from the QR code. Tap Connect.');
+    } else CN.code.focus();
+    cAsk();
   }
   // paired: the panel opens in place, and the status line keeps what the pairing said
   function cOpen(said, tz) {

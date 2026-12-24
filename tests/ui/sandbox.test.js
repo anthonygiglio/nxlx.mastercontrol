@@ -74,7 +74,7 @@ function watch(page, problems, where) {
       owner: async (p) => p.waitForSelector('#nowscreen', { timeout: 20000 }),           // an owner and an operator start on Now
       operator: async (p) => p.waitForSelector('#nowscreen', { timeout: 20000 }),
       guest: async (p) => p.waitForSelector('#guestcard', { timeout: 20000 }),
-      nobody: async (p) => p.waitForSelector('#pairbtn', { timeout: 20000 }),
+      nobody: async (p) => p.waitForSelector('#joinbtn', { timeout: 20000 }),
     };
     for (const [w, h] of [[390, 844], [1440, 900]]) {
       for (const role of Object.keys(want)) {

@@ -1530,7 +1530,7 @@ html[data-style="signal"] .screen:has(> h1:first-child) #msg { bottom: 16px; }
   html[data-style="signal"] .screen:has(> h1:first-child) #msg { right: 28px; bottom: 28px; }
   /* before pairing (the connect screen is not in the workspace, so it asks the window) */
   html[data-style="signal"] .screen > h1:first-child { margin: 0; padding: 4px 14px; align-self: flex-start; font-size: 30px; line-height: 1.35; }
-  html[data-style="signal"] .shell:has(.pin-row) .screen, html[data-style="signal"] .shell:has(#supportcode) .screen { max-width: 560px; width: 100%; margin: 0 auto; }
+  html[data-style="signal"] .shell:has(#joincode) .screen, html[data-style="signal"] .shell:has(#supportcode) .screen { max-width: 560px; width: 100%; margin: 0 auto; }
 }
 html[data-style="signal"] #roomscreen .room-group .btn[data-action$="mute_picture"], html[data-style="signal"] #roomscreen .room-group .btn[data-action$="mute_sound"] { font: 600 15px/1.2 var(--sans); letter-spacing: 0; text-transform: none; }
 html[data-style="signal"] .seg .segbtn { flex: 1 1 auto; min-width: min-content; }

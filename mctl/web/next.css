@@ -813,7 +813,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 /* -- Setup, Advanced (D170): Inputs, Controllers and This node, drawn as the three above. A menu of a row that does
       not apply to the choice above it keeps its room (the bank of a pad of the controllers' bank) -- */
 .nx .nx-row select.nx-off { visibility: hidden; }
-/* -- Connect (D173): the screen of a device that is not paired, and its Locked out? popup. The place bar says Connect
+/* -- Connect (D174): the screen of a device that is not paired, and its Locked out? popup. The place bar says Connect
       and the node's name; the status line, the open screen and the foot are not there. One column of a phone's width
       at every width, the bars full width. Every line keeps its room whatever it says (the hint, the message line, the
       boxes of the popup), so nothing moves when the state changes; the column scrolls, and its foot keeps clear of the
@@ -841,7 +841,6 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 }
 .nx .nx-digits input:focus { outline: 0; border: 2px solid var(--nx-area); }
 .nx .nx-digits input:disabled { opacity: .5; }
-.nx .nx-digits4 input { height: 56px; }
 /* (two lines are kept for the hint and four for the message line, at every width) */
 .nx-chint { height: 40px; overflow: hidden; }
 .nx-cmsg {
@@ -855,7 +854,7 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 .nx .nx-row.nx-clocked { min-height: 44px; padding: 0; border-top: 1px solid var(--nx-line); background: none; }
 .nx .nx-row.nx-clocked .nx-n b { font-size: 14px; color: var(--nx-text-2); }
 .nx-cappnote { color: var(--nx-text-2); }
-/* (the popup: a recovery code or the older PIN, each in a box that keeps the room of its field and button, so the
+/* (the popup: a recovery code in a box that keeps the room of its field and button, so the
    notice that stands in its place over http:// moves nothing) */
 .nx-cbox { flex: none; height: 112px; min-width: 0; overflow: hidden; }
 .nx-cpair { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
