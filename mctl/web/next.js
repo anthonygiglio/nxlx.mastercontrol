@@ -444,8 +444,14 @@
     if (!home || typed) return;
     if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
   }
-  ['resize', 'orientationchange', 'pageshow', 'scroll'].forEach(function (t) { window.addEventListener(t, homeTop); });
-  if (home) document.addEventListener('focusout', function () { setTimeout(homeTop, 300); });      // (a field let go of, once its keyboard is down)
+  if (home) {
+    ['resize', 'orientationchange', 'pageshow', 'scroll'].forEach(function (t) { window.addEventListener(t, homeTop); });
+    // (iOS may leave the offset after a turn or a return with no scroll event: looked at again a little later)
+    ['orientationchange', 'pageshow'].forEach(function (t) {
+      window.addEventListener(t, function () { setTimeout(homeTop, 300); setTimeout(homeTop, 1000); });
+    });
+    document.addEventListener('focusout', function () { setTimeout(homeTop, 300); });      // (a field let go of, once its keyboard is down)
+  }
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------

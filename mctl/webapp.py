@@ -8,8 +8,8 @@ Three things are made here, because each depends on something only the running n
   of the page, which is the colour of the look in use (a look is chosen at run time, so a file could name only one)
 * the service worker (`/sw.js`): the file in mctl/web with the name of the release written into it, so that a new
   release is a new worker and a new cache, and the old cache is deleted
-* two lines of the page's head: `theme-color` (the colour a browser gives its own bar and the status bar) and the
-  iPhone's status bar style; and, on the body, `data-look="night"` in a night look (the primary button is an outline
+* a line of the page's head: `theme-color` (the colour a browser gives its own bar and the status bar); and, on the
+  body, `data-look="night"` in a night look (the primary button is an outline
   there, mctl/web/next.css)
 * the build of the panel's files (`build`): a name that changes whenever a file the panel is served from changes. The
   new panel's page carries the one it was served with (BUILD_MARK) and the status the one served now, so a panel left
@@ -30,7 +30,7 @@ import re
 import threading
 import time
 
-from . import __version__, icon, themes
+from . import __version__, icon
 
 PATH = "/manifest.webmanifest"
 TYPE = "application/manifest+json"
@@ -43,10 +43,9 @@ NAME = "NXLX"
 SHORT_NAME = "NXLX"                   # under a home screen icon: launchers cut a longer one off at about 12 letters
 DESCRIPTION = "The control panel of an NXLX node: play clips and shaders, run the room, set the node up."
 FALLBACK = "#121214"                  # the page colour of the look the node comes with
-# The two lines as index.html has them, which is right for the look the node comes with: that page is served as the file is.
-# (next.html has the style "default" in every look, J-202, so head() leaves its status bar line as it is.)
+# The line as both pages have it, which is right for the look the node comes with: that page is served as the file is.
+# (The iPhone's status bar style is "default" in both pages, in every look, and is not changed here: J-202.)
 THEME_META = b'<meta name="theme-color" content="#121214">'
-BAR_META = b'<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")
 BODY_TAG = b"<body>"
 BUILD_MARK = b"__BUILD__"             # in mctl/web/next.html (meta nxlx-build), where the build of the panel goes
@@ -114,11 +113,6 @@ def ground(theme):
     return colour.lower() if isinstance(colour, str) and _HEX.match(colour) else FALLBACK
 
 
-def is_dark(colour):
-    """Whether white text reads better on it than black (the same measure the looks are checked with)."""
-    return themes.contrast(colour, "#ffffff") >= themes.contrast(colour, "#000000")
-
-
 def manifest(theme):
     """The manifest as JSON bytes. Every address in it is relative to the node ("/"), so it is right at the node's
     name, at its address and through any port, over http and over https."""
@@ -139,15 +133,10 @@ def manifest(theme):
 
 
 def head(body, theme):
-    """index.html with the look's page colour in its two lines (see the top of this file). A page that does not
-    have the lines exactly as shipped is returned as it is."""
+    """A page of the panel with the look's page colour in its theme-color line (see the top of this file). A page
+    that does not have the line exactly as shipped is returned as it is."""
     colour = ground(theme)
     body = body.replace(THEME_META, THEME_META.replace(FALLBACK.encode("ascii"), colour.encode("ascii")), 1)
-    # iPhone: in a dark look the status bar takes the page's own colour ("black-translucent": the page runs under
-    # the bar, which the panel's style sheet keeps clear of, and the bar's text is white). In a light look that
-    # white text could not be read, so "default": the system's own light bar with dark text, the page below it.
-    if not is_dark(colour):
-        body = body.replace(BAR_META, BAR_META.replace(b"black-translucent", b"default"), 1)
     if is_night(theme):
         body = body.replace(BODY_TAG, b'<body data-look="night">', 1)
     return body

@@ -11,7 +11,10 @@
 //
 // What is held, and only what Chromium can honestly hold (it is not iOS, has no safe areas and no Home Screen):
 //   * The page's status bar style is "default", so on an iPhone the page starts under the status bar. Nothing of the
-//     panel lets it down past the window (no --nx-fill, no fillFoot).
+//     panel lets it down past the window (no --nx-fill, no fillFoot). The start address of the manifest (/, the
+//     classic page) carries "default" too, so a Home Screen app does not keep black-translucent from it.
+//   * An icon added before this change, which iOS may keep black-translucent for (812 on 874, a top inset of 62):
+//     the tabs stay inside the window and the place bar is padded by the inset.
 //   * The place bar is sticky at the top of the page only in a Home Screen app on a phone: the page is told it is one
 //     (navigator.standalone and the screen's size, set before the page runs) and html then has data-home="phone",
 //     the panel is laid in the page with overflow: clip and the place bar is sticky. Upright (402 x 812, the bottom
@@ -144,6 +147,26 @@ async function check(o) {
     assert.strictEqual(style, 'default', 'the status bar style is default');
     const css = await (await ctx.request.get(base + '/next.css')).text(), js = await (await ctx.request.get(base + '/next.js')).text();
     assert(!/nx-fill/.test(css) && !/nx-fill|fillFoot/.test(js), 'nothing lets the panel down past the window');
+    // the address a Home Screen app opens (the manifest's start_url, the classic page) carries "default" too, so the
+    // app does not keep black-translucent whichever page it goes on to
+    const start = JSON.parse(await (await ctx.request.get(base + '/manifest.webmanifest')).text()).start_url;
+    const first = await (await ctx.request.get(base + start)).text();
+    const bar = /<meta name="apple-mobile-web-app-status-bar-style" content="([^"]*)">/.exec(first);
+    assert.strictEqual(bar && bar[1], 'default', 'the start address ' + start + ' carries the style default');
+    assert(!/black-translucent/.test(first), 'nothing on the start address says black-translucent');
+    await ctx.close();
+  }
+
+  // ---- an icon added before this change, which iOS may keep black-translucent for: a window of 812 on a screen of
+  //      874 with a top inset of 62. The tabs stay inside the window and the place bar is padded by the inset ----
+  {
+    const { ctx, page } = await open({ width: 402, height: 812 }, { standalone: true, width: 402, height: 874 });
+    await safe(page, { t: 62, b: 34 });
+    const f = await page.evaluate(frame);
+    assert.strictEqual(f.home, 'phone', 'an old icon: still the phone case');
+    assert.deepStrictEqual([Math.round(f.place.t), Math.round(f.place.h), Math.round(f.name.t) >= 62], [0, 114, true], 'an old icon: the place bar is 52 under the inset of 62: ' + JSON.stringify(f));
+    assert(f.tabsBottom <= f.win && Math.round(f.foot.b) === f.win, 'an old icon: the tabs and the foot are inside the window: ' + JSON.stringify(f));
+    assert.strictEqual(Math.round(f.foot.b - f.tabsBottom), 34, 'an old icon: the home indicator room under the tabs');
     await ctx.close();
   }
 

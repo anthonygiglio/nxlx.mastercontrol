@@ -29,8 +29,10 @@
 }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--fg); overflow: hidden; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
-/* (the status bar's room of a web app saved to the Home Screen: a bar of the place colour pinned to the top of the
-   window, so iOS shows that colour there and does not blur what is under it; as tall as the safe area, so 0 in a tab) */
+/* (a bar of the place colour over the top safe area, as tall as it: 0 in a tab and, with the status bar style
+   "default", in a Home Screen app on an iPhone, where the place bar is sticky instead (html[data-home="phone"]). It
+   covers a top inset where one is still given: an icon added before J-202 that kept black-translucent, a device
+   with a notch over the page) */
 .nx-sbar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--nx-sa-t); background: var(--ar-clips, var(--ac)); pointer-events: none; }
 html[data-area="library"] .nx-sbar { background: var(--ar-mix, var(--ac)); }
 html[data-area="control"] .nx-sbar { background: var(--ar-room, var(--ac)); }

@@ -1171,8 +1171,9 @@ the strip is 13 px with smaller gaps and the output tile is left out of the Now 
 kept for a screen reader only (Live, FX and Controls and the banks take its line, D167); under 760 what plays has two lines of 16 px. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
-has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
-iOS shows that colour there. The page's status bar style is `default` (J-202): in a Home Screen app on an iPhone the
+has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`), as tall as the top inset, covers any
+top inset that is still given (an icon added before J-202 that kept black-translucent); with `default` that inset is
+0 in a Home Screen app on an iPhone. The status bar style of both pages, the classic one too, is `default` in every look (J-202): in a Home Screen app on an iPhone the
 page then starts under the status bar and the top safe area is 0. (With `black-translucent` iOS gave the page a window
 one status bar shorter than the screen, drew nothing below that window and took no touches there, so the foot could not
 be reached by letting the panel down past it.) iOS blurs the top of a page under the status bar unless a bar is pinned
