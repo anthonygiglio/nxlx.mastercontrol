@@ -29,8 +29,10 @@
 }
 html, body { height: 100%; }
 body { background: var(--bg); color: var(--fg); overflow: hidden; -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
-/* (the status bar's room of a web app saved to the Home Screen: a bar of the place colour pinned to the top of the
-   window, so iOS shows that colour there and does not blur what is under it; as tall as the safe area, so 0 in a tab) */
+/* (a bar of the place colour over the top safe area, as tall as it: 0 in a tab and, with the status bar style
+   "default", in a Home Screen app on an iPhone, where the place bar is sticky instead (html[data-home="phone"]). It
+   covers a top inset where one is still given: an icon added before J-202 that kept black-translucent, a device
+   with a notch over the page) */
 .nx-sbar { position: fixed; z-index: 10; top: 0; left: 0; right: 0; height: var(--nx-sa-t); background: var(--ar-clips, var(--ac)); pointer-events: none; }
 html[data-area="library"] .nx-sbar { background: var(--ar-mix, var(--ac)); }
 html[data-area="control"] .nx-sbar { background: var(--ar-room, var(--ac)); }
@@ -60,11 +62,9 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
   container-type: inline-size; container-name: app;
   /* (pinned to the four edges of the window rather than 100dvh tall: a web app saved to the Home Screen of an iPhone
      gives 100dvh without the status bar, which left a band under the tabs; in Safari the edges are those of the
-     page between its toolbars. The foot is let down by --nx-fill, set by next.js (fillFoot) in a Home Screen app of
-     an iPhone only: there iOS gives the page a window one status bar shorter than the screen and draws it from the top
-     of the screen, so the edge of the window stopped a status bar short of the foot of the screen. Everywhere else it
-     is 0) */
-  position: fixed; top: 0; right: 0; bottom: calc(0px - var(--nx-fill, 0px)); left: 0; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
+     page between its toolbars. In a Home Screen app on an iPhone the panel is laid in the page instead: see
+     html[data-home="phone"] below) */
+  position: fixed; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; min-width: 0; overflow: hidden;
   background: var(--nx-ground); color: var(--nx-text); font: 500 16px/22px var(--nx-sans);
 }
 @supports (color: color-mix(in srgb, red, blue)) {
@@ -742,6 +742,15 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-hold { height: 44px; }
   .nx .nx-tabs button { min-height: 44px; }
 }
+/* -- A web app saved to the Home Screen of an iPhone (html[data-home="phone"], set by next.js on a phone only, J-202).
+      The page starts under the status bar there, and iOS blurs the top of a page under it unless a bar is pinned to
+      the top edge of the page, and then shows that bar's colour behind the clock. So the panel is laid in the page,
+      as tall as the window (which is what the fixed box was), and the place bar is sticky at its top; overflow: clip
+      clips as before without making the panel a scroller, so the place bar sticks to the page itself. Nothing is seen
+      to move; the bar over the status bar's room is not needed (the top safe area is 0 there) -- */
+html[data-home="phone"] .nx { position: relative; top: auto; right: auto; bottom: auto; left: auto; height: 100%; overflow: clip; }
+html[data-home="phone"] .nx-place { position: sticky; top: 0; }
+html[data-home="phone"] .nx-sbar { display: none; }
 /* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
       choice above it keeps its room, so nothing moves when the choice changes -- */
 .nx .nx-row.nx-off { visibility: hidden; }
