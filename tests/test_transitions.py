@@ -443,6 +443,7 @@ class Crossfade(Base):
     def test_from_stopped_a_crossfade_brings_the_clip_up_from_black_over_the_mix_time(self):
         # D173: a pad or a clip started with nothing on the screen popped in at full brightness; there is nothing to
         # blend from, so it fades in from black over the Mix's duration
+        # (the stand-in's player down: a real player that is down refuses the level and the load, see D173)
         for label, empty in (("the player down", lambda: setattr(self.player, "running", False)),
                              ("stopped: the player runs with nothing loaded", lambda: self.player.props.update({"idle-active": True}))):
             self.player.running, self.player.props["idle-active"] = True, False
@@ -518,6 +519,50 @@ class Crossfade(Base):
         with self.assertRaises(ApiError):
             self.api._start_list([os.path.join(self.media, "a.mp4")], "loop", False)
         self.assertEqual(self.player.calls[-1], ("opacity", 255), "a list: the darkening was put back too")
+
+    def two_sources(self, rows, shaders):
+        """The player has two sources, as mctl-render says (Player.sources, sources_state and its mctl-shaders rows)."""
+        self.player.sources = lambda: 2
+        self.player.sources_state = lambda: rows
+        self.player.props["mctl-shaders"] = shaders
+        self.player.props["idle-active"] = True             # source 1: stopped, nothing loaded
+
+    IDLE = [{"source": 1, "idle": True}, {"source": 2, "idle": True}]
+    OFF = [{"source": 1, "slot": 0, "kind": "", "state": "off"}, {"source": 2, "slot": 0, "kind": "", "state": "off"}]
+
+    def darkened(self):
+        names = self.names()
+        return ("opacity", 0) in self.player.calls[:names.index("play")]
+
+    def test_a_clip_on_source_2_is_not_an_empty_screen(self):
+        # the whole output's level would go to 0 under it
+        self.two_sources([{"source": 1, "idle": True}, {"source": 2, "idle": False}], self.OFF)
+        self.play()
+        self.assertFalse(self.darkened(), self.player.calls)
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_a_shader_on_source_2_is_not_an_empty_screen_also_after_the_panel_restarted(self):
+        # the renderer's own rows say so: this process's record (chains.on) is empty after a restart of the service
+        self.assertEqual(self.api.chains.on, {})
+        self.two_sources(self.IDLE, [self.OFF[0], {"source": 2, "slot": 0, "kind": "generator", "state": "on"}])
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_with_both_sources_idle_and_no_generator_the_clip_comes_up_from_black(self):
+        self.two_sources(self.IDLE, self.OFF + [{"source": 2, "slot": 1, "kind": "filter", "state": "on"}])
+        self.play()
+        levels = self.from_black()
+        self.assertTrue(self.darkened())
+        self.assertEqual((levels[0], levels[-1], len(levels)), (0, 255, 1 + 20))
+
+    def test_a_renderer_that_cannot_say_what_source_2_shows_is_taken_to_show_something(self):
+        self.two_sources(self.IDLE, GONE)
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+        self.two_sources(None, self.OFF)
+        del self.player.calls[:]
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
 
     def test_over_a_playing_clip_the_crossfade_is_the_still_as_before(self):
         self.player.props["idle-active"] = False
@@ -2879,6 +2924,26 @@ class LayeredCrossfade(ServerBase):
         # and over the clip that now plays, the next pad is the renderer's crossfade as before
         self.assertEqual(self.api.play({"file": "a.mp4"}, None, "t"), {"playing": "a.mp4"})
         self.assertEqual(self.mpv.log[-1], ("fade", "file", "a.mp4"))
+
+    def test_on_the_new_renderer_a_second_pad_during_the_rise_keeps_the_level_continuous(self):
+        # the review of trans-follow: the second play set the level to full at once while the renderer crossfaded
+        self.mpv.layers = True
+        self.settings.data["mix"] = T.stored("crossfade", 2.0)
+        self.api.control({"action": "stop"}, None, "t")
+        seen, real = [], self.player.opacity
+        self.player.opacity = lambda v: (seen.append(v), real(v))[1]
+        self.api.play({"file": "b.mov"}, None, "t")
+        self.time.sleep(0.4)
+        at = seen[-1]
+        self.assertTrue(0 < at < 200, seen)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertEqual(self.mpv.log[-1], ("fade", "file", "a.mp4"), "over the clip: the renderer's crossfade")
+        self.assertLess(seen[-1], 255, "the level jumped to full at the second pad: %s" % seen)
+        deadline = self.time.monotonic() + 5
+        while self.time.monotonic() < deadline and seen[-1:] != [255]:
+            self.time.sleep(0.01)
+        self.assertEqual(seen[-1], 255)
+        self.assertEqual(seen, sorted(seen), "the rise went on without a jump or a drop: %s" % seen)
 
     def test_on_classic_mpv_the_crossfade_is_the_still_as_before(self):
         self.api.play({"file": "b.mov"}, None, "t")

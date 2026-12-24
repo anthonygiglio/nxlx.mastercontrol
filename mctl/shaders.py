@@ -1581,10 +1581,10 @@ class Engine:
         try:
             return self._show(sid, values, hue, offset, epoch, cut, controls, preset, mark, alive, native, dark)
         finally:
-            if dark.get("darkened") and not dark.get("lit"):
+            if dark.get("token") is not None and not dark.get("lit"):
                 back = getattr(self.api, "_level_back", None)
                 if back is not None:
-                    back(dark.get("mark"))
+                    back(dark["token"])
 
     def _show(self, sid, values, hue, offset, epoch, cut, controls, preset, mark, alive, native, dark):
         """Put a shader on the screen. With `epoch`, only if nothing else was played since (None is returned then).
@@ -1629,7 +1629,9 @@ class Engine:
             fade = self._fade_for(before, sid, cut, native)
             # Nothing on the screen and a timed transition chosen: the shader comes up from black over the Mix's
             # duration (D173), where it had popped in. Only a shader chosen by hand or by a pad (`cut`); Vibes keeps its dip.
-            starter = getattr(self.api, "_black_start", None) if (cut and fade is None) else None
+            # A shader of this engine on the screen (the same one again, from the sliders) is not an empty screen: no
+            # question of the player then.
+            starter = getattr(self.api, "_black_start", None) if (cut and fade is None and before is None) else None
             try:
                 black = starter() if starter else None
             except Exception:
@@ -1658,8 +1660,7 @@ class Engine:
                     with (getattr(player, "_lock", None) or locks.make("player")):
                         try:
                             if black is not None and not (alive is not None and not alive()):
-                                dark["mark"] = level_mark
-                                dark["darkened"] = self.api._darken(level_mark)
+                                dark["token"] = self.api._darken(level_mark)
                             new = None if (alive is not None and not alive()) else \
                                 self._take_screen(player, out, carrier, epoch, fade)
                         except FadeRefused as e:
@@ -1735,7 +1736,8 @@ class Engine:
                     # the shader comes up from black, as a clip does (it has no end and no blend: half the Mix's
                     # duration, the way a dip comes up)
                     dark["lit"] = True
-                    show(level_mark, rise=True, black=black if dark.get("darkened") else None)
+                    token = dark.get("token")
+                    show(level_mark if token is None else token, rise=True, black=black if token is not None else None)
                 else:
                     self.api._apply_opacity(0 if self.api.mix["blackout"] else self.api.mix["opacity"])
             self.api._started_playing()
