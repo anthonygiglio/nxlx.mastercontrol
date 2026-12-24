@@ -1176,7 +1176,7 @@ iOS shows that colour there. In a Home Screen app on an iPhone the window iOS gi
 than the screen while the page is drawn from the top of the screen, which left a band of the page's colour under the
 tabs: there only (`navigator.standalone`, a window as wide as the screen, the missing height equal to the top safe
 area to a pixel) the panel's foot is let down by that height (`--nx-fill`, `fillFoot` in next.js), measured again at
-each resize and turn; everywhere else it is 0. A window under 440 px tall (a phone on its side in Safari, about 300 to
+each resize, turn, pageshow and load; everywhere else it is 0. A window under 440 px tall (a phone on its side in Safari, about 300 to
 393 px under its bars) has smaller bars at every width: the place bar 44 px, the status line 25, the strip's buttons
 and the tabs 44, so at 852 x 300 the open screen has about 157 px where it had 121; a taller window is as before. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
 banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never under 56 px (and, where

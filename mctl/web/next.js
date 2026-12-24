@@ -449,6 +449,8 @@
   fillFoot();
   window.addEventListener('resize', fillFoot);
   window.addEventListener('orientationchange', fillFoot);
+  window.addEventListener('pageshow', fillFoot);       // (iOS may settle the window's height after this ran, with no resize)
+  window.addEventListener('load', fillFoot);
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------
