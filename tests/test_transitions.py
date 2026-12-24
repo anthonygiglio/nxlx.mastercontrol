@@ -10,6 +10,7 @@ import zlib
 
 from mctl import transitions as T
 from mctl.player import PlayerError
+from mctl.api import ApiError
 from tests.test_server import FakePlayer, ServerBase
 
 GONE = object()         # a property the player cannot give: "mpv: property unavailable"
@@ -521,9 +522,9 @@ class Crossfade(Base):
         self.assertEqual(self.player.calls[-1], ("opacity", 255), "a list: the darkening was put back too")
 
     def two_sources(self, rows, shaders):
-        """The player has two sources, as mctl-render says (Player.sources, sources_state and its mctl-shaders rows)."""
+        """The player has two sources, as mctl-render says (Player.sources, its mctl-sources and mctl-shaders rows)."""
         self.player.sources = lambda: 2
-        self.player.sources_state = lambda: rows
+        self.player.props["mctl-sources"] = rows
         self.player.props["mctl-shaders"] = shaders
         self.player.props["idle-active"] = True             # source 1: stopped, nothing loaded
 
@@ -561,6 +562,14 @@ class Crossfade(Base):
         self.assertNotIn(("opacity", 0), self.player.calls)
         self.two_sources(None, self.OFF)
         del self.player.calls[:]
+        self.play()
+        self.assertNotIn(("opacity", 0), self.player.calls)
+
+    def test_a_renderer_that_does_not_answer_for_its_sources_is_taken_to_show_something(self):
+        # the second review: Player.sources_state() stands in a row of Source 1 alone when mctl-sources fails, which read as
+        # "nothing on Source 2" beside good mctl-shaders rows
+        self.two_sources(GONE, self.OFF)
+        self.player.sources_state = lambda: [{"source": 1, "idle": True, "path": None}]
         self.play()
         self.assertNotIn(("opacity", 0), self.player.calls)
 
@@ -1085,6 +1094,117 @@ class Crossfade(Base):
         self.play()
         self.assertNotIn("still", self.names())
         self.assertEqual(self.tr.given_up, "", "only this time")
+
+
+class LiveFromStopped(Base):
+    """D173 addendum: a live source (a stream, the capture input) started from stopped with a timed transition fades in
+    from black, from its first frame; over a picture it is cut to, as before."""
+
+    def setUp(self):
+        super().setUp()
+        self.helper = self.api.capture = Helper(self.rundir)
+        self.settings.data["streams"] = [{"id": "bbbb0001", "name": "Camera", "url": "rtsp://192.168.1.60/live"}]
+        self.api.registry.set_enabled("inputs-srt", True)
+        self.player.running = False
+
+    def stream(self):
+        return self.api.play({"stream": "bbbb0001"}, None, "t")
+
+    def levels(self):
+        return [c[1] for c in self.player.calls if c[0] == "opacity"]
+
+    def capture(self):
+        return self.api.play({"capture": {"device": "video0", "mode": "720p30"}}, None, "t")
+
+    def risen(self, first):
+        import time as clock
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and self.levels()[-1:] != [255]:
+            clock.sleep(0.005)
+        clock.sleep(0.02)
+        names = self.names()
+        self.assertEqual(self.player.calls[0], ("opacity", 0), "darkened before the load: %s" % self.player.calls)
+        levels = [c[1] for c in self.player.calls[names.index(first):] if c[0] == "opacity"]
+        self.assertEqual((levels[-1], len(levels)), (255, 1 + 20), levels)
+        self.assertEqual(levels, sorted(levels))
+        return levels
+
+    def test_from_stopped_a_stream_and_the_capture_input_fade_in_from_black(self):
+        for start, first in ((self.stream, "play"), (self.capture, "play_pipe")):
+            self.player.running = False
+            self.api.fader.cancel()
+            del self.player.calls[:]
+            start()
+            self.risen(first)
+            self.assertNotIn("still", self.names())
+
+    def test_the_rise_waits_for_the_first_frame(self):
+        import time as clock
+        self.player.props.update({"time-pos": 0.0, "seeking": True})            # the pipe or the stream is still opening
+        self.capture()
+        clock.sleep(0.3)
+        self.assertEqual(self.levels()[-1], 0, "the rise began before there was a picture")
+        self.assertEqual(self.api.fader.label, None)
+        self.player.props.update({"time-pos": 0.04, "seeking": False})          # the first frame
+        self.risen("play_pipe")
+
+    def test_a_live_source_that_never_shows_a_frame_still_gets_its_level_back(self):
+        import time as clock
+        self.api.FIRST_FRAME_WAIT = 0.3
+        self.player.props.update({"time-pos": 0.0, "seeking": True})
+        self.stream()
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and self.levels()[-1:] != [255]:
+            clock.sleep(0.01)
+        self.assertEqual(self.levels()[-1], 255)
+
+    def test_a_wish_for_the_level_while_it_waits_for_the_first_frame_stands(self):
+        import time as clock
+        for label, wish, level in (("Blackout", lambda: self.api.blackout({"on": True}, None, "t"), 0),
+                                   ("the Opacity slider", lambda: self.api.control({"action": "opacity", "value": 40}, None, "t"), 102)):
+            self.api.mix.update(blackout=False, opacity=100)
+            self.api.fader.cancel()
+            self.player.running = False
+            self.player.props.update({"time-pos": 0.0, "seeking": True})
+            del self.player.calls[:]
+            self.capture()
+            wish()
+            self.player.props.update({"time-pos": 0.04, "seeking": False})
+            clock.sleep(0.3)
+            self.assertEqual(self.levels()[-1], level, label)
+            self.assertIsNone(self.api.fader.label, label)
+
+    def test_a_live_source_that_does_not_start_leaves_the_level_where_the_mix_has_it(self):
+        from mctl import capture as capture_mod
+
+        def broken(device, mode):
+            raise capture_mod.CaptureError("no such device")
+        self.helper.start = broken
+        with self.assertRaises(ApiError):
+            self.capture()
+        self.assertEqual(self.player.calls[0], ("opacity", 0))
+        self.assertEqual(self.levels()[-1], 255, "a capture card that is not there left the screen dark")
+        self.player.running = False
+        self.player.fail.add("play")
+        del self.player.calls[:]
+        with self.assertRaises(ApiError):
+            self.stream()
+        self.assertEqual(self.levels()[-1], 255, "a stream that does not open left the screen dark")
+
+    def test_over_a_picture_a_live_source_is_still_cut_to(self):
+        self.player.running = True
+        self.player.props["idle-active"] = False
+        for start in (self.stream, self.capture):
+            del self.player.calls[:]
+            start()
+            self.assertNotIn(("opacity", 0), self.player.calls)
+            self.assertNotIn("still", self.names())
+
+    def test_a_cut_from_stopped_is_still_a_cut_for_a_live_source(self):
+        self.settings.data["mix"] = {"transition": "cut", "duration": 1.0}
+        self.stream()
+        self.assertEqual([n for n in self.names() if n != "speed"], ["play", "opacity"])
+        self.assertEqual(self.levels(), [255])
 
 
 class Moves(Base):

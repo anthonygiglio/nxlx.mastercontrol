@@ -973,6 +973,45 @@ class NdiApiTest(ServerBase):
         pl = self.call("GET", "/api/status", token=self.full)[1]["player"]
         self.assertEqual((pl["path"], pl["ndi"]), (None, "RESOLUME (Output)"))     # the pipe's path is never shown
 
+    def levels(self):
+        return [c[1] for c in self.player.calls if c[0] == "opacity"]
+
+    def test_from_stopped_with_a_crossfade_the_source_comes_up_from_black(self):
+        # D173 addendum: a live source started from stopped fades in as a clip does
+        import time as clock
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.enable()
+        self.lib.frames.put(frame(64, 16))
+        self.assertEqual(self.call("POST", "/api/play", {"ndi": self.rid}, token=self.full)[0], 200)
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and not (self.api.fader.label is None and len(self.levels()) > 2):
+            clock.sleep(0.02)
+        levels = self.levels()
+        self.assertEqual(levels[0], 0, levels)
+        self.assertEqual(levels, sorted(levels), levels)
+        self.assertGreater(len(levels), 2, "it was cut to: %s" % levels)
+        self.assertEqual(levels[-1], max(levels))
+
+    def test_from_stopped_a_source_that_sends_no_picture_leaves_the_level_alone(self):
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.enable()
+        self.assertEqual(self.call("POST", "/api/play", {"ndi": self.rid}, token=self.full)[0], 409)
+        self.assertNotIn(0, self.levels())
+
+    def test_from_stopped_a_load_that_fails_after_the_level_went_to_0_gives_it_back(self):
+        from mctl.player import PlayerError
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.enable()
+        self.lib.frames.put(frame(64, 16))
+
+        def broken(*a, **k):
+            raise PlayerError("the player did not answer")
+        self.player.play_pipe = broken
+        self.assertIn(self.call("POST", "/api/play", {"ndi": self.rid}, token=self.full)[0], (409, 503))
+        levels = self.levels()
+        self.assertEqual(levels[0], 0, levels)
+        self.assertGreater(levels[-1], 0, "the screen was left dark: %s" % levels)
+
     def test_play_takes_an_id_and_nothing_else_and_view_may_not(self):
         self.enable()
         for bad in ("RESOLUME (Output)", "192.168.0.20:5961", self.rid + "\n", "../../etc/passwd", None, 5, {"name": "x"}, [self.rid], "f" * 12):
