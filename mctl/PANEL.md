@@ -1147,7 +1147,7 @@ Setup:
     picked then; `POST /api/fleet/allow` `n`, `epoch`, `typed`) and, for removals another node sent, Allow again
     everything it removed (`POST /api/fleet/allow/by` `by`, asked). Then Render nodes (`#nxotrender`,
     `/#classic=render`) and Nodes in step (`#nxotsync`, `/#classic=sync`), their classic pages.
-- **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
+- **Transport strip** (`#nxstrip`, over the tabs at every width; its four buttons are one width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
   a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
@@ -1172,12 +1172,17 @@ the strip is 13 px with smaller gaps and the output tile is left out of the Now 
 kept for a screen reader only (Live, FX and Controls and the banks take its line, D167); under 760 what plays has two lines of 16 px. The panel is pinned to the window's four edges (not 100dvh: a Home Screen app on an
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
-has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
-iOS shows that colour there. In a Home Screen app on an iPhone the window iOS gives the page is one status bar shorter
-than the screen while the page is drawn from the top of the screen, which left a band of the page's colour under the
-tabs: there only (`navigator.standalone`, a window as wide as the screen, the missing height equal to the top safe
-area to a pixel) the panel's foot is let down by that height (`--nx-fill`, `fillFoot` in next.js), measured again at
-each resize, turn, pageshow and load; everywhere else it is 0. A window under 440 px tall (a phone on its side in Safari, about 300 to
+has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`), as tall as the top inset, covers any
+top inset that is still given (an icon added before J-202 that kept black-translucent); with `default` that inset is
+0 in a Home Screen app on an iPhone. The status bar style of both pages, the classic one too, is `default` in every look (J-202): in a Home Screen app on an iPhone the
+page then starts under the status bar and the top safe area is 0. (With `black-translucent` iOS gave the page a window
+one status bar shorter than the screen, drew nothing below that window and took no touches there, so the foot could not
+be reached by letting the panel down past it.) iOS blurs the top of a page under the status bar unless a bar is pinned
+to the top edge of the page, so in a Home Screen app on a phone (`navigator.standalone` and a screen under 500 px on its
+short side; next.js sets `html[data-home="phone"]`) the panel is laid in the page, as tall as the window, with
+`overflow: clip`, and the place bar is `position: sticky` at its top; an iPad, Safari, Android and computers keep the
+fixed box. An offset iOS leaves on the page there (after a turn) is put back to the top, except while a field is typed
+in. A window under 440 px tall (a phone on its side in Safari, about 300 to
 393 px under its bars) has smaller bars at every width: the place bar 44 px, the status line 25, the strip's buttons
 and the tabs 44, so at 852 x 300 the open screen has about 157 px where it had 121; a taller window is as before. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
 banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never under 56 px (and, where

@@ -173,23 +173,24 @@ class PageHeadTest(RealPanel):
         self.assertEqual(page.meta["mobile-web-app-capable"], ["yes"])
         self.assertEqual(page.meta["apple-mobile-web-app-title"], ["NXLX"])
         self.assertEqual(page.meta["application-name"], ["NXLX"])
-        self.assertIn(page.meta["apple-mobile-web-app-status-bar-style"][0], ("black-translucent", "default"))
+        self.assertEqual(page.meta["apple-mobile-web-app-status-bar-style"], ["default"])
         self.assertEqual([l["href"] for l in page.links["manifest"]], [webapp.PATH])
         self.assertEqual([l["href"] for l in page.links["apple-touch-icon"]], ["/apple-touch-icon.png"])
         self.assertIn("viewport-fit=cover", page.meta["viewport"][0])
 
-    def test_the_bar_colour_follows_the_look_and_the_status_bar_the_brightness(self):
+    def test_the_bar_colour_follows_the_look_and_the_status_bar_is_default_in_every_look(self):
+        # "default" in every look, dark ones too (J-202): the address a Home Screen app opens (/, the start_url) must
+        # not carry black-translucent, or the app keeps it whichever page it then goes to
         looks = themes.load_themes()
-        seen = set()
         for name, theme in sorted(looks.items()):
             self.look(name)
-            page, _ = self.head()
-            bg = theme["tokens"]["bg"].lower()
-            self.assertEqual(page.meta["theme-color"], [bg], name)
-            want = "black-translucent" if webapp.is_dark(bg) else "default"
-            self.assertEqual(page.meta["apple-mobile-web-app-status-bar-style"], [want], name)
-            seen.add(want)
-        self.assertEqual(seen, {"black-translucent", "default"})           # the looks include a light one
+            for path in ("/", "/next.html"):
+                r, body = self.fetch(path)
+                self.assertEqual(r.status, 200)
+                page = Head(body.decode("utf-8"))
+                self.assertEqual(page.meta["theme-color"], [theme["tokens"]["bg"].lower()], name + " " + path)
+                self.assertEqual(page.meta["apple-mobile-web-app-status-bar-style"], ["default"], name + " " + path)
+                self.assertNotIn(b"black-translucent", body, name + " " + path)
 
 
 class NightLookTest(RealPanel):
