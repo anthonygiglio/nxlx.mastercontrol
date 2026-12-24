@@ -750,8 +750,20 @@ class Api:
         return out
 
     def pair(self, body, device, client):
+        box = getattr(self, "https", None)
+        # (plain http while owner access is https-only: the PIN is not taken here. A 6-digit PIN looks like a code, so
+        # it reaches the node; the right one is then replaced at once, D173, and the answer names the https address)
+        pin_here = box is None or box.pin_allowed(getattr(self.request, "secure", False))
         try:
-            token, dev = self.auth.pair(str(body.get("pin", "")), str(body.get("name", "device")), client)
+            token, dev = self.auth.pair(str(body.get("pin", "")), str(body.get("name", "device")), client, pin_here=pin_here)
+        except auth_mod.PinNotHere as e:
+            self.event("signin", "A sign-in was refused: the PIN came over plain http. The node made a new PIN.", who=client)
+            self.log("nxlx-web: the owner PIN came over plain http from %s while owner access is https-only; a new PIN was made" % client)
+            if self.on_pin:
+                self.on_pin(self.auth.current_pin)
+            err = ApiError(403, "%s: open %s and pair there with the new PIN" % (e, box.https_address()))
+            err.extra = {"https": box.https_address(), "pin_replaced": True}
+            raise err
         except auth_mod.TooManyDevices as e:
             self.event("signin", "A sign-in was refused: too many devices are paired.", who=client)
             raise ApiError(409, str(e))

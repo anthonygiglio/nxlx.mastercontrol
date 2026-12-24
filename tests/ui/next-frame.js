@@ -16,7 +16,7 @@
 // another node is a link to its https address only when its address passes the checks; Stop and Blackout need a
 // hold and say so on a tap; Pause is Play while paused; the fade button follows the node; a device that only
 // watches can press nothing on the strip; no press moves the page; nothing is wider than the panel at 320, 390, 820
-// and 1440; a device that is not paired is sent to the classic panel; a node that cannot be reached is said, the
+// and 1440; a device that is not paired gets the Connect screen; a node that cannot be reached is said, the
 // node button drops its word, and the line is cleared when the node is back; a refusal of the first status is
 // said; Pause says what the node did, not what the button showed; a hold that the browser cancels does nothing;
 // a question for the new page that never ends opens the classic panel; and none of it breaks the page's policy.
@@ -444,14 +444,15 @@ async function check(o) {
       await says('Ready.');
     }
 
-    // -- a device that is not paired is sent to the classic panel, which has the way in --
+    // -- a device that is not paired gets the Connect screen here (D173; next-connect.js has the rest of it) --
     {
       const fresh = await browser.newContext({ viewport: { width: 390, height: 844 } });
       const pg = await fresh.newPage();
       watch(pg, 'a device that is not paired');
       await pg.goto(base + '/next.html');
-      await pg.waitForURL(onClassic);
-      await pg.waitForSelector('.pin');
+      await pg.waitForSelector('#nxconnect:not([hidden])');
+      assert.strictEqual(new URL(pg.url()).pathname, '/next.html', 'it stays on the new panel');
+      assert.strictEqual(await pg.textContent('#nxname'), 'Connect');
       await fresh.close();
     }
     const csp = problems.filter((t) => /Content Security Policy|Refused to/i.test(t));

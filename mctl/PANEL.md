@@ -102,8 +102,9 @@ float over the page and a 1440 window is a 1440 panel. A Figma frame has no scro
 
 Built once by `render()` and `chrome()` in `app.js`:
 
-- **Pairing screen** (no device yet): "Connect to your box". A 6-digit field for a guest or operator code (`#joincode`)
-  with "Join with code"; a name for the device (`#devname`); four PIN boxes with "Pair with PIN"; "I have a recovery
+- **Pairing screen** (no device yet): "Connect to your box". A 6-digit field for a guest or operator code or the Owner PIN
+  (`#joincode`, D173) with "Join with code"; a name for the device (`#devname`); four boxes for an older 4 digit PIN
+  with "Pair with PIN"; "I have a recovery
   code" (folded, D81; a 12-character field and "Pair with recovery code", or a link to https:// when the box takes owner
   codes over https only); "Locked out?" (a fold that names every way back in). Calls `POST /api/pair`; a wrong code or
   PIN is said in the message line, with "Try again in N seconds" when the box is holding off. A QR code puts the code or
@@ -680,6 +681,24 @@ Setup:
   question laid over the rows stands over an error. A new answer is written again even when its words are the same,
   so a screen reader says it again; the FX popup's line (`#nxfxmsg`) is laid over the list already, on two lines so
   the list's first row stays in sight. The words are in the line's span (`.nx-said`); the line keeps its room.
+- **Connect** (`#nxconnect`, D173): a device that is not paired gets this screen in the page itself (it went to the
+  classic panel before). The place bar says Connect and the node's name (`#nxcnode`: the name the page was opened
+  with, without `.local`), on Setup's colour; the status line, the tabs, the node button and the strip are not there.
+  One code of 6 boxes (`#nxcode`): a guest or Operator code or the Owner PIN, the same field for every role; "Device
+  name" (`#nxdevname`, iPhone, iPad, Android phone, Android tablet, Mac, Windows PC or Device from the browser); one
+  Connect button; the message line (`#nxconnectmsg`) under it keeps the room of four lines, so a wrong code ("That code
+  is wrong or has expired."), "Too many tries. Try again in N seconds." or the PIN refused over http:// moves nothing.
+  `POST /api/pair {pin, name, tz}` as the classic panel; then "Connected as Owner." (Operator, Guest) and the panel
+  opens on its tab. A QR code fills the boxes (`#code=` or `#pin=` in the address, removed at once; also through the
+  classic panel when this browser chose the new one). In a saved app's window the line of D151 says why it asks again.
+  **Locked out?** opens a popup from the top over the whole window (`#nxlocked`, the back key closes it): a recovery
+  code (12 characters, XXXX-XXXX-XXXX, never 0 O 1 I L), an older 4 digit PIN (4 boxes), and the other ways in (the USB
+  stick with `nxlx-recover`, `sudo nxlx-pin`, a factory reset). Both fields wait for hello (a box of their own height,
+  so nothing moves); when owner access is https-only and the page is on http:// the fields are not there and the secure
+  address is (a link), and nothing is sent. A 6 digit PIN typed over http:// in that case reaches the node, which
+  refuses it and makes a new one (D79 kept: the PIN that crossed the network in the clear is dead); the line says so
+  with the address. Through the support tunnel the page goes to the classic panel's Remote support. There is no "Ask
+  to join" yet.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
   and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never

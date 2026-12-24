@@ -84,7 +84,8 @@ class NextFilesTest(unittest.TestCase):
         self.assertIn(module, asked)
         self.assertIn(("POST", api_mod.Api.MODULE_ROUTE), {(m, p) for m, p in routes} | {("POST", "/api/modules/*")})
         asked.discard(module)
-        self.assertEqual(asked, {("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
+        self.assertEqual(asked, {("GET", "/api/hello"), ("POST", "/api/pair"),       # (Connect, D173)
+                                 ("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),
                                  ("POST", "/api/control"), ("POST", "/api/fade"), ("POST", "/api/blackout"),
                                  # Play, Live: the pads, their sources, the transition (the volume is /api/control)
                                  ("GET", "/api/pads"), ("POST", "/api/pads"), ("POST", "/api/play"), ("POST", "/api/mix"),
@@ -212,9 +213,11 @@ class NextFilesTest(unittest.TestCase):
         # (and an NDI address, group or discovery server to add on Inputs, D170: the node does not know it before it asks)
         # (and the name a mapping is saved as, and another node's fingerprint typed back as read on that node, D172: the
         # check is the person's reading, so it is never filled in from the node's answer)
-        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxintext",
+        # (and on Connect, D173: the device's name and a recovery code, which only the person has)
+        self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxdevname", "nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxintext",
                                                                                  "nxmpname", "nxotprint", "nxotallowprint", "nxitemname",
-                                                                                 "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname"])
+                                                                                 "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname",
+                                                                                 "nxreccode"])
         self.assertEqual(re.findall(r'<input type="password"[^>]* id="(\w+)"', text), ["nxnetpass", "nxpjpw"])
         for row in ("nxitemnamerow", "nxitemask"):
             self.assertRegex(item, r'id="%s"[^>]* hidden>' % row)

@@ -153,14 +153,15 @@ function startServer(env) {          // env: more for the harness's environment 
     // Connect screen
     await page.waitForSelector('.pin');
     if (shots) await page.screenshot({ path: path.join(shots, '1-connect.png') });
-    // wrong PIN first
-    const wrong = info.pin === '0000' ? '1111' : '0000';
-    for (let i = 0; i < 4; i++) await page.fill(`input[aria-label="PIN digit ${i + 1}"]`, wrong[i]);
-    await page.click('#pairbtn');
-    await page.waitForFunction(() => /Wrong PIN/.test(document.getElementById('msg').textContent));
+    // wrong PIN first. A new PIN has 6 digits (D173) and goes in the code field, as every code of 6 digits does
+    assert.strictEqual(info.pin.length, 6, 'a new PIN has 6 digits');
+    const wrong = info.pin === '000000' ? '111111' : '000000';
+    await page.fill('#joincode', wrong);
+    await page.click('#joinbtn');
+    await page.waitForFunction(() => /That code is wrong/.test(document.getElementById('msg').textContent));
     // right PIN
-    for (let i = 0; i < 4; i++) await page.fill(`input[aria-label="PIN digit ${i + 1}"]`, info.pin[i]);
-    await page.click('#pairbtn');
+    await page.fill('#joincode', info.pin);
+    await page.click('#joinbtn');
     await page.waitForSelector('#nowscreen');
     assert.strictEqual(await at(page), 'now/now', 'the owner starts on Now');
     assert.strictEqual(await page.evaluate(() => document.documentElement.getAttribute('data-tone')), 'dark', 'the root says the look is dark (Dark stage), for what is drawn in shade');
@@ -3860,8 +3861,8 @@ function startServer(env) {          // env: more for the harness's environment 
       tzPage.on('request', (r) => { if (r.method() === 'POST' && /\/api\/pair$/.test(r.url())) pairs.push(r.postDataJSON()); });
       await tzPage.goto(base);
       await tzPage.waitForSelector('.pin');
-      for (let i = 0; i < 4; i++) await tzPage.fill(`input[aria-label="PIN digit ${i + 1}"]`, info.pin[i]);
-      await tzPage.click('#pairbtn');
+      await tzPage.fill('#joincode', info.pin);
+      await tzPage.click('#joinbtn');
       await tzPage.waitForSelector('#tzprompt');
       assert.strictEqual(pairs.length, 1);
       assert.strictEqual(pairs[0].tz, 'America/Regina', 'the pairing carries the browser\'s own zone');
@@ -3934,9 +3935,8 @@ function startServer(env) {          // env: more for the harness's environment 
     assert.strictEqual(await onHttp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'the https hint fits at 320');
     // the same after Log out (review of #122, second read): the pairing screen reached from inside the panel asks the
     // box afresh, so the field is withheld there too (hello stubbed on this context as above)
-    const pins = await onHttp.$$('input.pin');
-    for (let i = 0; i < 4; i++) await pins[i].fill(info.pin[i]);
-    await onHttp.click('#pairbtn');
+    await onHttp.fill('#joincode', info.pin);
+    await onHttp.click('#joinbtn');
     await onHttp.waitForSelector('#nowscreen');
     await go(onHttp, 'setup/index');                                 // an owner logs out under People and codes (a guest's Log out is on About and power)
     await onHttp.click(rowOf('People and codes'));

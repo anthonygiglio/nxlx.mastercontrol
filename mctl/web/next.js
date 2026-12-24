@@ -6,7 +6,8 @@
 // Play's FX page (the slots, their popup and the Strobe; D160), Play's Controls page (the controls of the shader that
 // plays, its presets and Audio-reactive; D167), the Library (D159), Control (D161) and Setup (D162):
 // Basics and Advanced in plain view, every Basics row a page here (D162, D163), and every Advanced row (D169, D170,
-// D172); a row inside a page opens a page of the classic panel for one visit, for what is rare or drawn by hand.
+// D172); a row inside a page opens a page of the classic panel for one visit, for what is rare or drawn by hand. A
+// device that is not paired gets the Connect screen here (D173): one 6 digit code for every role.
 //
 // No route here is new to the node. Every call is one the classic panel makes (the status has two fields more, D157,
 // and the build of the panel's files, D168):
@@ -118,10 +119,12 @@
   }
 
   // ---- the node -------------------------------------------------------------
-  function toClassic() {                   // this device is not signed in here: the classic panel has the way in
-    if (S.leaving) return;
-    S.leaving = true;
-    location.replace('/');
+  // This device is not signed in here: the Connect screen is the way in (D173). One that was signed in on this page
+  // (it logged out, or an Owner removed it) loads the page again, so nothing of the session is left under the screen.
+  function notPaired() {
+    if (S.leaving || S.connect) return;
+    if (S.status) { S.leaving = true; location.replace('/next.html'); return; }
+    showConnect();
   }
   // Every request has a number in the order it is sent; S.changed is the number of the last change (a POST). A status
   // asked for before it may hold what the node had before the change, so poll() leaves such an answer out.
@@ -135,6 +138,8 @@
   // NET.out: the requests out now, but the status poll's (a new release waits for none to be out, D168)
   var NET = { out: 0 };
   function api(method, path, body, ms, keep) {
+    // (on the Connect screen only the way in is asked; the timers of the panel ask nothing until it is paired)
+    if (S.connect && path !== '/api/hello' && path !== '/api/pair') return Promise.resolve({ ok: false, status: 401, data: {} });
     var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
     var counted = !(method === 'GET' && path === '/api/status'), done = false;
@@ -159,7 +164,7 @@
         // back: whatever the line said about the lost connection (the away words, or a press that found no node) is
         // replaced, and the node button gets its word back
         if (S.away) { S.away = false; S.backAt = ++heard; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
-        if (r.status === 401) toClassic();
+        if (r.status === 401) notPaired();
         return { ok: r.ok, status: r.status, data: data || {} };
       });
     }, function () {
@@ -264,7 +269,7 @@
   // is made when that one has answered, so an older answer never lands after a newer one.
   var polling = false, pollAgain = false, pollSaid = '';
   function poll() {
-    if (document.visibilityState === 'hidden' || S.leaving) return Promise.resolve();
+    if (document.visibilityState === 'hidden' || S.leaving || S.connect) return Promise.resolve();
     if (polling) { pollAgain = true; return Promise.resolve(); }
     polling = true;
     var mine = asked + 1;                  // the number api() gives this request
@@ -276,7 +281,7 @@
       if (mine < S.changed) return;
       if (!r.ok) {
         // before the first answer the node's refusal is said (a node that is starting, an address it does not take):
-        // the line must not stay on "Connecting". Not paired is on its way to the classic panel; no connection has its own words.
+        // the line must not stay on "Connecting". Not paired has the Connect screen; no connection has its own words.
         if (!S.status && r.status !== 401 && r.status !== 0) { pollSaid = sentence(r.data.error || 'The node did not answer as expected (' + r.status + ')'); say(pollSaid, true, true); }
         return;
       }
@@ -1178,7 +1183,7 @@
     return api('GET', '/api/pads').then(function (r) {
       padsAsked = false;
       if (r.ok) { P.failed = false; padsGot(r.data); }
-      else if (r.status !== 401) { P.failed = true; P.failedAt = ++heard; }     // (401: on its way to the classic panel)
+      else if (r.status !== 401) { P.failed = true; P.failedAt = ++heard; }     // (401: not paired, the Connect screen is on its way)
       drawPads();
       if (L.item) drawItem();             // the menus of Add to a pad
     });
@@ -2984,7 +2989,7 @@
       xhr.onload = function () {
         var reply = {};
         try { reply = JSON.parse(xhr.responseText); } catch (e) { /* no words from the node */ }
-        if (xhr.status === 401) toClassic();
+        if (xhr.status === 401) notPaired();
         resolve(xhr.status === 200 ? null : String(reply.error || 'refused (' + xhr.status + ')'));
       };
       xhr.onerror = function () { resolve('the connection was lost'); };
@@ -4863,7 +4868,7 @@
     me.push(actRow({ key: 'sy-out', name: String(dev.name || 'This device'), line: roleWord(dev.role) + (dev.remote ? ', remote support' : ''),
       btn: owner ? null : 'Log out', id: 'nxsyout', busy: !!T.busy.logout, press: function () {
         setAsk({ key: 'sy-out', what: 'Log out on this device?', why: 'The node forgets it. A code, a link or the PIN lets it in again.', yes: 'Log out', keep: 'Stay', no: 'You are still signed in.', from: 'nxsyout', line: 'sy' }, function () {
-          setSend('logout', '/api/logout', {}, 'sy', function () { setTimeout(toClassic, 300); return ['Logged out.']; });
+          setSend('logout', '/api/logout', {}, 'sy', function () { setTimeout(notPaired, 300); return ['Logged out.']; });
         });
       } }));
     fill($('nxsydevice'), me, JSON.stringify([dev.name, dev.role, dev.remote, owner, T.ask && T.ask.q.key, T.busy.logout]));
@@ -7378,7 +7383,7 @@
   // and on loading the page, the steps are made to match what is open (hsync), so the key never has a step that
   // does nothing.
   var SHEET_CLOSE = { nxnodes: 'nxnodesclose', nxpadsheet: 'nxpadcancel', nxitem: 'nxitemclose', nxfxsheet: 'nxfxclose', nxstrobesheet: 'nxstrobeclose', nxshsound: 'nxshsoundclose',
-    nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel' };
+    nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel', nxlocked: 'nxlockedclose' };
   var H = { skip: 0, then: [], restore: null, order: [], gen: 0 };
   function hst() { var s = history.state; return s && s.nx ? s : { nx: 1, page: null, open: [] }; }
   function hput(st, push, url) { try { history[push ? 'pushState' : 'replaceState'](st, '', url || location.href); } catch (e) { /* the steps are as they were */ } }
@@ -7442,6 +7447,212 @@
   });
   // (loaded again, with a step for a popup that is not open now: back to the step of the page)
   (function () { var st = history.state; if (st && st.nx && st.page) H.restore = st.page; if (st && st.nx && (st.open || []).length) hsync(); })();
+
+  // ---- Connect (D173) ------------------------------------------------------------------
+  // The screen of a device that is not paired: one code of 6 digits for every role, a name for the device and one
+  // button. The node knows the role from the code (POST /api/pair {pin, name, tz}, the classic panel's own call) and
+  // the answer says it: "Connected as Owner.", then the panel opens. Under "Locked out?": a recovery code (D81), an
+  // older 4 digit PIN, and the other ways in. GET /api/hello says whether owner codes are https-only (D79): over
+  // http:// those two fields are not offered then, as nothing typed there may cross the network in the clear. A
+  // 6 digit PIN cannot be told from a guest's code before it is sent: the node replaces one that came over http://
+  // and the answer names the secure address. A code in the address (#code= or #pin=, from a scanned QR code) is
+  // put in its boxes and taken out of the address at once. In a window of a saved app, the line of D151 says why it
+  // asks again. Support through the tunnel signs in on the classic panel, which has its screen.
+  var CN = { hello: null, httpsOnly: false, busy: false, scanned: null, code: null, old: null };
+  var APP_NOTE = 'This app keeps its own sign-in, apart from the browser it was saved from, so it asks once more. Type the code or the PIN shown on the node\'s screen. (A QR code scanned with the camera opens the browser, not this app.)';
+  (function () {
+    var m = /^#(code|pin)=([0-9]{4}|[0-9]{6})$/.exec(location.hash || '');
+    if (!m) return;
+    CN.scanned = { kind: m[1], value: m[2] };
+    try { history.replaceState(null, '', location.pathname); } catch (e) { /* the address keeps it */ }
+  })();
+  // the name a device is given unless it is changed, from what its browser says it is
+  function deviceName() {
+    var ua = navigator.userAgent || '', touch = navigator.maxTouchPoints || 0;
+    if (/iPhone|iPod/.test(ua)) return 'iPhone';
+    if (/iPad/.test(ua) || (/Macintosh/.test(ua) && touch > 1)) return 'iPad';      // (an iPad says it is a Mac with a touch screen)
+    if (/Android/.test(ua)) return /Mobile/.test(ua) ? 'Android phone' : 'Android tablet';
+    if (/Macintosh|Mac OS X/.test(ua)) return 'Mac';
+    if (/Windows/.test(ua)) return 'Windows PC';
+    return 'Device';
+  }
+  function inApp() {
+    try {
+      return navigator.standalone === true || ['standalone', 'fullscreen', 'minimal-ui'].some(function (m) { return window.matchMedia('(display-mode: ' + m + ')').matches; });
+    } catch (e) { return false; }
+  }
+  function zone() { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } }
+  function hostWord() { return String(location.hostname || '').replace(/\.local\.?$/i, '') || 'This node'; }
+  // a line of words and links: [text, {href}, text]; its whole in its title
+  function cSay(line, parts, isErr) {
+    parts = Array.isArray(parts) ? parts : [parts || ''];
+    line.textContent = '';
+    parts.forEach(function (p) {
+      if (p && typeof p === 'object') line.appendChild(el('a', null, p.href, { href: p.href }));
+      else if (p) line.appendChild(document.createTextNode(String(p)));
+    });
+    var t = line.textContent;
+    if (line.title !== t) line.title = t;
+    line.classList.toggle('nx-err', !!isErr && !!t);
+  }
+  // boxes of one digit each: a digit typed moves on, Backspace goes back, a paste or an autofilled code fills them all
+  function digitBoxes(box, n, label, submit) {
+    var ins = [];
+    function spread(from, text) {
+      var ds = String(text || '').replace(/\D/g, '').split(''), k = from;
+      ds.forEach(function (d) { if (k < n) ins[k++].value = d; });
+      (ins[Math.min(k, n - 1)] || ins[0]).focus();
+    }
+    for (var i = 0; i < n; i++) {
+      (function (j) {
+        var d = el('input', null, null, { type: 'text', inputmode: 'numeric', pattern: '[0-9]*', maxlength: String(n), autocomplete: j === 0 ? 'one-time-code' : 'off',
+          spellcheck: 'false', 'aria-label': label + ', digit ' + (j + 1) + ' of ' + n, id: box.id + '-' + (j + 1) });
+        d.addEventListener('focus', function () { try { d.select(); } catch (e) { /* nothing to select */ } });
+        d.addEventListener('input', function () {
+          var v = d.value.replace(/\D/g, '');
+          if (v.length > 1) { d.value = ''; spread(j, v); return; }
+          d.value = v;
+          if (v && ins[j + 1]) ins[j + 1].focus();
+        });
+        d.addEventListener('keydown', function (e) {
+          if (e.key === 'Backspace' && !d.value && ins[j - 1]) { e.preventDefault(); ins[j - 1].value = ''; ins[j - 1].focus(); }
+          else if (e.key === 'ArrowLeft' && ins[j - 1]) { e.preventDefault(); ins[j - 1].focus(); }
+          else if (e.key === 'ArrowRight' && ins[j + 1]) { e.preventDefault(); ins[j + 1].focus(); }
+          else if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        });
+        d.addEventListener('paste', function (e) {
+          var t = (e.clipboardData && e.clipboardData.getData('text')) || '';
+          if (!/\d/.test(t)) return;
+          e.preventDefault();
+          spread(j, t);
+        });
+        ins.push(d);
+        box.appendChild(d);
+      })(i);
+    }
+    return {
+      value: function () { return ins.map(function (d) { return d.value; }).join(''); },
+      set: function (t) { ins.forEach(function (d) { d.value = ''; }); String(t || '').split('').forEach(function (c, k) { if (ins[k]) ins[k].value = c; }); },
+      focus: function () { var e = ins.filter(function (d) { return !d.value; })[0] || ins[n - 1]; e.focus(); },
+      disable: function (b) { ins.forEach(function (d) { d.disabled = b; }); }
+    };
+  }
+  function httpsLink() { return { href: String(CN.hello && CN.hello.https || '') }; }
+  // what an answer that is not a pairing is said as (kind: code, recovery or old)
+  function cWhy(r, kind) {
+    if (r.status === 0) return NO_NODE + '.';
+    if (r.status === 429 || r.data.retry_after) return 'Too many tries. Try again in ' + (r.data.retry_after || 60) + ' seconds.';
+    if (r.status === 403 && r.data.https) {
+      if (r.data.pin_replaced) return ['This node takes the Owner PIN over https:// only. That PIN crossed the network in the clear, so the node made a new one. Use the new one at ', { href: String(r.data.https) }, '.'];
+      return ['This node pairs an Owner over https:// only. Open ', { href: String(r.data.https) }, ' and use the code there.'];
+    }
+    if (r.status === 403) return kind === 'recovery' ? 'That recovery code is wrong or was used already.' : kind === 'old' ? 'That PIN is wrong.' : 'That code is wrong or has expired.';
+    return (sentence(r.data.error || 'Could not connect') + '.').replace(/\.\.$/, '.');
+  }
+  function cBusy(b) {
+    CN.busy = b;
+    ['nxconnectgo', 'nxrecgo', 'nxoldgo'].forEach(function (id) { $(id).disabled = b; });
+    CN.code.disable(b); CN.old.disable(b);
+  }
+  function cJoin(secret, kind, line) {
+    if (CN.busy) return;
+    cBusy(true);
+    cSay(line, 'Connecting...');
+    var name = $('nxdevname').value.trim() || deviceName();
+    api('POST', '/api/pair', { pin: secret, name: name, tz: zone() }, 15000).then(function (r) {
+      if (!r.ok || !r.data.device) { cBusy(false); cSay(line, cWhy(r, kind), true); return; }
+      var said = 'Connected as ' + roleWord(r.data.device.role) + '.';
+      cSay(line, said + ' Opening the panel.');
+      setTimeout(function () { cOpen(said, r.data.timezone); }, 900);
+    });
+  }
+  function cGo() {
+    var v = CN.code.value();
+    if (v.length !== 6) { cSay($('nxconnectmsg'), 'Type the 6 digit code.', true); CN.code.focus(); return; }
+    cJoin(v, 'code', $('nxconnectmsg'));
+  }
+  function recGo() {
+    var line = $('nxlockedmsg'), typed = $('nxreccode').value, bare = typed.replace(/[-\s]/g, '');
+    if (CN.httpsOnly || !CN.hello) return;          // (the field is not offered then; nothing is sent)
+    if (bare.length !== 12) { cSay(line, 'Type the 12 character code from your paper, like XXXX-XXXX-XXXX.', true); return; }
+    // the alphabet has no 0, O, 1, I or L: a code with one was misread, and the node would count it as a wrong guess
+    if (/[01OIL]/.test(bare)) { cSay(line, 'Recovery codes never have 0, O, 1, I or L in them. Read the paper again.', true); return; }
+    cJoin(typed, 'recovery', line);
+  }
+  function oldGo() {
+    var line = $('nxlockedmsg'), v = CN.old.value();
+    if (CN.httpsOnly || !CN.hello) return;
+    if (v.length !== 4) { cSay(line, 'Type the 4 digit PIN.', true); CN.old.focus(); return; }
+    cJoin(v, 'old', line);
+  }
+  // what hello said: the fields of the popup, or the secure address in their place
+  function cHello() {
+    var h = CN.hello || {};
+    CN.httpsOnly = !!(h.owner_https_only && h.https && location.protocol === 'http:');
+    $('nxrecwait').hidden = true; $('nxoldwait').hidden = true;
+    $('nxrecform').hidden = CN.httpsOnly; $('nxoldform').hidden = CN.httpsOnly;
+    $('nxrechttps').hidden = !CN.httpsOnly; $('nxoldhttps').hidden = !CN.httpsOnly;
+    if (!CN.httpsOnly) return;
+    var why = ['Over http:// this node does not take owner codes: they would cross the network in the clear. Open ', httpsLink(), ' and type it there.'];
+    cSay($('nxrechttps'), why); cSay($('nxoldhttps'), why);
+    var line = $('nxconnectmsg');
+    if (!line.textContent) cSay(line, ['An Owner opens ', httpsLink(), ' to use the PIN: over http:// it would cross the network in the clear.']);
+  }
+  function lockedOpen(open) {
+    $('nxlocked').hidden = !open;
+    $('nxlockedopen').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { var f = $('nxreccode'); if (!$('nxrecform').hidden) f.focus(); else $('nxlockedclose').focus(); }
+    else $('nxlockedopen').focus();
+  }
+  function showConnect() {
+    S.connect = true;
+    hSheets().forEach(function (s) { s.hidden = true; });
+    root.setAttribute('data-connect', '');
+    root.setAttribute('data-area', 'connect');
+    document.documentElement.setAttribute('data-area', 'connect');
+    setText($('nxname'), 'Connect');
+    setText($('nxcnode'), hostWord());
+    $('nxcnode').hidden = false;
+    $('nxconnect').hidden = false;
+    areaColour();
+    if (inApp()) { setText($('nxappnote'), APP_NOTE); $('nxappnote').hidden = false; }
+    if (!CN.code) {
+      CN.code = digitBoxes($('nxcode'), 6, 'Code', cGo);
+      CN.old = digitBoxes($('nxoldpin'), 4, 'Older 4 digit PIN', oldGo);
+      $('nxdevname').value = deviceName();
+      $('nxdevname').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); cGo(); } });
+      $('nxconnectgo').addEventListener('click', cGo);
+      $('nxrecgo').addEventListener('click', recGo);
+      $('nxoldgo').addEventListener('click', oldGo);
+      $('nxreccode').addEventListener('input', function () { var f = $('nxreccode'), v = f.value.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 20); if (f.value !== v) f.value = v; });
+      $('nxreccode').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); recGo(); } });
+      $('nxlockedopen').addEventListener('click', function () { lockedOpen(true); });
+      $('nxlockedclose').addEventListener('click', function () { lockedOpen(false); });
+    }
+    var sc = CN.scanned;
+    CN.scanned = null;
+    if (sc && sc.value.length === 6) { CN.code.set(sc.value); cSay($('nxconnectmsg'), 'Code read from the QR code. Tap Connect.'); }
+    else if (sc) { CN.old.set(sc.value); cSay($('nxconnectmsg'), 'An older 4 digit PIN was read from the QR code: it is under Locked out?.'); }
+    else CN.code.focus();
+    api('GET', '/api/hello').then(function (r) {
+      CN.hello = r.ok ? r.data : {};
+      if (CN.hello.remote) { S.leaving = true; location.replace('/'); return; }       // (support through the tunnel: the classic panel's screen)
+      cHello();
+    });
+  }
+  // paired: the panel opens in place, and the status line keeps what the pairing said
+  function cOpen(said, tz) {
+    S.connect = false;
+    $('nxlocked').hidden = true;
+    $('nxconnect').hidden = true;
+    $('nxcnode').hidden = true;
+    root.removeAttribute('data-connect');
+    if (tz && tz.error) say(said + ' ' + tz.error, true);
+    else if (tz) say(said + ' This node was on ' + tz.was + '. Its time zone is now ' + tz.zone + ', the one this device is in.');
+    else say(said);
+    go(S.tab);
+    poll();                                // (its first answer reads the rest, as at the start)
+  }
 
   // ---- start ------------------------------------------------------------------------
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).

@@ -202,11 +202,13 @@
       });
     });
     var sc = S.scanned;
-    if (sc && sc.kind === 'pin') sc.value.split('').forEach(function (c, j) { if (pins[j]) pins[j].value = c; });
+    // a 6 digit PIN (D173) goes in the code field, as every code of 6 digits; only an older 4 digit one in the boxes
+    var scCode = !!(sc && (sc.kind === 'code' || sc.value.length === 6));
+    if (sc && !scCode) sc.value.split('').forEach(function (c, j) { if (pins[j]) pins[j].value = c; });
     var code = h('input', { class: 'text-input mono', id: 'joincode', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6,
-      'aria-label': 'Guest or operator code (6 digits)', placeholder: '6 digit code', value: sc && sc.kind === 'code' ? sc.value : '' });
+      'aria-label': 'Code (6 digits): a guest or operator code, or the owner PIN', placeholder: '6 digit code', value: scCode ? sc.value : '' });
     code.addEventListener('input', function () { code.value = code.value.replace(/\D/g, '').slice(0, 6); });
-    var name = h('input', { class: 'text-input', value: sc && sc.kind === 'code' ? 'Phone' : 'My phone', 'aria-label': 'Name for this device', maxlength: 40 });
+    var name = h('input', { class: 'text-input', value: scCode ? 'Phone' : 'My phone', 'aria-label': 'Name for this device', maxlength: 40 });
     var WRONG = { code: 'That code is wrong or has expired. Ask for a new one.', pin: 'Wrong PIN.', recovery: 'That recovery code is wrong or was used already.' };
     function join(secret, button, kind) {
       button.disabled = true;
@@ -232,26 +234,26 @@
     var pinButton = h('button', { class: 'btn' + (sc ? '' : ' on') + ' big', id: 'pairbtn', text: 'Pair with PIN' });
     pinButton.addEventListener('click', function () {
       var pin = pinValue();
-      if (pin.length !== 4) return say('Enter the 4 digit PIN shown on the node.', true);
+      if (pin.length !== 4) return say('Enter the older 4 digit PIN here. A 6 digit PIN goes in the code field above.', true);
       join(pin, pinButton);
     });
-    var codeButton = h('button', { class: 'btn' + (sc && sc.kind === 'code' ? ' on' : '') + ' big', id: 'joinbtn', text: 'Join with code' });
+    var codeButton = h('button', { class: 'btn' + (scCode ? ' on' : '') + ' big', id: 'joinbtn', text: 'Join with code' });
     codeButton.addEventListener('click', function () {
       if (code.value.length !== 6) return say('Enter the 6 digit code shown on the screen.', true);
       join(code.value, codeButton);
     });
-    var scannedNote = sc && sc.kind === 'code' ? h('div', { class: 'msg', id: 'scannednote', text: 'Code read from the QR code. Tap Join.' }) : null;
+    var scannedNote = scCode ? h('div', { class: 'msg', id: 'scannednote', text: 'Code read from the QR code. Tap Join.' }) : null;
     return h('div', { class: 'shell' },
       h('div', { class: 'screen' },
         h('h1', { text: 'Connect to your node' }),
-        h('p', { text: 'Scan the QR code on the screen, or type the code shown there. The node\'s owner can use the 4 digit PIN instead. No internet needed.' }),
+        h('p', { text: 'Scan the QR code on the screen, or type the code shown there. The node\'s owner types the 6 digit PIN in the same field. No internet needed.' }),
         scannedNote,
         window.mctlWebapp ? window.mctlWebapp.pairNote(h) : null,       // in an app window: why it asks again (D151)
-        h('div', { class: 'k', text: 'Guest or operator code' }), code,
+        h('div', { class: 'k', text: 'Code: guest, operator or owner PIN' }), code,
         h('label', { class: 'k', for: 'devname', text: 'Name for this device' }),
         (name.id = 'devname', name),
         codeButton,
-        h('div', { class: 'k', text: 'Owner: PIN' }),
+        h('div', { class: 'k', text: 'Owner: an older 4 digit PIN' }),
         h('div', { class: 'pin-row' }, pins),
         pinButton,
         recoveryEntry(join),
@@ -3220,9 +3222,10 @@
       } })));
   }
   // Does this browser want the new panel, and does this node have it? Resolves true when the page is on its way
-  // there. Asked once, when the panel starts on a paired device. A node whose release has no such page (one put back
-  // to an older release) answers 404, and the classic panel opens as always.
-  function nextPanelWanted() {
+  // there. Asked once, when the panel starts, on a paired device and on one that is not paired (the new panel has its
+  // own Connect screen, D173; `hash` carries a scanned code there). A node whose release has no such page (one put
+  // back to an older release) answers 404, and the classic panel opens as always.
+  function nextPanelWanted(hash) {
     var want = false;
     try { want = localStorage.getItem(PANEL_KEY) === 'next'; } catch (e) { want = false; }
     if (!want) return Promise.resolve(false);
@@ -3231,7 +3234,7 @@
     var asked = fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r; }, function () { return null; });
     return Promise.race([asked, late]).then(function (r) {
       if (!r || !r.ok) return false;
-      location.replace('/next.html');
+      location.replace('/next.html' + (hash || ''));
       return true;
     });
   }
@@ -7894,7 +7897,7 @@
     // The owner PIN (D77): never on the screen until Show is pressed (a laptop may be on a projector or a stream),
     // gone again by itself and with the page. Each Show, Copy and the Log out question below asks the box for it
     // again; the box counts those and writes a journal line for each, so nothing is kept here.
-    var pinField = h('input', { class: 'text-input mono', id: 'pinvalue', readonly: true, 'aria-label': 'Owner PIN', placeholder: '····', value: '' });
+    var pinField = h('input', { class: 'text-input mono', id: 'pinvalue', readonly: true, 'aria-label': 'Owner PIN', placeholder: '······', value: '' });
     var pinHide = null;
     function hidePin() { clearTimeout(pinHide); pinField.value = ''; }
     function showPin(pin) { pinField.value = pin; pinOut.textContent = ''; clearTimeout(pinHide); pinHide = setTimeout(function () { if (pinField.isConnected) hidePin(); }, PIN_SHOW_MS); }
@@ -9555,7 +9558,13 @@
           return loadAll().then(render).then(function () { if (visit) openVisit(visit[1]); }).then(loadTz);
         });
       }
-      return api('GET', '/api/hello').then(function (h2) { S.hello = h2.ok ? h2.data : {}; S.remote = !!(h2.ok && h2.data.remote); render(); });
+      return api('GET', '/api/hello').then(function (h2) {
+        S.hello = h2.ok ? h2.data : {}; S.remote = !!(h2.ok && h2.data.remote);
+        // not paired, and this browser chose the new panel: its Connect screen, with a scanned code (D173). Support
+        // through the tunnel signs in here.
+        var keep = S.scanned ? '#' + S.scanned.kind + '=' + S.scanned.value : '';
+        return (S.remote || visit ? Promise.resolve(false) : nextPanelWanted(keep)).then(function (gone) { if (!gone) render(); });
+      });
     });
     setInterval(poll, 1000);
     document.addEventListener('input', function (e) { if (e.target && e.target.type === 'range') fillRanges(); }, true);

@@ -78,9 +78,9 @@ function startServer() {
     await shot('connect', (f) => shell().screenshot({ path: f }));
     await shot('screen-phone-connect', (f) => page.screenshot({ path: f, fullPage: true }));
 
-    for (let i = 0; i < 4; i++) await page.fill(`input[aria-label="PIN digit ${i + 1}"]`, info.pin[i]);
+    await page.fill('#joincode', info.pin);
     await page.fill('#devname', 'Anthony\'s phone');
-    await page.click('#pairbtn');
+    await page.click('#joinbtn');
     await padsOpen(page);
     await stripOpen(page);               // a phone: the whole transport is in the pictures of Pads
 

@@ -411,7 +411,7 @@ class HttpsBox:
         return None
 
     def pin_allowed(self, secure):
-        """May a 4-digit PIN be accepted on this connection?"""
+        """May the PIN (4 or 6 digits, D173) be accepted on this connection?"""
         return secure or not self.effective()
 
     def device_secure(self, device):
