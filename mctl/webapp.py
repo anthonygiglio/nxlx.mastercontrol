@@ -44,6 +44,7 @@ SHORT_NAME = "NXLX"                   # under a home screen icon: launchers cut 
 DESCRIPTION = "The control panel of an NXLX node: play clips and shaders, run the room, set the node up."
 FALLBACK = "#121214"                  # the page colour of the look the node comes with
 # The two lines as index.html has them, which is right for the look the node comes with: that page is served as the file is.
+# (next.html has the style "default" in every look, J-202, so head() leaves its status bar line as it is.)
 THEME_META = b'<meta name="theme-color" content="#121214">'
 BAR_META = b'<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">'
 _HEX = re.compile(r"#[0-9a-fA-F]{6}\Z")

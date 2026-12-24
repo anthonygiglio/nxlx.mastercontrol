@@ -391,7 +391,8 @@ class NextServedTest(RealPanel):
             self.assertEqual(tag.search(body).group(0), tag.search(classic_body).group(0), name)
             mine, theirs = Head(body.decode("utf-8")), Head(classic_body.decode("utf-8"))
             self.assertEqual(mine.meta["theme-color"], theirs.meta["theme-color"], name)
-            self.assertEqual(mine.meta["apple-mobile-web-app-status-bar-style"], theirs.meta["apple-mobile-web-app-status-bar-style"], name)
+            # the status bar style is "default" in every look (J-202): the page starts under the status bar
+            self.assertEqual(mine.meta["apple-mobile-web-app-status-bar-style"], ["default"], name)
 
     def test_the_classic_page_is_still_what_the_address_answers_with(self):
         r, body = self.fetch("/")

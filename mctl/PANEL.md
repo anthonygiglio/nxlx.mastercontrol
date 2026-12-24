@@ -1172,11 +1172,15 @@ kept for a screen reader only (Live, FX and Controls and the banks take its line
 iPhone gives that without the status bar) and only the open screen scrolls. The safe areas are the variables
 `--nx-sa-t`, `-r`, `-b` and `-l` (from `env()`), each counted once: the place bar is 52 px plus the top one, the foot
 has the bottom one under the tabs, and a bar of the place colour (`.nx-sbar`) is pinned over the status bar's room so
-iOS shows that colour there. In a Home Screen app on an iPhone the window iOS gives the page is one status bar shorter
-than the screen while the page is drawn from the top of the screen, which left a band of the page's colour under the
-tabs: there only (`navigator.standalone`, a window as wide as the screen, the missing height equal to the top safe
-area to a pixel) the panel's foot is let down by that height (`--nx-fill`, `fillFoot` in next.js), measured again at
-each resize, turn, pageshow and load; everywhere else it is 0. A window under 440 px tall (a phone on its side in Safari, about 300 to
+iOS shows that colour there. The page's status bar style is `default` (J-202): in a Home Screen app on an iPhone the
+page then starts under the status bar and the top safe area is 0. (With `black-translucent` iOS gave the page a window
+one status bar shorter than the screen, drew nothing below that window and took no touches there, so the foot could not
+be reached by letting the panel down past it.) iOS blurs the top of a page under the status bar unless a bar is pinned
+to the top edge of the page, so in a Home Screen app on a phone (`navigator.standalone` and a screen under 500 px on its
+short side; next.js sets `html[data-home="phone"]`) the panel is laid in the page, as tall as the window, with
+`overflow: clip`, and the place bar is `position: sticky` at its top; an iPad, Safari, Android and computers keep the
+fixed box. An offset iOS leaves on the page there (after a turn) is put back to the top, except while a field is typed
+in. A window under 440 px tall (a phone on its side in Safari, about 300 to
 393 px under its bars) has smaller bars at every width: the place bar 44 px, the status line 25, the strip's buttons
 and the tabs 44, so at 852 x 300 the open screen has about 157 px where it had 121; a taller window is as before. Play fills the open screen: the Now panel, a line with Live and FX, the caption and the
 banks, and the pads in the room left (`#nxpadbox`), each row a quarter of its height, never under 56 px (and, where
