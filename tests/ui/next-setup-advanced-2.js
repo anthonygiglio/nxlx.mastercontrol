@@ -354,6 +354,9 @@ async function check(o) {
     await says(page, '192.168.1.5 is removed.');
     assert.deepStrictEqual(taken(), [['/api/ndi', { action: 'remove_discovery', server: '192.168.1.5' }]]);
     fake.ndiOn = false;
+    // the page asks before a Play while its last status still shows the NDI source loaded: wait for a poll without it
+    await until(async () => await page.evaluate(() => fetch('/api/status').then((r) => r.json()).then((d) => !d.player.ndi && d.player.loaded !== true)) || 'no', 'the fake is gone');
+    await pause(1500);
     await choose(page, '#nxinkind', 'address');
     // Play of a source: at once while nothing is loaded, asked first over something loaded
     await page.click('#nxinplay-0');
