@@ -252,7 +252,7 @@ function pages() {
   const add = (name, area, open, more) => list.push(Object.assign({ name, area, open }, more || {}));
 
   // ---- before pairing ----
-  add('pairing', null, async (t) => { const pg = await other(t); await pg.waitForSelector('.pin'); return pg; }, { light: true, done: closeOthers });
+  add('pairing', null, async (t) => { const pg = await other(t); await pg.waitForSelector('#joincode'); return pg; }, { light: true, done: closeOthers });
   add('support-sign-in', null, async (t) => {
     const pg = await other(t, '', (p) => p.route('**/api/hello', async (route) => {      // as the box answers through its support tunnel
       const r = await route.fetch(); const d = await r.json().catch(() => ({}));

@@ -821,3 +821,52 @@ html[data-home="phone"] .nx-sbar { display: none; }
 /* -- Setup, Advanced (D170): Inputs, Controllers and This node, drawn as the three above. A menu of a row that does
       not apply to the choice above it keeps its room (the bank of a pad of the controllers' bank) -- */
 .nx .nx-row select.nx-off { visibility: hidden; }
+/* -- Connect (D174): the screen of a device that is not paired, and its Locked out? popup. The place bar says Connect
+      and the node's name; the status line, the open screen and the foot are not there. One column of a phone's width
+      at every width, the bars full width. Every line keeps its room whatever it says (the hint, the message line, the
+      boxes of the popup), so nothing moves when the state changes; the column scrolls, and its foot keeps clear of the
+      home indicator and of Safari's own bar (the bottom safe area, as the foot of the panel does) -- */
+.nx[data-area="connect"] { --nx-area: var(--nx-setup); --nx-area-on: var(--nx-setup-on); }
+html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background: var(--ar-system, var(--ac)); }
+.nx[data-connect] { display: flex; }
+.nx[data-connect] > .nx-status, .nx[data-connect] > .nx-main, .nx[data-connect] > .nx-foot, .nx[data-connect] > .nx-tabs, .nx[data-connect] #nxnode { display: none; }
+.nx[data-connect] > .nx-place { grid-column: auto; grid-row: auto; }
+.nx .nx-node.nx-cnode { display: inline-flex; align-items: center; padding: 0; border-color: transparent; cursor: default; }   /* (a name, not a button) */
+.nx-connect {
+  flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+  padding-left: max(var(--nx-gl), calc(50% - 240px)); padding-right: max(var(--nx-gr), calc(50% - 240px));
+}
+.nx-cform { display: flex; flex-direction: column; gap: 16px; min-width: 0; padding-top: 16px; padding-bottom: calc(24px + var(--nx-sa-b)); }
+.nx-sheet .nx-cform { padding-top: 0; padding-bottom: 12px; gap: 12px; }
+.nx-cfield { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.nx-cfield > .nx-cap, .nx-cform > .nx-cap { padding-top: 0; }
+.nx-cfield input[type="text"] { width: 100%; }
+/* the code: one box a digit, as tall as a pad, the digit in mono; the box being typed in has the area's edge */
+.nx-digits { display: flex; gap: 8px; min-width: 0; }
+.nx .nx-digits input {
+  flex: 1 1 0; min-width: 0; width: 0; height: 64px; padding: 0; text-align: center; border-radius: 3px;
+  background: var(--nx-control); border: 1px solid var(--nx-line); font: 500 28px/32px var(--nx-mono); color: var(--nx-text); caret-color: var(--nx-area);
+}
+.nx .nx-digits input:focus { outline: 0; border: 2px solid var(--nx-area); }
+.nx .nx-digits input:disabled { opacity: .5; }
+/* (two lines are kept for the hint and four for the message line, at every width) */
+.nx-chint { height: 40px; overflow: hidden; }
+.nx-cmsg {
+  flex: none; height: 80px; overflow: hidden; color: var(--nx-text-2); white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4;
+}
+.nx-cmsg.nx-err { color: var(--nx-problem); }
+.nx-cmsg a, .nx-cbox a { color: var(--nx-text); text-decoration: underline; }
+.nx .nx-btn.nx-cgo { align-self: stretch; min-height: 56px; font-size: 16px; }
+.nx .nx-btn.nx-cgo:disabled { opacity: .5; }
+.nx .nx-row.nx-clocked { min-height: 44px; padding: 0; border-top: 1px solid var(--nx-line); background: none; }
+.nx .nx-row.nx-clocked .nx-n b { font-size: 14px; color: var(--nx-text-2); }
+.nx-cappnote { color: var(--nx-text-2); }
+/* (the popup: a recovery code in a box that keeps the room of its field and button, so the
+   notice that stands in its place over http:// moves nothing) */
+.nx-cbox { flex: none; height: 112px; min-width: 0; overflow: hidden; }
+.nx-cpair { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.nx-cpair input[type="text"] { width: 100%; font-family: var(--nx-mono); letter-spacing: .04em; }
+.nx .nx-cpair .nx-btn.nx-cgo { min-height: 48px; }
+.nx-chelp { color: var(--nx-text-2); }
+.nx-nb { white-space: nowrap; }        /* (a file or a command is never broken at its dash) */

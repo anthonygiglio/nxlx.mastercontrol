@@ -28,7 +28,7 @@ class AuthTest(unittest.TestCase):
         self.pin = self.auth.current_pin
 
     def test_pin_shape_and_never_stored_in_clear(self):
-        self.assertRegex(self.pin, r"^[0-9]{4}$")
+        self.assertRegex(self.pin, r"^[0-9]{6}$")
         stored = self.settings.data["auth"]
         self.assertEqual(len(stored["pin_hash"]), 64)
         self.assertNotEqual(stored["pin_hash"], self.pin)
@@ -134,7 +134,7 @@ class AuthTest(unittest.TestCase):
         with self.assertRaises(AuthError):
             self.auth.pair(self.pin if self.pin != "4321" else "0001", "x", "c2")
         new = self.auth.rotate_pin()
-        self.assertRegex(new, r"^[0-9]{4}$")
+        self.assertRegex(new, r"^[0-9]{6}$")
 
     def test_rotate_on_start_replaces_pin_but_keeps_paired_devices(self):
         token, _ = self.auth.pair(self.pin, "phone", "c")
@@ -142,7 +142,7 @@ class AuthTest(unittest.TestCase):
         s2.load()
         a2 = Auth(s2, rotate_on_start=True)
         self.assertTrue(a2.authenticate(token))
-        self.assertRegex(a2.current_pin, r"^[0-9]{4}$")
+        self.assertRegex(a2.current_pin, r"^[0-9]{6}$")
         self.assertTrue(a2.pair(a2.current_pin, "second phone", "c2")[0])
 
     def test_pin_survives_restart_without_being_regenerated(self):

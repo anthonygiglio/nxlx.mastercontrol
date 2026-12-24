@@ -178,36 +178,24 @@
   // Every path to the pairing screen (boot, a 401, Log out, a factory reset) comes through render() and here: the
   // screen asks the box afresh each time it is drawn whether owner codes are https-only, and "I have a recovery
   // code" withholds its field until the answer is in (review of #122, M2).
+  // owner codes over https:// only, and this page on http:// (D79); the address the node gave, if it is an https:// one
+  function ownerHttpsOnly(hello) { return !!(hello && hello.owner_https_only && location.protocol === 'http:'); }
+  function httpsAddress(u) { u = String(u || ''); return /^https:\/\/[^\s]+$/i.test(u) ? u : ''; }
   function askHello(then) {
     S.hello = null;
-    api('GET', '/api/hello').then(function (r) { S.hello = r.ok ? r.data : {}; S.remote = !!(r.ok && r.data.remote); then(S.hello); });
+    api('GET', '/api/hello').then(function (r) { S.hello = r.ok && r.data && typeof r.data === 'object' ? r.data : null; S.remote = !!(S.hello && S.hello.remote); then(S.hello); });
   }
   function connect() {
     if (S.remote) return supportConnect();
-    var pins = [0, 1, 2, 3].map(function (i) {
-      return h('input', { class: 'pin', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 1, 'aria-label': 'PIN digit ' + (i + 1), pattern: '[0-9]' });
-    });
-    function pinValue() { return pins.map(function (p) { return p.value; }).join(''); }
-    pins.forEach(function (p, i) {
-      p.addEventListener('input', function () {
-        p.value = p.value.replace(/\D/g, '').slice(0, 1);
-        if (p.value && pins[i + 1]) pins[i + 1].focus();
-      });
-      p.addEventListener('keydown', function (e) { if (e.key === 'Backspace' && !p.value && pins[i - 1]) pins[i - 1].focus(); });
-      p.addEventListener('paste', function (e) {
-        var text = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, 4);
-        if (!text) return;
-        e.preventDefault();
-        text.split('').forEach(function (c, j) { pins[j].value = c; });
-      });
-    });
     var sc = S.scanned;
-    if (sc && sc.kind === 'pin') sc.value.split('').forEach(function (c, j) { if (pins[j]) pins[j].value = c; });
+    // the PIN from a scanned QR code is known to be the PIN: not sent before hello has answered, nor over http:// while
+    // owner codes are https-only (D79, D174)
+    var pinScan = sc && sc.kind === 'pin' ? sc.value : null;
     var code = h('input', { class: 'text-input mono', id: 'joincode', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6,
-      'aria-label': 'Guest or operator code (6 digits)', placeholder: '6 digit code', value: sc && sc.kind === 'code' ? sc.value : '' });
+      'aria-label': 'Code or Owner PIN (6 digits)', placeholder: '6 digit code', value: sc ? sc.value : '' });
     code.addEventListener('input', function () { code.value = code.value.replace(/\D/g, '').slice(0, 6); });
-    var name = h('input', { class: 'text-input', value: sc && sc.kind === 'code' ? 'Phone' : 'My phone', 'aria-label': 'Name for this device', maxlength: 40 });
-    var WRONG = { code: 'That code is wrong or has expired. Ask for a new one.', pin: 'Wrong PIN.', recovery: 'That recovery code is wrong or was used already.' };
+    var name = h('input', { class: 'text-input', value: sc ? 'Phone' : 'My phone', 'aria-label': 'Name for this device', maxlength: 40 });
+    var WRONG = { code: 'That code is wrong or has expired. Ask for a new one.', recovery: 'That recovery code is wrong or was used already.' };
     function join(secret, button, kind) {
       button.disabled = true;
       api('POST', '/api/pair', { pin: secret, name: name.value || 'device', tz: browserZone() }).then(function (r) {
@@ -215,11 +203,13 @@
         if (!r.ok) {
           var wait = r.data.retry_after ? ' Try again in ' + r.data.retry_after + ' seconds.' : '';
           // a 403 with an https address: the box takes owner codes over the secure connection only (D79, D81)
-          var why = r.status === 403 && !r.data.https ? WRONG[kind || (secret.length === 6 ? 'code' : 'pin')] : (r.data.error || 'Could not connect.');
-          if (r.status === 403 && r.data.https && kind === 'recovery') why = 'This node takes owner codes over https:// only. Open ' + r.data.https + ' and type the code there; accept the browser\'s warning if this phone has not got the node\'s root certificate.';
+          var why = r.status === 403 && !r.data.https ? WRONG[kind || 'code'] : (r.data.error || 'Could not connect.');
+          if (r.status === 403 && r.data.pin_replaced) why = 'This node takes the Owner PIN over https:// only. That PIN crossed the network in the clear, so the node made a new one. Use the new one at ' + (httpsAddress(r.data.https) || 'the node\'s https:// address') + '.';
+          if (r.status === 403 && r.data.https && kind === 'recovery') why = 'This node takes owner codes over https:// only. Open ' + (httpsAddress(r.data.https) || 'the node\'s https:// address') + ' and type the code there; accept the browser\'s warning if this phone has not got the node\'s root certificate.';
           return say(why + wait, true);
         }
         S.scanned = null;
+        code.value = '';                   // (nothing typed stays in the page once it has done its work)
         S.device = r.data.device;
         S.token = r.data.token;
         // the first Owner to pair on a node still on UTC set its time zone to this device's (J-129): said once
@@ -229,31 +219,36 @@
         start();
       });
     }
-    var pinButton = h('button', { class: 'btn' + (sc ? '' : ' on') + ' big', id: 'pairbtn', text: 'Pair with PIN' });
-    pinButton.addEventListener('click', function () {
-      var pin = pinValue();
-      if (pin.length !== 4) return say('Enter the 4 digit PIN shown on the node.', true);
-      join(pin, pinButton);
-    });
-    var codeButton = h('button', { class: 'btn' + (sc && sc.kind === 'code' ? ' on' : '') + ' big', id: 'joinbtn', text: 'Join with code' });
+    var pinHttps = h('div', { class: 'hint', id: 'pinhttps', hidden: true });
+    function pinNotSent() {
+      var link = httpsAddress(S.hello && S.hello.https);
+      pinHttps.textContent = 'This is the Owner PIN. Over http:// it is not sent: it would cross the network in the clear. ';
+      if (link) pinHttps.appendChild(h('a', { id: 'pinhttpslink', href: link, text: 'Open ' + link }));
+      else pinHttps.appendChild(document.createTextNode('Open the node\'s https:// address'));
+      pinHttps.appendChild(document.createTextNode(' and use it there.'));
+      pinHttps.hidden = false;
+    }
+    if (pinScan && S.hello && ownerHttpsOnly(S.hello)) pinNotSent();
+    var codeButton = h('button', { class: 'btn on big', id: 'joinbtn', text: 'Join with code' });
     codeButton.addEventListener('click', function () {
       if (code.value.length !== 6) return say('Enter the 6 digit code shown on the screen.', true);
+      if (pinScan && code.value === pinScan) {
+        if (!S.hello) return askHello(function (hello) { if (hello) codeButton.click(); else say('Could not ask the node. Try again.', true); });
+        if (ownerHttpsOnly(S.hello)) { pinNotSent(); return say('The PIN was not sent.', true); }
+      }
       join(code.value, codeButton);
     });
-    var scannedNote = sc && sc.kind === 'code' ? h('div', { class: 'msg', id: 'scannednote', text: 'Code read from the QR code. Tap Join.' }) : null;
+    var scannedNote = sc ? h('div', { class: 'msg', id: 'scannednote', text: 'Code read from the QR code. Tap Join.' }) : null;
     return h('div', { class: 'shell' },
       h('div', { class: 'screen' },
         h('h1', { text: 'Connect to your node' }),
-        h('p', { text: 'Scan the QR code on the screen, or type the code shown there. The node\'s owner can use the 4 digit PIN instead. No internet needed.' }),
+        h('p', { text: 'Scan the QR code on the screen, or type the code shown there. The node\'s owner types the 6 digit PIN in the same field. No internet needed.' }),
         scannedNote,
         window.mctlWebapp ? window.mctlWebapp.pairNote(h) : null,       // in an app window: why it asks again (D151)
-        h('div', { class: 'k', text: 'Guest or operator code' }), code,
+        h('div', { class: 'k', text: 'Code or Owner PIN' }), code, pinHttps,
         h('label', { class: 'k', for: 'devname', text: 'Name for this device' }),
         (name.id = 'devname', name),
         codeButton,
-        h('div', { class: 'k', text: 'Owner: PIN' }),
-        h('div', { class: 'pin-row' }, pins),
-        pinButton,
         recoveryEntry(join),
         h('div', { id: 'msg', class: 'msg', role: 'status' }),
         h('div', { class: 'grow' }),
@@ -277,20 +272,31 @@
     var waiting = h('div', { class: 'hint', id: 'recoverywait', text: 'One moment: asking the node how it takes owner codes.' });
     var entry = h('div', { id: 'recoveryentry', hidden: true }, h('div', { class: 'k', text: 'Owner: recovery code' }), waiting);
     var httpsOnly = false;
-    askHello(function (hello) {
+    function fill(hello) {
       if (!entry.isConnected && !entry.parentNode) return;
-      httpsOnly = !!(hello.owner_https_only && hello.https && location.protocol === 'http:');
-      entry.removeChild(waiting);
+      while (entry.childNodes.length > 1) entry.removeChild(entry.lastChild);       // (the caption stays)
+      if (!hello) {
+        var again = h('button', { class: 'btn plain small', id: 'recoveryretry', text: 'Try again', onclick: function () {
+          while (entry.childNodes.length > 1) entry.removeChild(entry.lastChild);
+          entry.appendChild(waiting);
+          askHello(fill);
+        } });
+        entry.appendChild(h('div', { class: 'hint', id: 'recoverywait' }, 'Could not ask the node. ', again));
+        return;
+      }
+      httpsOnly = ownerHttpsOnly(hello);
       if (httpsOnly) {
+        var link = httpsAddress(hello.https);
         entry.appendChild(h('div', { class: 'hint', id: 'recoveryhttps' },
           'This node takes owner codes over https:// only, so the code is not typed here: over http:// it would cross the network in the clear. ',
-          h('a', { id: 'recoveryhttpslink', href: hello.https, text: 'Open ' + hello.https }),
+          link ? h('a', { id: 'recoveryhttpslink', href: link, text: 'Open ' + link }) : 'Open the node\'s https:// address',
           ' and type it there; accept the browser\'s warning if this phone has not got the node\'s root certificate.'));
       } else {
         entry.appendChild(code); entry.appendChild(go);
         if (!entry.hidden) code.focus();
       }
-    });
+    }
+    askHello(fill);
     var open = h('button', { class: 'btn plain small', id: 'recoverylink', text: 'I have a recovery code', 'aria-expanded': 'false', onclick: function () {
       entry.hidden = !entry.hidden; open.setAttribute('aria-expanded', entry.hidden ? 'false' : 'true'); if (!entry.hidden && code.parentNode) code.focus();
     } });
@@ -3220,9 +3226,10 @@
       } })));
   }
   // Does this browser want the new panel, and does this node have it? Resolves true when the page is on its way
-  // there. Asked once, when the panel starts on a paired device. A node whose release has no such page (one put back
-  // to an older release) answers 404, and the classic panel opens as always.
-  function nextPanelWanted() {
+  // there. Asked once, when the panel starts, on a paired device and on one that is not paired (the new panel has its
+  // own Connect screen, D174; `hash` carries a scanned code there). A node whose release has no such page (one put
+  // back to an older release) answers 404, and the classic panel opens as always.
+  function nextPanelWanted(hash) {
     var want = false;
     try { want = localStorage.getItem(PANEL_KEY) === 'next'; } catch (e) { want = false; }
     if (!want) return Promise.resolve(false);
@@ -3231,7 +3238,7 @@
     var asked = fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r; }, function () { return null; });
     return Promise.race([asked, late]).then(function (r) {
       if (!r || !r.ok) return false;
-      location.replace('/next.html');
+      location.replace('/next.html' + (hash || ''));
       return true;
     });
   }
@@ -7894,7 +7901,7 @@
     // The owner PIN (D77): never on the screen until Show is pressed (a laptop may be on a projector or a stream),
     // gone again by itself and with the page. Each Show, Copy and the Log out question below asks the box for it
     // again; the box counts those and writes a journal line for each, so nothing is kept here.
-    var pinField = h('input', { class: 'text-input mono', id: 'pinvalue', readonly: true, 'aria-label': 'Owner PIN', placeholder: '····', value: '' });
+    var pinField = h('input', { class: 'text-input mono', id: 'pinvalue', readonly: true, 'aria-label': 'Owner PIN', placeholder: '······', value: '' });
     var pinHide = null;
     function hidePin() { clearTimeout(pinHide); pinField.value = ''; }
     function showPin(pin) { pinField.value = pin; pinOut.textContent = ''; clearTimeout(pinHide); pinHide = setTimeout(function () { if (pinField.isConnected) hidePin(); }, PIN_SHOW_MS); }
@@ -9518,7 +9525,7 @@
   function boot() {
     // A scanned QR code carries a join code or the box's PIN in the address fragment (never sent to any server);
     // keep it for the connect screen and take it out of the address bar and history at once.
-    var scanned = /^#(code|pin)=([0-9]{4,6})$/.exec(location.hash);
+    var scanned = /^#(code|pin)=([0-9]{6})$/.exec(location.hash);
     if (scanned) { S.scanned = { kind: scanned[1], value: scanned[2] }; history.replaceState(null, '', location.pathname); }
     if (history.state && history.state.sys) history.replaceState(null, '');   // a reload starts on Live, like every other reload
     // Back from the new panel (D155): its "Classic panel" links here with #classic, and this browser's choice is forgotten
@@ -9555,7 +9562,13 @@
           return loadAll().then(render).then(function () { if (visit) openVisit(visit[1]); }).then(loadTz);
         });
       }
-      return api('GET', '/api/hello').then(function (h2) { S.hello = h2.ok ? h2.data : {}; S.remote = !!(h2.ok && h2.data.remote); render(); });
+      return api('GET', '/api/hello').then(function (h2) {
+        S.hello = h2.ok && h2.data && typeof h2.data === 'object' ? h2.data : null; S.remote = !!(S.hello && S.hello.remote);
+        // not paired, and this browser chose the new panel: its Connect screen, with a scanned code (D174). Support
+        // through the tunnel signs in here.
+        var keep = S.scanned ? '#' + S.scanned.kind + '=' + S.scanned.value : '';
+        return (S.remote || visit ? Promise.resolve(false) : nextPanelWanted(keep)).then(function (gone) { if (!gone) render(); });
+      });
     });
     setInterval(poll, 1000);
     document.addEventListener('input', function (e) { if (e.target && e.target.type === 'range') fillRanges(); }, true);

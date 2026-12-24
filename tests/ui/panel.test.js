@@ -151,16 +151,17 @@ function startServer(env) {          // env: more for the harness's environment 
     await page.goto(base + '/');
 
     // Connect screen
-    await page.waitForSelector('.pin');
+    await page.waitForSelector('#joincode');
     if (shots) await page.screenshot({ path: path.join(shots, '1-connect.png') });
-    // wrong PIN first
-    const wrong = info.pin === '0000' ? '1111' : '0000';
-    for (let i = 0; i < 4; i++) await page.fill(`input[aria-label="PIN digit ${i + 1}"]`, wrong[i]);
-    await page.click('#pairbtn');
-    await page.waitForFunction(() => /Wrong PIN/.test(document.getElementById('msg').textContent));
+    // wrong PIN first. A new PIN has 6 digits (D174) and goes in the code field, as every code of 6 digits does
+    assert.strictEqual(info.pin.length, 6, 'a new PIN has 6 digits');
+    const wrong = info.pin === '000000' ? '111111' : '000000';
+    await page.fill('#joincode', wrong);
+    await page.click('#joinbtn');
+    await page.waitForFunction(() => /That code is wrong/.test(document.getElementById('msg').textContent));
     // right PIN
-    for (let i = 0; i < 4; i++) await page.fill(`input[aria-label="PIN digit ${i + 1}"]`, info.pin[i]);
-    await page.click('#pairbtn');
+    await page.fill('#joincode', info.pin);
+    await page.click('#joinbtn');
     await page.waitForSelector('#nowscreen');
     assert.strictEqual(await at(page), 'now/now', 'the owner starts on Now');
     assert.strictEqual(await page.evaluate(() => document.documentElement.getAttribute('data-tone')), 'dark', 'the root says the look is dark (Dark stage), for what is drawn in shade');
@@ -3859,9 +3860,9 @@ function startServer(env) {          // env: more for the harness's environment 
       });
       tzPage.on('request', (r) => { if (r.method() === 'POST' && /\/api\/pair$/.test(r.url())) pairs.push(r.postDataJSON()); });
       await tzPage.goto(base);
-      await tzPage.waitForSelector('.pin');
-      for (let i = 0; i < 4; i++) await tzPage.fill(`input[aria-label="PIN digit ${i + 1}"]`, info.pin[i]);
-      await tzPage.click('#pairbtn');
+      await tzPage.waitForSelector('#joincode');
+      await tzPage.fill('#joincode', info.pin);
+      await tzPage.click('#joinbtn');
       await tzPage.waitForSelector('#tzprompt');
       assert.strictEqual(pairs.length, 1);
       assert.strictEqual(pairs[0].tz, 'America/Regina', 'the pairing carries the browser\'s own zone');
@@ -3921,6 +3922,36 @@ function startServer(env) {          // env: more for the harness's environment 
     }
     // over plain http while the owner-only switch is on, the code is not asked for at all (review of #122, M2): the
     // page learns it from hello (stubbed here: this box has no certificate) and offers the https address instead
+    // a hello that does not answer keeps the recovery code shut, with Try again; a PIN from a QR code is not sent
+    // before hello has answered, nor over http:// while owner codes are https-only (D174)
+    {
+      const failCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      const fp = await failCtx.newPage();
+      let how = 'fail';
+      await fp.route('**/api/hello', (route) => (how === 'fail' ? route.abort() : route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ name: 'nxlx.mastercontrol', paired: false, board: 'x86', remote: false, owner_https_only: true, https: 'https://nxlx-mastercontrol.local/' }) })));
+      const sent = [];
+      fp.on('request', (q) => { if (/\/api\/pair$/.test(q.url())) sent.push(q.url()); });
+      await fp.goto(base + '/#pin=271828');
+      await fp.waitForSelector('#joinbtn');
+      assert.strictEqual(await fp.inputValue('#joincode'), '271828', 'the scanned PIN is in the field');
+      assert.strictEqual(await fp.locator('input.pin').count(), 0, 'no boxes for a 4 digit PIN');
+      await fp.click('#recoverylink');
+      await fp.waitForSelector('#recoveryretry');
+      assert.strictEqual(await fp.locator('#recoverycode').count(), 0, 'no recovery code field while hello has not answered');
+      await fp.click('#joinbtn');
+      await fp.waitForFunction(() => /Could not ask the node/.test(document.getElementById('msg').textContent));
+      assert.deepStrictEqual(sent, [], 'the PIN is not sent before hello has answered');
+      how = 'https-only';
+      await fp.click('#recoveryretry');
+      await fp.waitForSelector('#recoveryhttps');
+      assert.strictEqual(await fp.locator('#recoverycode').count(), 0, 'and over http:// it stays shut');
+      await fp.click('#joinbtn');
+      await fp.waitForSelector('#pinhttps:not([hidden])');
+      assert.strictEqual(await fp.getAttribute('#pinhttpslink', 'href'), 'https://nxlx-mastercontrol.local/');
+      assert.deepStrictEqual(sent, [], 'the PIN is not sent over http:// on such a node');
+      await failCtx.close();
+    }
     const httpsCtx = await browser.newContext({ viewport: { width: 320, height: 844 } });
     const onHttp = await httpsCtx.newPage();
     await onHttp.route('**/api/hello', (route) => route.fulfill({ status: 200, contentType: 'application/json',
@@ -3934,9 +3965,8 @@ function startServer(env) {          // env: more for the harness's environment 
     assert.strictEqual(await onHttp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, 'the https hint fits at 320');
     // the same after Log out (review of #122, second read): the pairing screen reached from inside the panel asks the
     // box afresh, so the field is withheld there too (hello stubbed on this context as above)
-    const pins = await onHttp.$$('input.pin');
-    for (let i = 0; i < 4; i++) await pins[i].fill(info.pin[i]);
-    await onHttp.click('#pairbtn');
+    await onHttp.fill('#joincode', info.pin);
+    await onHttp.click('#joinbtn');
     await onHttp.waitForSelector('#nowscreen');
     await go(onHttp, 'setup/index');                                 // an owner logs out under People and codes (a guest's Log out is on About and power)
     await onHttp.click(rowOf('People and codes'));
@@ -3944,7 +3974,7 @@ function startServer(env) {          // env: more for the harness's environment 
     await onHttp.click('#logoutbtn');
     await onHttp.waitForSelector('#devicescard #confirmrow');
     await onHttp.click('#confirmyes');
-    await onHttp.waitForSelector('#pairbtn');
+    await onHttp.waitForSelector('#joinbtn');
     await onHttp.click('#recoverylink');
     await onHttp.waitForSelector('#recoveryhttps');
     assert.strictEqual(await onHttp.locator('#recoverycode').count(), 0, 'no code field after Log out either');
@@ -4471,9 +4501,9 @@ function startServer(env) {          // env: more for the harness's environment 
     await guest.click('#forgetdevice');
     await guest.waitForSelector('#confirmrow');
     await guest.click('#confirmyes');
-    await guest.waitForSelector('#pairbtn');
+    await guest.waitForSelector('#joinbtn');
     await guest.reload();
-    await guest.waitForSelector('#pairbtn');
+    await guest.waitForSelector('#joinbtn');
     assert.strictEqual(await guest.evaluate(() => fetch('/api/status').then((r) => r.status)), 401, 'the guest\'s cookie is gone after Log out');
     assert.strictEqual((await get('/api/devices')).devices.length, devicesBefore - 1, 'the guest\'s device is gone from the owner\'s list');
     await go(page, 'play/pads');
@@ -6365,7 +6395,7 @@ function startServer(env) {          // env: more for the harness's environment 
           const fresh = async () => { const c = await browser.newContext({ viewport: { width: 1366, height: 900 } }); mine.push(c); const pg = await c.newPage(); pg.on('pageerror', (e) => problems.push('inventory pageerror: ' + e.message)); return pg; };
           const owner = await fresh();
           await owner.goto(base2 + '/');
-          await owner.waitForSelector('.pin');
+          await owner.waitForSelector('#joincode');
           const paired = await owner.evaluate(([pin, name]) => fetch('/api/pair', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: JSON.stringify({ pin, name }) }).then((r) => r.status), [bare.info.pin, inv.OWNER]);
           assert.strictEqual(paired, 200, 'pairing with the box that has no player');
           await owner.goto(base2 + '/');

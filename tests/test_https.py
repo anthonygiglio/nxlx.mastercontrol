@@ -356,10 +356,28 @@ class HttpsTest(HttpsBase):
         self.assertTrue(self.settings.data["https"]["owner_only"])
         self.assertTrue(any("switched on" in l for l in self.lines))
         # now, over plain http: the PIN is refused, every owner route is refused and points at https, a guest is fine
+        devices = len(self.settings.data["devices"])
         st, body, _ = self.call("POST", "/api/pair", {"pin": self.pin, "name": "late owner"})
         self.assertEqual(st, 403, body)
         self.assertIn(self.box.https_address("testbox.local"), body["error"])
         self.assertIn(":%d/" % self.tls_port, body["error"], "the address names the port when it is not 443")
+        # a 6 digit PIN looks like a code, so it reached the node over http: it crossed in the clear, so it is dead (D174)
+        self.assertEqual((body.get("https"), body.get("pin_replaced")), (self.box.https_address(), True), body)
+        self.assertEqual(len(self.settings.data["devices"]), devices, "no device was made")
+        self.assertNotEqual(self.auth.current_pin, self.pin)
+        self.assertFalse(tests.pin_stands_in(self.auth.current_pin, json.dumps(body)), "the new PIN is not in the answer")
+        self.assertEqual(self.scall("POST", "/api/pair", {"pin": self.pin, "name": "the old PIN"})[0], 403, "the PIN that crossed is dead over TLS too")
+        self.pin = self.auth.current_pin
+        # a 4 digit PIN of an older release is stopped before the node checks it, and so is not replaced
+        self.auth.set_pin("4821")
+        st, body, _ = self.call("POST", "/api/pair", {"pin": "4821", "name": "older PIN"})
+        self.assertEqual(st, 403, body)
+        self.assertIn("secure connection only", body["error"])
+        self.assertNotIn("pin_replaced", body)
+        self.assertEqual(self.auth.current_pin, "4821")
+        self.assertEqual(self.scall("POST", "/api/pair", {"pin": "4821", "name": "older PIN, tls"})[0], 200, "both lengths pair over TLS")
+        self.auth.rotate_pin()
+        self.pin = self.auth.current_pin
         code = self.scall("POST", "/api/access/join", {"role": "view"}, token=secure)[1].get("code")
         if code:
             self.assertEqual(self.call("POST", "/api/pair", {"pin": code, "name": "a guest by code"})[0], 200)

@@ -26,6 +26,7 @@ const CHECKS = [
   ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
   ['next-release', 'new panel bars in the open area\'s colour, the primary button in every look, and an open page that loads a new release at a calm moment only'],
   ['next-thumbs', 'new panel pictures of clips and stills (D166): pads, the Library, the selector, late and missing ones, every width and look; the Volume thumb; More on an upright tablet'],
+  ['next-connect', 'new panel Connect (D174): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
   ['next-home-screen', 'new panel saved to the Home Screen of an iPhone: the status bar style, the sticky place bar on a phone, and short windows on a phone on its side'],
 ];
 
@@ -51,7 +52,7 @@ const CHECKS = [
     await jar.close();
     for (const [file, words] of CHECKS) {
       const at = Date.now();
-      await require('./' + file).check({ browser, base, cookies, ports: info.projector_ports, midi: info.midi_dir });
+      await require('./' + file).check({ browser, base, cookies, ports: info.projector_ports, midi: info.midi_dir, pin: info.pin });
       console.log(words + ' (' + Math.round((Date.now() - at) / 1000) + ' s)');
     }
     console.log('new panel: OK in ' + Math.round((Date.now() - started) / 1000) + ' s');

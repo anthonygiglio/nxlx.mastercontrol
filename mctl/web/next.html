@@ -7,7 +7,7 @@
      its Audio-reactive popup (D167) and the Library with
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
-     classic panel for one visit. The classic panel (index.html) stays the default; this page is opened
+     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The classic panel (index.html) stays the default; this page is opened
      from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -35,7 +35,24 @@
   <header class="nx-place" id="nxplace">
     <h1 id="nxname">Play</h1>
     <button type="button" class="nx-node" id="nxnode" aria-expanded="false" aria-controls="nxnodes">This node</button>
+    <span class="nx-node nx-cnode" id="nxcnode" hidden></span>
   </header>
+  <!-- Connect (D174): what a device that is not paired sees. One code of 6 digits for every role; the node knows the
+       role from the code. Every line keeps its room whatever it says, so nothing moves. -->
+  <section class="nx-connect" id="nxconnect" aria-labelledby="nxname" hidden>
+    <div class="nx-cform">
+      <p class="nx-note nx-cappnote" id="nxappnote" role="note" hidden></p>
+      <div class="nx-cfield">
+        <span class="nx-cap" id="nxcodecap">Code</span>
+        <div class="nx-digits" id="nxcode" role="group" aria-labelledby="nxcodecap" aria-describedby="nxcodehint"></div>
+        <p class="nx-note nx-chint" id="nxcodehint">The 6 digit code on the node's screen, or one an Owner shows you.</p>
+      </div>
+      <label class="nx-cfield" for="nxdevname"><span class="nx-cap">Device name</span><input type="text" id="nxdevname" maxlength="40" autocomplete="off" spellcheck="false" value="Device"></label>
+      <button type="button" class="nx-btn nx-pri nx-cgo" id="nxconnectgo">Connect</button>
+      <p class="nx-note nx-cmsg" id="nxconnectmsg" role="status" aria-live="polite"></p>
+      <button type="button" class="nx-row nx-clocked" id="nxlockedopen" aria-expanded="false" aria-controls="nxlocked"><span class="nx-n"><b>Locked out?</b></span><span class="nx-chev" aria-hidden="true">&#8250;</span></button>
+    </div>
+  </section>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
   <main class="nx-main" id="nxmain">
     <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
@@ -920,6 +937,35 @@
       <label class="nx-sl nx-field" for="nxgpname"><span>Name</span><input type="text" id="nxgpname" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
       <h3 class="nx-cap" id="nxgpmemcap">Projectors in it</h3>
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
+    </div>
+  </div>
+  <!-- Locked out? (D174, D81): a recovery code and the other ways back in. Until the node has said how it takes owner
+       codes, and over http:// while owner access is https-only, the field is not offered: what is typed would cross the
+       network in the clear. -->
+  <div class="nx-sheet" id="nxlocked" role="dialog" aria-modal="true" aria-labelledby="nxlockedhead" hidden>
+    <div class="nx-hd">
+      <h2 class="nx-et nx-grow" id="nxlockedhead">Locked out?</h2>
+      <button type="button" class="nx-btn" id="nxlockedclose">Close</button>
+    </div>
+    <div class="nx-scroll">
+      <div class="nx-cform">
+        <span class="nx-cap" id="nxreccap">Recovery code</span>
+        <div class="nx-cbox" id="nxrecbox">
+          <p class="nx-note" id="nxrecwait">One moment: asking the node how it takes owner codes.</p>
+          <button type="button" class="nx-btn" id="nxrecretry" hidden>Try again</button>
+          <div class="nx-cpair" id="nxrecform" hidden>
+            <input type="text" id="nxreccode" maxlength="20" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" aria-labelledby="nxreccap">
+            <button type="button" class="nx-btn nx-pri nx-cgo" id="nxrecgo">Connect with recovery code</button>
+          </div>
+          <p class="nx-note" id="nxrechttps" hidden></p>
+        </div>
+        <p class="nx-note nx-cmsg" id="nxlockedmsg" role="status" aria-live="polite"></p>
+        <span class="nx-cap">Other ways in</span>
+        <p class="nx-note nx-chelp">If every Owner phone is lost: a recovery code from the sheet an Owner printed (above).</p>
+        <p class="nx-note nx-chelp">At the node: a USB stick with an empty file named <span class="nx-nb">nxlx-recover</span> at its top. The node shows a fresh PIN on its own screen for 2 minutes, which works once (unless an Owner switched that off).</p>
+        <p class="nx-note nx-chelp">At a keyboard on the node: <span class="nx-nb">sudo nxlx-pin</span> prints the PIN.</p>
+        <p class="nx-note nx-chelp">The last resort: a factory reset from the node's console removes every device and makes a new PIN (the clips can be kept).</p>
+      </div>
     </div>
   </div>
 </div>
