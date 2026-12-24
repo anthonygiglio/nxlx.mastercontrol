@@ -329,9 +329,10 @@ async function check(o) {
       await until(async () => (await page.getAttribute('#nxmpedit button[data-v="false"]', 'aria-pressed')) === 'true' || 'on', 'the outlines are off first');
       await asked(page, '#nxmpedit button[data-v="true"]', 'mp-edit');
       await yes(page, 'mp-edit');
-      await says(page, 'The outlines are on the display.');
+      // (the status line may still hold these words from the On before: the row is waited for, it changes with the answer)
+      await until(async () => (await text(page, '[data-key="mp-edit"] i')) === 'On the display from here: turned off when this page is left' || await text(page, '[data-key="mp-edit"] i'), 'the outlines are on from here');
+      assert.strictEqual(await status(page), 'The outlines are on the display.');
       assert.deepStrictEqual(taken(), [['/api/mapper', { action: 'edit', on: true }]]);
-      assert.match(await text(page, '[data-key="mp-edit"] i'), /^On the display from here: turned off when this page is left$/);
     };
     // the browser tab hidden: off again
     await outlinesOn();
@@ -689,7 +690,11 @@ async function check(o) {
       } finally { await c.close().catch(() => {}); }
     }
 
-    assert.deepStrictEqual(problems, [], 'no console errors');
+    // (the browser prints a line for each refusal the node sends: exactly those this check asks for, a wrong fingerprint
+    // for Trust and for Allow again, and a node with no hand-overs; nothing else)
+    const REFUSED = /^Owner: Failed to load resource: the server responded with a status of (\d+) /;
+    assert.deepStrictEqual(problems.filter((t) => REFUSED.test(t)).map((t) => REFUSED.exec(t)[1]), ['400', '400', '404'], 'the refusals asked for, and only those');
+    assert.deepStrictEqual(problems.filter((t) => !REFUSED.test(t)), [], 'no console errors');
   } finally {
     // put back what was changed (every route of these pages was faked: only the devices made here are real)
     const quiet = (p) => p.catch(() => {});
