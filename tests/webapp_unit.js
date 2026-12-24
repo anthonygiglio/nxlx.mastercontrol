@@ -12,22 +12,26 @@ const web = process.argv[2], release = process.argv[3];
 const out = {};
 
 // ---- the service worker --------------------------------------------------
-function worker(fetchImpl) {
-  const handlers = {}, store = {}, puts = [], deleted = [], fetched = [];
+function worker(fetchImpl, opts) {
+  const o = opts || {};
+  const handlers = {}, store = o.store || {}, puts = [], deleted = [], fetched = [];
   const caches = {
-    open: (name) => Promise.resolve({
+    open: (name) => { if (!store[name]) store[name] = []; return Promise.resolve({
       addAll: (urls) => { store[name] = (store[name] || []).concat(urls); return Promise.resolve(); },
       put: (u) => { puts.push([name, String(u)]); return Promise.resolve(); },
       match: (u) => Promise.resolve((store[name] || []).indexOf(u) >= 0 ? new Response('AWAY PAGE ' + u, { status: 200 }) : undefined),
-    }),
+    }); },
     keys: () => Promise.resolve(Object.keys(store)),
     delete: (n) => { deleted.push(n); delete store[n]; return Promise.resolve(true); },
   };
-  class Response { constructor(body, init) { this.body = body; this.status = (init && init.status) || 200; } }
-  const self = { location: { origin: 'https://node.local' }, addEventListener: (t, f) => { handlers[t] = f; },
+  class Response {
+    constructor(body, init) { this.body = body; this.status = (init && init.status) || 200; }
+    static redirect(url, status) { const r = new Response(null, { status }); r.location = url; return r; }
+  }
+  const self = { location: { origin: 'https://node.local' }, navigator: { onLine: o.online !== false }, addEventListener: (t, f) => { handlers[t] = f; },
     skipWaiting: () => { self.skipped = true; return Promise.resolve(); }, clients: { claim: () => { self.claimed = true; return Promise.resolve(); } } };
   self.registration = { unregister: () => { self.unregistered = true; return Promise.resolve(true); } };
-  const g = { self, caches, Response, URL, Promise, fetch: (req) => { const u = typeof req === 'string' ? req : req.url; fetched.push(u); return fetchImpl(req, u); } };
+  const g = { self, caches, Response, URL, Promise, Date, fetch: (req) => { const u = typeof req === 'string' ? req : req.url; fetched.push(u); return fetchImpl(req, u); } };
   const src = fs.readFileSync(path.join(web, 'sw.js'), 'utf8').split('__RELEASE__').join(release);
   vm.runInNewContext(src, g, { filename: 'sw.js' });
   return { handlers, store, puts, deleted, fetched, self };
@@ -63,9 +67,44 @@ async function nav(w, url, extra) {
   w = worker(() => Promise.reject(new TypeError('network')));
   const notYet = await nav(w, 'https://node.local/');       // not installed yet: a plain note, not an error page of the browser
   out.noCache = notYet && [notYet.status, notYet.body];
-  await install(w);
+  w = await install(worker(() => Promise.reject(new TypeError('network'))));   // (a first try: below, a second one)
   const gone = await nav(w, 'https://node.local/');
   out.awayBody = gone && gone.body;
+  // the away page is never the only answer (J-202): online, a second failed try is sent once more to the same address
+  // and that request is the browser's to answer (no respondWith), so its own page, a certificate warning too, shows
+  const said = async (w, url) => {
+    const e = { request: { method: 'GET', mode: 'navigate', url }, waitUntil(p) { this.kept = p; }, respondWith(p) { this.answer = p; } };
+    w.handlers.fetch(e);
+    const a = e.answer ? await e.answer : null;
+    if (e.kept) await e.kept;
+    await new Promise((r) => setImmediate(r));
+    return !e.answer ? 'browser' : a.location ? 'again ' + a.status + ' ' + a.location : a.body;
+  };
+  const failing = () => Promise.reject(new TypeError('network'));
+  w = await install(worker(failing));
+  out.online = [];
+  for (const u of ['https://node.local/', 'https://node.local/next.html', 'https://node.local/next.html', 'https://node.local/']) out.online.push(await said(w, u));
+  out.onlineMarks = Object.keys(w.store).filter((n) => n.indexOf('nxlx-shell-away-') === 0).length;
+  // offline: nothing but the node's absence can be the reason, so the away page every time
+  w = await install(worker(failing, { online: false }));
+  out.offline = [];
+  for (let k = 0; k < 3; k++) out.offline.push(await said(w, 'https://node.local/'));
+  // the mark outlasts a worker that was stopped between two tries (a new worker on the same caches)
+  w = await install(worker(failing));
+  await said(w, 'https://node.local/');
+  out.restarted = await said(worker(failing, { store: w.store }), 'https://node.local/');
+  // a page that comes clears the mark: the next failure gets the away page again
+  let up = false;
+  w = await install(worker(() => (up ? Promise.resolve(live) : failing())));
+  await said(w, 'https://node.local/');
+  up = true;
+  out.cameBack = await said(w, 'https://node.local/');
+  up = false;
+  out.afterCameBack = await said(w, 'https://node.local/');
+  // a mark older than ten minutes is not a recent try
+  w = await install(worker(failing));
+  w.store['nxlx-shell-away-' + (Date.now() - 11 * 60 * 1000)] = [];
+  out.oldMark = await said(w, 'https://node.local/');
   // never touched: an API address, a POST, a script or a picture, another site
   w = worker(() => Promise.resolve(live));
   const cases = {

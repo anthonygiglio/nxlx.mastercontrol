@@ -359,8 +359,8 @@ class WorkerServedTest(RealPanel):
         r, body = self.fetch("/away.html")
         self.assertIn(b"Try again", body)
         # the page cannot tell a network that is not there from a certificate this device stopped trusting: one line
-        # covers the second
-        self.assertIn(b"this device may no longer trust this node's certificate; open the node's address in the browser to check.", body)
+        # covers the second, and says that a second try is the browser's own page, a certificate warning too
+        self.assertIn(b"this device may no longer trust this node's certificate. If trying again fails too, the browser shows its own page in place of this one: if it warns about a certificate, stop there.", body)
         self.assertNotIn(b"<script", body)                                      # the policy would refuse one
         self.assertNotIn(b"<style", body)
         self.assertNotIn("—".encode("utf-8"), body)
@@ -413,6 +413,20 @@ class ScriptsRunTest(unittest.TestCase):
     def test_a_node_out_of_reach_gets_the_away_page(self):
         self.assertEqual(self.out["awayBody"], "AWAY PAGE /away.html")
         self.assertEqual(self.out["noCache"], [503, "The node cannot be reached."])      # never installed: a plain note
+
+    def test_a_second_failed_try_is_the_browsers_to_answer(self):
+        """J-202: the worker cannot tell a node out of reach from a certificate this device does not trust (the browser
+        gives it the same bare error), so the away page is shown once and the next failed try within ten minutes is
+        sent to the same address again and left to the browser, whose own page (a certificate warning too) shows."""
+        self.assertEqual(self.out["online"], ["AWAY PAGE /away.html", "again 302 https://node.local/next.html", "browser", "AWAY PAGE /away.html"])
+        self.assertEqual(self.out["onlineMarks"], 1)                          # one empty cache: when it was last shown
+        self.assertEqual(self.out["restarted"], "again 302 https://node.local/")  # the mark outlasts a stopped worker
+        self.assertEqual(self.out["cameBack"], "LIVE")
+        self.assertEqual(self.out["afterCameBack"], "AWAY PAGE /away.html")   # a page that came cleared the mark
+        self.assertEqual(self.out["oldMark"], "AWAY PAGE /away.html")         # ten minutes on, it is a first try again
+
+    def test_a_device_that_is_offline_gets_the_away_page_every_time(self):
+        self.assertEqual(self.out["offline"], ["AWAY PAGE /away.html"] * 3)
 
     def test_a_slow_node_is_waited_for_and_its_page_wins(self):
         self.assertTrue(self.out["slowSame"])
