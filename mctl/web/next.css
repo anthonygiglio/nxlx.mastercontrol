@@ -171,7 +171,6 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
   background: var(--nx-control); border: 1px solid var(--nx-line); font: 600 14px/18px var(--nx-sans); color: var(--nx-text); white-space: nowrap;
   -webkit-touch-callout: none;
 }
-.nx .nx-hold#nxfade { flex-grow: 1.4; }
 .nx-hold .nx-l, .nx-hold small { position: relative; display: block; overflow: hidden; text-overflow: ellipsis; }
 .nx-hold small { font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; color: var(--nx-text-3); }
 .nx .nx-hold:disabled { opacity: .5; }
