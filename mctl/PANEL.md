@@ -728,7 +728,8 @@ Setup:
   file to key) and the pad asks for `GET /api/media/thumb?name=&v=key`; the picture is placed over the whole pad and
   shown once it has loaded, so one that comes late moves nothing, and one that is missing or refused leaves the plain
   tile; it is asked for once more after the next read of a list (on every pad that has it), then not again while the page is open. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
-  transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; an empty pad says to hold it. A hold of
+  transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; from stopped (nothing on the screen) a
+  Crossfade, a wipe or a slide brings the pad up from black over the Time (D173). An empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
   and Enter are held the same way) opens the source selector for an Owner and an Operator. A Guest plays pads and is
   told that an Operator assigns them; a watching device is told that it watches. Pads that could not be read are said

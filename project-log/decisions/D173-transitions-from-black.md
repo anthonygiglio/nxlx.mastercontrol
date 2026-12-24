@@ -1,0 +1,13 @@
+<!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+## D173. From stopped, a timed transition brings the new picture up from black over its duration (2026-12-24)
+
+What: with Crossfade, a wipe or a slide chosen and nothing on the screen (the player down, or running with nothing loaded after a Stop or at power-up, no shader as the picture and no other source drawing), whatever Source 1 starts comes up from black over the Mix's whole duration: a clip or a clip pad (`Api._play_one`), a shader or a shader pad from the panel, the Shaders page, a controller or autostart (`Engine.show` with `cut`), and a playlist, slideshow, preset or USB drive (`Api._start_list`). The level goes to 0 before the load (`Api._darken`, while the screen is still black, so the first frame is not drawn at the old level), and after the load the level's one rule (`_show_level` with `black`, or the clip's own `start`) ramps it from 0 to the Mix opacity. A load that does not happen puts the level back (`_level_back`). The one question is `Api._black_start`.
+
+Unchanged on purpose: Cut is a cut. Dip to black from stopped keeps the way up it always had, half its duration (the dip's second half). After the operator's Fade out the rise stays half the duration (the fifth and ninth reads of #114). Under Blackout or at opacity 0 nothing is ramped. An NDI source, the capture input and a stream still start with a cut, as D71's addendum says of live sources. Source 2 and up still cut (D101). Vibes keeps its own dip. Over a picture nothing changes: D71's still, D98 and D111's layers and D130's program fades are as they were. Blackout ending is the Blackout switch, not a start, and stays immediate.
+
+Changes: this replaces D71's line "Not started: ... with nothing loaded in the player (after Stop, at power-up) ... the clip starts as with a cut" for the timed transitions, and the renderer is no longer asked for a crossfade onto an empty screen (it cut there: `fades-from-nothing`). It is panel code only (the level, which classic mpv and mctl-render both take as `brightness`), so it holds on every node, the Pi 3 included; no renderer change.
+
+Why: from hands-on use of the new panel, a pad (a shader pad among them) started from stopped with Crossfade chosen came up at once with no fade. The panel says the transition at every tap, so the output must follow it.
+
+Cost / rules out: the fade from black is a fade of the whole output's level, by the panel's fader (twenty steps a second), not the renderer's per-frame mix; a mask or a logo, drawn over the level on classic, is as it was. Not run on hardware: whether the first frame ever lands before the level of 0 on a Pi.
