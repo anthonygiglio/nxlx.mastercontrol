@@ -167,6 +167,7 @@ async function check(o) {
     fake.ndiOn = false;
     fake.learnFail = false;
     fake.playErr = '';
+    fake.ndiDown = false;
     fake.sources = SRC.map((x) => Object.assign({}, x));
     fake.allowed = [{ id: 'old1', name: 'Old feed', from: 'OLD-PC' }];
     fake.soundFrom = '';
@@ -203,6 +204,7 @@ async function check(o) {
     });
     await pg.route(/\/api\/ndi(\?|$)/, async (route) => {
       const q = route.request(), b = q.method() === 'POST' ? q.postDataJSON() : null;
+      if (!b && fake.ndiDown) return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'the NDI input is off' }) });
       if (b && b.action === 'forget') { fake.allowed = fake.allowed.filter((x) => x.id !== b.id); return json(route, ndiOver(await get('/api/ndi'))); }
       if (b && b.action === 'sound_from') {
         fake.soundFrom = b.id;
@@ -688,10 +690,18 @@ async function check(o) {
       await until(async () => (await text(page, '#nxinpads')).includes('Scan Converter Output 2') && (await text(page, '#nxinsrc')).includes('macOS AV Output') || await text(page, '#nxinpads'), 'the sources are listed at ' + w + ' px');
       const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#nxinpads .nx-row, #nxinsrc .nx-row')).filter((r) => r.querySelector('.nx-n b[title]'))
         .map((r) => { const b = r.querySelector('.nx-n b'), i = r.querySelector('.nx-n i'); return [b.textContent, b.title, i ? i.textContent : '']; }));
-      assert.deepStrictEqual(rows.slice(0, 2), [['CAM 1', 'CAM 1', 'STUDIO-PC'], ['Room mic', 'Room mic', 'AUDIO-PC · sound only']], 'a name without a machine is as it was at ' + w + ' px');
+      assert.deepStrictEqual(rows.slice(0, 2), [['CAM 1', 'CAM 1', 'STUDIO-PC'], ['Room mic', 'Room mic', 'sound only · AUDIO-PC']], 'a name without a machine is as it was at ' + w + ' px');
       assert.deepStrictEqual(rows.slice(2), [['macOS AV Output', 'LM-183EEFDF59ED.DHCP.USASK.CA (macOS AV Output)', 'LM-183EEFDF59ED.DHCP.USASK.CA · 192.168.0.12:5961'],
-        ['Test Pattern', 'FIRESPRAY-31.LOCAL (Test Pattern)', 'FIRESPRAY-31.LOCAL · 192.168.0.159:5962 · not on the network now'],
-        ['Scan Converter Output 2', 'FIRESPRAY-31.LOCAL (Scan Converter Output 2)', 'FIRESPRAY-31.LOCAL · 192.168.0.159:5963 · not on the network now']], 'the source name first, the machine under it at ' + w + ' px');
+        ['Test Pattern', 'FIRESPRAY-31.LOCAL (Test Pattern)', 'not on the network now · FIRESPRAY-31.LOCAL · 192.168.0.159:5962'],
+        ['Scan Converter Output 2', 'FIRESPRAY-31.LOCAL (Scan Converter Output 2)', 'not on the network now · FIRESPRAY-31.LOCAL · 192.168.0.159:5963']], 'the source name first, the state and the machine under it at ' + w + ' px');
+      // (the state, first on the line, is drawn inside the line: measured on the words as laid out, not their text)
+      const clipped = await page.evaluate(() => Array.from(document.querySelectorAll('#nxinpads .nx-row .nx-n i')).filter((i) => /^(not )?on the network now/.test(i.textContent)).map((i) => {
+        const n = i.firstChild, len = /^(not )?on the network now/.exec(i.textContent)[0].length, r = document.createRange(), box = i.getBoundingClientRect();
+        r.setStart(n, 0); r.setEnd(n, len);
+        const out = Array.from(r.getClientRects()).filter((x) => x.right > box.right + 0.5 || x.bottom > box.bottom + 0.5 || x.left < box.left - 0.5);
+        return out.length ? i.textContent + ': ' + JSON.stringify(out.map((x) => [Math.round(x.right), Math.round(x.bottom)])) + ' past ' + JSON.stringify([Math.round(box.right), Math.round(box.bottom)]) : '';
+      }).filter(Boolean));
+      assert.deepStrictEqual(clipped, [], 'the state of a source pads may hold is read at ' + w + ' px');
       assert.deepStrictEqual(await page.evaluate(notWhole, '#nxinpads .nx-n b, #nxinsrc .nx-n b'), [], 'each source name is whole at ' + w + ' px');
       assert.deepStrictEqual(await page.evaluate(cutOrOut, '#nxpg-inputs .nx-btn, #nxpg-inputs select'), [], 'Inputs with these names at ' + w + ' px');
       // the error of a Play: whole in the page's line and in the status line, and nothing moves
@@ -709,10 +719,21 @@ async function check(o) {
       assert.deepStrictEqual(shown.map((x) => x.slice(0, 4)), [['nxstatus', true, LONG + '.', true], ['nxinmsg', true, LONG + '.', true]], 'the error is read whole at ' + w + ' px: ' + JSON.stringify(shown));
       assert(shown[0][4] >= 2 && shown[0][4] <= 3 && shown[0][5] === 33 && shown[1][4] >= 2 && shown[1][4] <= 4 && shown[1][5] === 32 && shown.every((x) => x[6]), 'the lines used and kept at ' + w + ' px: ' + JSON.stringify(shown));
       if (w === 360) console.log('    360 px: the status line\'s error uses ' + shown[0][4] + ' lines, the page\'s line ' + shown[1][4]);
+      const laid = () => page.evaluate(() => ['nxstatus', 'nxinmsg'].map((id) => { const l = document.getElementById(id); return [id, l.classList.contains('nx-laid'), l.classList.contains('nx-err'), l.title, Math.round(l.getBoundingClientRect().height)]; }));
       assert.deepStrictEqual(await at(page, ROWS('inputs') + ', #nxstatus, #nxmain'), was1, 'an error moves nothing at ' + w + ' px');
       // (a tap goes through the error to what is under it)
       assert.strictEqual(await page.evaluate(() => { const r = document.getElementById('nxstatus').getBoundingClientRect(); const e = document.elementFromPoint(r.left + 40, r.bottom + 12); return !!e && !e.closest('#nxstatus'); }), true, 'the error takes no tap at ' + w + ' px');
       fake.playErr = '';
+      if (w === 360) {
+        // (after 8 s the error goes back to its line, cut, whole in its title; it is still said)
+        await pause(8600);
+        assert.deepStrictEqual(await laid(), [['nxstatus', false, true, LONG + '.', 33], ['nxinmsg', false, true, LONG + '.', 32]], 'the error goes back to its line after 8 s');
+      } else if (w === 390) {
+        // (a message that follows takes its place at once)
+        await page.click('#nxinplay-0');
+        await says(page, 'Showing CAM 1.');
+        assert.deepStrictEqual(await laid(), [['nxstatus', false, false, 'Showing CAM 1.', 33], ['nxinmsg', false, false, 'Showing CAM 1.', 32]], 'a message that follows is in its line');
+      }
       taken();
     }
     // the sound source's menu: the source name first
@@ -720,6 +741,17 @@ async function check(o) {
     await until(async () => (await text(page, '#nxinsoundfrom')).includes('macOS AV Output') || await text(page, '#nxinsoundfrom'), 'the menu lists the sources');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.getElementById('nxinsoundfrom').options).map((x) => x.textContent).slice(-1)),
       ['macOS AV Output · LM-183EEFDF59ED.DHCP.USASK.CA · 192.168.0.12:5961'], 'the menu names a source by its source name first');
+    // a standing error drawn from the node's state stays in its line: it never covers the line under it
+    await expecting([409], async () => {
+      fake.ndiDown = true;
+      await until(async () => (await text(page, '#nxinmsg')).startsWith('The NDI input is off') || await text(page, '#nxinmsg'), 'the state error is shown', 20000);
+      await pause(3500);
+      const st = await page.evaluate(() => { const l = document.getElementById('nxinmsg'), s = l.querySelector('.nx-said'), n = l.nextElementSibling.getBoundingClientRect();
+        return [l.classList.contains('nx-err'), l.classList.contains('nx-laid'), getComputedStyle(s).display, Math.round(l.getBoundingClientRect().bottom) <= Math.round(n.top), getComputedStyle(l).overflow]; });
+      assert.deepStrictEqual(st, [true, false, 'contents', true, 'hidden'], 'a standing error stays in its line');
+      fake.ndiDown = false;
+      await until(async () => !(await text(page, '#nxinmsg')).startsWith('The NDI input is off') || 'still off', 'the state error goes', 20000);
+    });
     await choose(page, '#nxinsoundmode', 'own');
     await says(page, 'Each NDI picture plays its own sender\'s sound.');
     taken();
@@ -729,8 +761,8 @@ async function check(o) {
     await page.click('#nxlibkinds button[data-k="inputs"]');
     await until(async () => (await text(page, '#nxliblist')).includes('Scan Converter Output 2') || await text(page, '#nxliblist'), 'the Library lists the sources');
     const lib = await page.evaluate(() => Array.from(document.querySelectorAll('#nxliblist .nx-row.nx-ndi')).map((r) => [r.querySelector('.nx-n b').textContent, r.querySelector('.nx-n b').title, r.querySelector('.nx-n i').textContent]));
-    assert.deepStrictEqual(lib.filter((x) => x[0] === 'Test Pattern' || x[0] === 'macOS AV Output'), [['macOS AV Output', 'LM-183EEFDF59ED.DHCP.USASK.CA (macOS AV Output)', 'NDI · LM-183EEFDF59ED.DHCP.USASK.CA · 192.168.0.12:5961 · on the network'],
-      ['Test Pattern', 'FIRESPRAY-31.LOCAL (Test Pattern)', 'NDI · FIRESPRAY-31.LOCAL · 192.168.0.159:5962 · not on the network now']], 'the Library names a source by its source name: ' + JSON.stringify(lib));
+    assert.deepStrictEqual(lib.filter((x) => x[0] === 'Test Pattern' || x[0] === 'macOS AV Output'), [['macOS AV Output', 'LM-183EEFDF59ED.DHCP.USASK.CA (macOS AV Output)', 'NDI · on the network · LM-183EEFDF59ED.DHCP.USASK.CA · 192.168.0.12:5961'],
+      ['Test Pattern', 'FIRESPRAY-31.LOCAL (Test Pattern)', 'NDI · not on the network now · FIRESPRAY-31.LOCAL · 192.168.0.159:5962']], 'the Library names a source by its source name: ' + JSON.stringify(lib));
     assert.deepStrictEqual(await page.evaluate(notWhole, '#nxliblist .nx-ndi .nx-n b'), [], 'each source name is whole in the Library at 360 px');
     await page.click('#nxtab-setup');
     await page.setViewportSize({ width: 390, height: 844 });

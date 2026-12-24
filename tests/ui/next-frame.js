@@ -238,7 +238,7 @@ async function check(o) {
     await page.route('**/api/control', refuse);
     await page.click('#nxpause');
     await says('The player is restarting');
-    assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status nx-err');
+    assert.strictEqual(await page.getAttribute('#nxstatus', 'class'), 'nx-status nx-err nx-laid');      // (an answer to a press: read whole for 8 s; the node's state below is not laid over)
     await page.unroute('**/api/control', refuse);
     assert.deepStrictEqual(await page.evaluate(places), first, 'a refusal moved no bar');
     {

@@ -669,11 +669,16 @@ Setup:
   node's name and OK or CHECK (`GET /api/health`, `overall`; CHECK at once while the player is not running).
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
   colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it. A
-  long message is cut with dots, whole in its title; an error or a refusal is read whole: while it stands its words
-  are laid over the top of the page under the line, wrapped, up to three lines on the line's colour, and a tap goes
-  through them to what is under them. Every message line of the panel (`.nx-padmsg`: the pages of Setup, the popups,
-  Library, Control, Play's Controls) does the same with an error, on the page's colour, three lines at most (four for
-  a line that keeps the room of two); the FX popup's line (`#nxfxmsg`) is laid over the list already, on two lines so
+  long message is cut with dots, whole in its title; an error or a refusal that answers a press is read whole for 8
+  seconds: its words are laid over the top of the page under the line (`.nx-laid`), wrapped, up to three lines on the
+  line's colour, a tap goes through them, and then they go back to the cut line in place (the error stays, whole in
+  its title); a message that follows takes its place at once. Every message line of the panel (`.nx-padmsg`: the
+  pages of Setup, the popups, Library, Control, Play's Controls) does the same with an error that answers a press, on
+  the page's colour, three lines at most (four for a line that keeps the room of two). An error drawn from the node's
+  state (a read-only disk, a feature off, the lost connection, a read refused) stays in its line, so a lasting one
+  never covers the line under it. A
+  question laid over the rows stands over an error. A new answer is written again even when its words are the same,
+  so a screen reader says it again; the FX popup's line (`#nxfxmsg`) is laid over the list already, on two lines so
   the list's first row stays in sight. The words are in the line's span (`.nx-said`); the line keeps its room.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
@@ -1043,8 +1048,9 @@ Setup:
     with Play (`POST /api/play` `ndi`, an Operator's too; asked in place over something loaded) and, for a sender that
     sent only sound, Use for sound (`sound_from`, the Owner's; Play of it stays in the Library). An NDI name is
     "MACHINE (Source name)": here, in the sound source's menu, in the Library and in the pad's source selector the
-    source name is the row's name (`.nx-ndi`, wrapped to two lines before it is cut; the whole name in its title) and
-    the machine leads the line under it, with the address and the state; questions and messages say the whole name.
+    source name is the row's name (`.nx-ndi`, wrapped to two lines before it is cut; the whole name in its title); the
+    line under it has the state first, then the machine and the address, so a cut falls on the address. A blank source
+    name ("PC ( )") shows the whole name. Questions and messages say the whole name.
     Sources pads may hold:
     each with Remove asked in place (`forget`). NDI sound: No sound, The source on the screen, One source for every
     picture (`sound`, `sound_from`), then the sound source and the delay against the picture (`sound_delay`, -250 to

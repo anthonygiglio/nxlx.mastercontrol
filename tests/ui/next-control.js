@@ -364,7 +364,7 @@ async function check(o) {
     await page.click('#nxallon');
     await says('1 of 2 did not take it. ' + NB + ': no answer in time.');
     assert.strictEqual(await text(page, '#nxprojmsg'), '1 of 2 did not take it. ' + NB + ': no answer in time.');
-    assert.strictEqual(await page.getAttribute('#nxprojmsg', 'class'), 'nx-padmsg nx-err');
+    assert.strictEqual(await page.getAttribute('#nxprojmsg', 'class'), 'nx-padmsg nx-err nx-laid');      // (an answer to a press: read whole for 8 s)
     await page.unroute('**/api/projector', partly);
     taken();
     // the 2 s read is made only while Control is shown
