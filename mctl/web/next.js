@@ -434,28 +434,29 @@
   }
   railPlace();
 
-  // The foot of a web app saved to the Home Screen of an iPhone (J-202). With the status bar laid over the page
-  // (black-translucent), iOS gives the page a window one status bar shorter than the screen and draws the page from
-  // the top of the screen: the panel, pinned to the window's edges, stopped that much short of the foot and the page's
-  // colour showed under the tabs. Only in such an app (navigator.standalone, which only iOS has), only when the window
-  // is as wide as the screen, and only when the height missing is the top safe area to a pixel, is the panel let down
-  // by it (--nx-fill, next.css); everywhere else it is 0, so a fix of this by iOS leaves nothing to undo.
-  function fillFoot() {
-    var gap = 0, s = window.screen, bar = document.querySelector('.nx-sbar');
-    if (navigator.standalone === true && s && bar) {
-      var side = window.innerWidth > window.innerHeight;
-      var across = side ? Math.max(s.width, s.height) : Math.min(s.width, s.height);
-      var tall = side ? Math.min(s.width, s.height) : Math.max(s.width, s.height);
-      var top = bar.getBoundingClientRect().height, short = tall - window.innerHeight;
-      if (top > 0 && short > 0 && Math.abs(short - top) <= 1 && Math.abs(across - window.innerWidth) <= 1) gap = Math.round(short);
-    }
-    root.style.setProperty('--nx-fill', gap + 'px');
+  // A web app saved to the Home Screen of an iPhone (J-202). The page starts under the status bar (its style is
+  // "default", next.html), and iOS blurs the top of a page under the status bar unless a bar is pinned to the top
+  // edge of the page. So there, and only on a phone (navigator.standalone, which only iOS has, and a screen under
+  // 500 px on its short side: an iPad keeps the frame as it is), html gets data-home="phone" and next.css lays the
+  // panel in the page with the place bar sticky at the top; nothing moves. The page is then in the flow, so an offset
+  // iOS leaves after a turn (the page left scrolled down) would move the whole panel: it is put back to the top,
+  // except while a field is typed in.
+  var s0 = window.screen, home = navigator.standalone === true && !!s0 && Math.min(s0.width, s0.height) < 500;
+  if (home) document.documentElement.setAttribute('data-home', 'phone');
+  function homeTop() {
+    var a = document.activeElement;
+    var typed = a && (a.tagName === 'TEXTAREA' || a.isContentEditable || (a.tagName === 'INPUT' && !/^(range|checkbox|radio|button|submit|reset|file|color)$/.test(a.type)));
+    if (!home || typed) return;
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
   }
-  fillFoot();
-  window.addEventListener('resize', fillFoot);
-  window.addEventListener('orientationchange', fillFoot);
-  window.addEventListener('pageshow', fillFoot);       // (iOS may settle the window's height after this ran, with no resize)
-  window.addEventListener('load', fillFoot);
+  if (home) {
+    ['resize', 'orientationchange', 'pageshow', 'scroll'].forEach(function (t) { window.addEventListener(t, homeTop); });
+    // (iOS may leave the offset after a turn or a return with no scroll event: looked at again a little later)
+    ['orientationchange', 'pageshow'].forEach(function (t) {
+      window.addEventListener(t, function () { setTimeout(homeTop, 300); setTimeout(homeTop, 1000); });
+    });
+    document.addEventListener('focusout', function () { setTimeout(homeTop, 300); });      // (a field let go of, once its keyboard is down)
+  }
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------
