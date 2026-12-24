@@ -1146,7 +1146,7 @@ Setup:
     picked then; `POST /api/fleet/allow` `n`, `epoch`, `typed`) and, for removals another node sent, Allow again
     everything it removed (`POST /api/fleet/allow/by` `by`, asked). Then Render nodes (`#nxotrender`,
     `/#classic=render`) and Nodes in step (`#nxotsync`, `/#classic=sync`), their classic pages.
-- **Transport strip** (`#nxstrip`, over the tabs at every width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
+- **Transport strip** (`#nxstrip`, over the tabs at every width; its four buttons are one width): Stop (`#nxstop`, held for 450 ms; `POST /api/control`
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
   a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
