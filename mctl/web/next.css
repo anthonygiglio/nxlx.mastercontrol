@@ -415,16 +415,16 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 /* -- Play, Controls (D167): the controls of the shader that plays, one row an input, by its type. The row of Reset,
       Save as preset and Save, the question of Save and the naming of a new preset stand in one room of the same
       height, and every row keeps its height whatever its control says, so a press or a value moves nothing. Every
-      row is one line: under 760 a row of 48 has the value under the name, from 760 a row of 56 has it after the
-      slider. The buttons and Preset share a line where both fit (wrapped under about 600 of page) and the page's
+      row is one line: under 760 a row of 46 has the value under the name, from 760 a row of 56 has it after the
+      slider. The buttons and Preset share a line where both fit (wrapped under about 600 of page, 4 px apart) and the page's
       line stands under them, so only the rows take the room left -- */
-.nx-shbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 8px; min-width: 0; }
+.nx-shbar { display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; row-gap: 4px; min-width: 0; }
 .nx-shswap { flex: 3 1 340px; min-width: 0; }
 .nx .nx-sl.nx-shpre { flex: 1 0 248px; gap: 8px; }
 .nx .nx-sl.nx-shpre span { width: auto; }
 .nx .nx-sl.nx-shpre select { flex: 1 1 auto; min-width: 0; }
-/* (the line keeps its 16 px and its room whatever it says; it stands 4 px from Preset and from the rows) */
-#nxm-controls > #nxshmsg { margin: -8px 0; }
+/* (the line keeps its 16 px and its room whatever it says; it stands 2 px from Preset and from the rows) */
+#nxm-controls > #nxshmsg { margin: -10px 0; }
 .nx-shtop { height: 48px; gap: 8px; }
 .nx .nx-shtop .nx-btn { flex: 1 1 auto; min-width: 0; padding: 0 10px; }
 .nx .nx-shtop .nx-btn.nx-keep { flex: none; }
@@ -454,11 +454,11 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   /* (a slider row without Audio-reactive has no empty room for it) */
   .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 20px 160px minmax(0, 1fr) 64px; grid-template-areas: "n l s v"; }
 }
-/* under 760, a row of 48: its number, the name over the value (the name cut with dots, whole in its title), the slider
+/* under 760, a row of 46 (a control of 44, 1 px of padding, the rule): its number, the name over the value (the name cut with dots, whole in its title), the slider
    in the room left and Audio-reactive in two lines; a switch, a menu and a colour beside the name; an event keeps its
    button of 56, the one row that is taller */
 @media (max-width: 759.98px) {
-  .nx .nx-row.nx-shrow { column-gap: 6px; min-height: 48px; padding: 2px 8px 1px; }
+  .nx .nx-row.nx-shrow { column-gap: 6px; min-height: 46px; padding: 1px 8px 0; }
   .nx .nx-shrow > .nx-sn { width: auto; }
   .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 16px 88px minmax(0, 1fr) 72px; grid-template-rows: 22px 22px; grid-template-areas: "n l s b" "n v s b"; }
   .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 16px 88px minmax(0, 1fr); grid-template-areas: "n l s" "n v s"; }
@@ -466,7 +466,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx .nx-shrow.nx-shsl > output { align-self: start; text-align: left; font: 500 13px/18px var(--nx-mono); }
   .nx .nx-shrow > .nx-btn.nx-shar { width: 100%; padding: 0 4px; font: 600 13px/16px var(--nx-sans); white-space: normal; text-align: center; }
   .nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: minmax(44px, auto); }
-  .nx .nx-shrow .nx-seg { padding: 0; }
+  .nx .nx-shrow .nx-seg { padding: 0; border: 0; }
   .nx .nx-shrow .nx-seg button { min-height: 44px; }
 }
 @media (max-width: 379px) {

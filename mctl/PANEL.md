@@ -779,7 +779,7 @@ Setup:
 - **Play, Controls** (`#nxm-controls`, D167): the controls of the shader that plays on this node. With none playing the
   page is still there and says so in one line ("No shader is playing.", or "Shaders are off on this node."), its
   buttons greyed in their places. At the top Reset, Save as preset and Save (`#nxshacts`) and Preset share one line
-  where the page has about 600 px (under that Preset stands under the buttons), then the page's line, 4 px from them
+  where the page has about 600 px (under that Preset stands under the buttons), then the page's line, 2 px from them
   and from the rows (`#nxshmsg`: what a press did, the reason for a greyed control, else where Save writes, "Save writes to Bright." or
   "Save writes to the default.", and which control is Audio-reactive), Preset (`#nxshpreset`, a menu of the shader's
   presets, the one the values came from chosen as the node names it, `playing.from_preset`, None when they came from
@@ -789,9 +789,9 @@ Setup:
   which scroll inside the page while the buttons, the line and Preset stay put): Speed, Colour turn and Brightness, which every shader has, then one
   row an input in the file's order, by its type: a slider with its value for a number and for a whole number with a
   range, On and Off for a switch, a menu for a choice, a colour picker for a colour, two sliders (X and Y) for a point,
-  and a button of 56 px for an event. Every row is one line: under 760 px a row of 48 has the number, the name with the
+  and a button of 56 px for an event. Every row is one line: under 760 px a row of 46 (a control of 44) has the number, the name with the
   value under it (a long name is cut with dots, whole in its title), the slider in the room left and Audio-reactive in
-  two lines; a switch, a menu and a colour stand beside the name; an event's row is the one that is taller (60). From
+  two lines; a switch, a menu and a colour stand beside the name; an event's row is the one that is taller (58). From
   760 a row of 56 has the value after the slider. At 360 x 800 six rows stand whole in the list. A row has the number of its knob (1 to 8, as the node counts them for MIDI and OSC;
   colours and points have none). A value goes as the control moves (`POST /api/shaders/values {id, values,
   controls}`): one request at a time, at most one in 100 ms, the newest value of each control merged, the last one
@@ -1053,7 +1053,7 @@ side by side), so no word is cut at 800; in landscape a column beside the pads (
 pads; the mock-up's second page beside them is not built). Popups fill the panel with a column of 640 px from 760. From 760 px the
 Library's kinds and its two buttons share a line, and Library and Control keep at most 1120 px in landscape; the
 mock-up's list beside the opened item is not built. FX is one column at every width. Controls stands where FX does and
-scrolls in that room; every row is one line, 48 px under 760 and 56 from 760, and Preset shares the buttons' line where
+scrolls in that room; every row is one line, 46 px under 760 and 56 from 760, and Preset shares the buttons' line where
 the page has about 600 px. From 760 px Control is two
 columns, the presets beside the projectors, with Needs attention across the top; the mock-up's node name on each
 projector row (projectors across nodes) is not built: a node controls its own projectors. From 760 px Setup's two

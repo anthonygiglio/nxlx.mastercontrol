@@ -28,7 +28,7 @@
 // Nothing on the page moves when a control changes state, a question is asked or a name is typed (the rectangles are
 // compared), the buttons stay in view while the rows scroll, and the page holds at 390 x 844, 820 x 1180, 1440 x 900,
 // 1180 x 820, 360 x 800, 320 x 700 and 600 x 960 in the dark, light and night looks. Every row is one line, under 760
-// one of 48 to 56 px (an event's button keeps 56); at 360 x 800 six rows stand whole in the list's box; where the
+// one of 46 to 56 px (an event's button keeps 56); at 360 x 800 six rows stand whole in the list's box; where the
 // page has room Preset shares the line of the buttons.
 // No request for values is sent while nothing is moved. The sound mapping, the look, the guests' lock and the
 // shaders module are put back; the uploaded shader (and with it its presets) is deleted.
@@ -191,7 +191,7 @@ async function check(o) {
       .map((x) => [x.id || x.textContent, Math.round(x.getBoundingClientRect().height)]).filter((x) => x[1] < 44));
     assert.deepStrictEqual(small, [], 'nothing under 44 px tall');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxshrows > .nx-shrow')).filter((r) => r.id !== 'nxsh-in-6-row')
-      .map((r) => [r.id, Math.round(r.getBoundingClientRect().height)]).filter((x) => x[1] < 46 || x[1] > 56)), [], 'every row one line of 48 to 56 px at 390');
+      .map((r) => [r.id, Math.round(r.getBoundingClientRect().height)]).filter((x) => x[1] < 46 || x[1] > 56)), [], 'every row one line of 46 to 56 px at 390');
     assert.ok(await page.$eval('#nxsh-in-6', (e) => e.getBoundingClientRect().height >= 56), 'the event button is a live action, 56 px');
 
     // -- each kind sends its value, and the node has it --
@@ -502,7 +502,7 @@ async function check(o) {
       if (w * 3 >= h * 4 && w >= 760) assert.ok(lay.beside, w + ' x ' + h + ': the Now panel stands beside Controls: ' + JSON.stringify(lay.boxes));
       else assert.ok(lay.under, w + ' x ' + h + ': the Now panel stands over Controls: ' + JSON.stringify(lay.boxes));
       assert.strictEqual(lay.oneLine, true, w + ': a slider has one line at every width');
-      if (w < 760) assert.deepStrictEqual(lay.heights.filter((x) => x[0] !== 'nxsh-in-6-row' && (x[1] < 46 || x[1] > 56)), [], w + ': every row 48 to 56 px under 760 (an event keeps 56)');
+      if (w < 760) assert.deepStrictEqual(lay.heights.filter((x) => x[0] !== 'nxsh-in-6-row' && (x[1] < 46 || x[1] > 56)), [], w + ': every row 46 to 56 px under 760 (an event keeps 56)');
       assert.deepStrictEqual(lay.cut, [], w + ': no value is cut');
       if (w === 360) assert.ok(lay.whole >= 6, '360 x 800: six rows or more stand whole in the list (' + lay.whole + ' in ' + lay.listH + ' px: ' + JSON.stringify(lay.heights.slice(0, 7)) + ')');
       if (process.env.CONTROLS_SIZES) console.log(w + ' x ' + h + ': list ' + lay.listH + ' px, ' + lay.whole + ' rows whole, ' + JSON.stringify(lay.heights.slice(0, 7)));
