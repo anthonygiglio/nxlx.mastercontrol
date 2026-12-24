@@ -668,7 +668,18 @@ Setup:
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
   node's name and OK or CHECK (`GET /api/health`, `overall`; CHECK at once while the player is not running).
 - **Status line** (`#nxstatus`, role status): one line of a fixed height. What a press did, a refusal in the error
-  colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it.
+  colour, "Waiting for the node..." after 1.5 s, and the lost connection. It never grows and nothing moves for it. A
+  long message is cut with dots, whole in its title; an error or a refusal that answers a press is read whole for 8
+  seconds: its words are laid over the top of the page under the line (`.nx-laid`), wrapped, up to three lines on the
+  line's colour, a tap goes through them, and then they go back to the cut line in place (the error stays, whole in
+  its title); a message that follows takes its place at once. Every message line of the panel (`.nx-padmsg`: the
+  pages of Setup, the popups, Library, Control, Play's Controls) does the same with an error that answers a press, on
+  the page's colour, three lines at most (four for a line that keeps the room of two). An error drawn from the node's
+  state (a read-only disk, a feature off, the lost connection, a read refused) stays in its line, so a lasting one
+  never covers the line under it. A
+  question laid over the rows stands over an error. A new answer is written again even when its words are the same,
+  so a screen reader says it again; the FX popup's line (`#nxfxmsg`) is laid over the list already, on two lines so
+  the list's first row stays in sight. The words are in the line's span (`.nx-said`); the line keeps its room.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
   and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never
@@ -791,7 +802,12 @@ Setup:
   range, On and Off for a switch, a menu for a choice, a colour picker for a colour, two sliders (X and Y) for a point,
   and a button of 56 px for an event. Every row is one line: under 760 px a row of 46 (a control of 44) has the number, the name with the
   value under it (a long name is cut with dots, whole in its title), the slider in the room left and Audio-reactive in
-  two lines; a switch, a menu and a colour stand beside the name; an event's row is the one that is taller (58). From
+  two lines, a button of 60 standing 10 px from the slider (so a drag to the end does not end on it); the name's
+  column is 88 px and grows with the page from 380 px (28 % of the row, at most 160), 72 under 380; a switch, a menu
+  and a colour stand beside the name, starting where the sliders start; an event's row is the one that is taller (58).
+  The page's line keeps the room of two lines under 760. Audio-reactive pressed has the text colour's ring on the
+  pressed fill with a bar of the live colour at its foot, so it reads in every look (in the light look the live colour
+  alone on white was 1.6:1). From
   760 a row of 56 has the value after the slider. At 360 x 800 six rows stand whole in the list. A row has the number of its knob (1 to 8, as the node counts them for MIDI and OSC;
   colours and points have none). A value goes as the control moves (`POST /api/shaders/values {id, values,
   controls}`): one request at a time, at most one in 100 ms, the newest value of each control merged, the last one
@@ -987,7 +1003,10 @@ Setup:
   row's height the same whatever the value). Their questions have long words (the node's AV costs, the epilepsy
   warning): the row keeps its place and room, hidden under the question's two buttons (the confirming one first, Keep
   where the pressed button was), and the words are laid over the rows under it, wrapped (`.nx-qover`), so they are read
-  whole at any width and nothing moves; they are scrolled into sight as far as the buttons stay in sight. The other
+  whole at any width and nothing moves; they are scrolled into sight as far as the buttons stay in sight. Their box is
+  opaque and ends at a clean edge: it reaches down to the foot of the last row or heading under the asking row that it
+  would cover in part (after the last row of a group, the next group's heading and first row), so no part of a row
+  peeks out under it. The other
   pages' short questions are as they were.
   - **Output and effects** (`#nxpg-output`): Picture: Opacity, Size, Position X and Position Y sliders (`POST
     /api/control` with the status's `mix`, sent as they move, one request at a time and the newest value next; a double
@@ -1027,7 +1046,12 @@ Setup:
     an NDI source is on the screen, since NDI starts again), the Owner's. NDI sources (`GET /api/ndi`, every 3 seconds):
     a line for why the node finds none (not set up, the helper, the runtime, a sender that stopped), then each sender
     with Play (`POST /api/play` `ndi`, an Operator's too; asked in place over something loaded) and, for a sender that
-    sent only sound, Use for sound (`sound_from`, the Owner's; Play of it stays in the Library). Sources pads may hold:
+    sent only sound, Use for sound (`sound_from`, the Owner's; Play of it stays in the Library). An NDI name is
+    "MACHINE (Source name)": here, in the sound source's menu, in the Library and in the pad's source selector the
+    source name is the row's name (`.nx-ndi`, wrapped to two lines before it is cut; the whole name in its title); the
+    line under it has the state first, then the machine and the address, so a cut falls on the address. A blank source
+    name ("PC ( )") shows the whole name. Questions and messages say the whole name.
+    Sources pads may hold:
     each with Remove asked in place (`forget`). NDI sound: No sound, The source on the screen, One source for every
     picture (`sound`, `sound_from`), then the sound source and the delay against the picture (`sound_delay`, -250 to
     +500 ms), shown only for one source (their room kept). Where the node looks: the groups, discovery servers and

@@ -227,8 +227,17 @@ async function check(o) {
       assert(band <= 16, 'between the kinds and the list only the message line, 16 px: ' + band + ' px');
     }
     tops.push(['shaders', await listTop()]);
+    // (an NDI name is "MACHINE (Source name)": the source name is the row's name, the state and the machine under it)
+    const ndiFake = (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sources: [{ id: 'fs1', name: 'FIRESPRAY-31.LOCAL (Test Pattern)', from: '192.168.0.159:5962', sound_only: false, twins: false }],
+      allowed: [{ id: 'fs2', name: 'FIRESPRAY-31.LOCAL (Scan Converter Output 2)', from: '192.168.0.159:5963' }, { id: 'fs3', name: 'PC ( )', from: '192.168.0.9:5961' }] }) });
+    await page.route(/\/api\/ndi(\?|$)/, ndiFake);
     await page.click('#nxpadkinds [data-k="inputs"]');
-    await page.waitForFunction(() => document.querySelectorAll('#nxpadlist .nx-row').length > 0 && !/^Looking/.test(document.getElementById('nxpadlist').textContent));
+    await page.waitForFunction(() => document.getElementById('nxpadlist').textContent.includes('Scan Converter Output 2'), null, { timeout: 8000 });
+    assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxpadlist .nx-row.nx-ndi')).map((r) => [r.querySelector('.nx-n b').textContent, r.querySelector('.nx-n b').title, r.querySelector('.nx-n i').textContent])),
+      [['Test Pattern', 'FIRESPRAY-31.LOCAL (Test Pattern)', 'on the network now · FIRESPRAY-31.LOCAL · 192.168.0.159:5962'],
+        ['Scan Converter Output 2', 'FIRESPRAY-31.LOCAL (Scan Converter Output 2)', 'not on the network now · FIRESPRAY-31.LOCAL · 192.168.0.159:5963'],
+        ['PC ( )', 'PC ( )', 'not on the network now · 192.168.0.9:5961']], 'the selector names an NDI source by its source name, a blank one by the whole name');
+    await page.unroute(/\/api\/ndi(\?|$)/, ndiFake);
     assert((await page.textContent('#nxpadlist')).length > 10, 'Inputs says what the node says: ' + await page.textContent('#nxpadlist'));
     tops.push(['inputs', await listTop()]);
     await page.click('#nxpadkinds [data-k="clips"]');

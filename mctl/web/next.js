@@ -85,12 +85,36 @@
   function base(path) { return String(path || '').split('/').pop(); }
 
   // ---- the status line ----------------------------------------------------
-  function say(text, isErr) {
-    var line = $('nxstatus');
+  // state: what the node's state says (the connection lost, a read refused), not an answer to a press: never laid over
+  function say(text, isErr, state) {
     S.msg = isErr ? sentence(text) : String(text || '');
-    line.textContent = S.msg;
-    line.title = S.msg;                    // the line is cut with dots where it is long: the whole of it is here
-    line.className = 'nx-status' + (isErr ? ' nx-err' : '');
+    putLine($('nxstatus'), 'nx-status', S.msg, isErr, state ? null : {});
+  }
+  // A message line keeps its room whatever it says: its words are in a span, cut with dots where they are long (the
+  // whole in the title). An error that answers a press (src: the answer, a new object for each one) is read whole for
+  // WHOLE_MS: its span is laid over what is under the line, wrapped (next.css, .nx-laid), and then goes back to its
+  // cut line in place; nothing moves for it. An error drawn from the node's state (no src) stays in its line, so a
+  // lasting one never covers the line under it. A new answer is written again even when its words are the same, so a
+  // live region says it again.
+  var WHOLE_MS = 8000;
+  function putLine(line, cls, text, isErr, src) {
+    if (!line) return;
+    var t = String(text || ''), s = line.firstChild, fresh = !!src && src !== line.__src;
+    line.__src = src || null;
+    if (!t) { if (s) line.textContent = ''; }        // (an empty line holds nothing, so :empty still finds it)
+    else {
+      if (!s || s.nodeType !== 1 || line.childNodes.length !== 1) { line.textContent = ''; s = line.appendChild(el('span', 'nx-said')); }
+      if (fresh) s.textContent = t; else setText(s, t);
+    }
+    if (line.title !== t) line.title = t;
+    if (fresh && isErr && t) {
+      line.__until = Date.now() + WHOLE_MS;
+      clearTimeout(line.__timer);
+      line.__timer = setTimeout(function () { if (line.__src === src) line.classList.remove('nx-laid'); }, WHOLE_MS);
+    }
+    var whole = !!src && isErr && t && Date.now() < (line.__until || 0);
+    var c = cls + (isErr && t ? ' nx-err' : '') + (whole ? ' nx-laid' : '');
+    if (line.className !== c) line.className = c;
   }
 
   // ---- the node -------------------------------------------------------------
@@ -142,7 +166,7 @@
       clearTimeout(late);
       back();
       S.failures++;
-      if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true); draw(); }
+      if (S.failures >= 2 && !S.away) { S.away = true; say(AWAY, true, true); draw(); }
       return { ok: false, status: 0, data: { error: NO_NODE } };
     });
   }
@@ -253,7 +277,7 @@
       if (!r.ok) {
         // before the first answer the node's refusal is said (a node that is starting, an address it does not take):
         // the line must not stay on "Connecting". Not paired is on its way to the classic panel; no connection has its own words.
-        if (!S.status && r.status !== 401 && r.status !== 0) { pollSaid = sentence(r.data.error || 'The node did not answer as expected (' + r.status + ')'); say(pollSaid, true); }
+        if (!S.status && r.status !== 401 && r.status !== 0) { pollSaid = sentence(r.data.error || 'The node did not answer as expected (' + r.status + ')'); say(pollSaid, true, true); }
         return;
       }
       var first = !S.status;
@@ -574,10 +598,20 @@
     }, function () { pin('this browser cannot make the one-time secret'); });
   }
 
-  function words(lines) {                  // the left of a row: a name and its lines, [text, class]
+  function words(lines) {                  // the left of a row: a name and its lines, [text, class]; the name's [text, '', title]
     var n = el('span', 'nx-n');
-    lines.forEach(function (l, i) { if (l && l[0]) n.appendChild(el(i ? 'i' : 'b', i ? l[1] || null : null, l[0])); });
+    lines.forEach(function (l, i) { if (l && l[0]) n.appendChild(el(i ? 'i' : 'b', i ? l[1] || null : null, l[0], i ? null : { title: l[2] || null })); });
     return n;
+  }
+  // An NDI name is "MACHINE (Source name)": the source name is what tells the sources of one machine apart, so a list
+  // shows it as the row's name, and the machine on the line under it. Questions and messages keep the whole name.
+  function ndiSplit(name) {
+    var n = String(name || ''), m = /^(.+?) \((.+)\)$/.exec(n);
+    return m && m[1].trim() && m[2].trim() ? [m[2].trim(), m[1].trim()] : [n, ''];
+  }
+  // the line under an NDI source's name: its state first, so a cut falls on the address, then the machine and the address
+  function ndiLine(name, state, from) {
+    return [].concat(state || []).concat([ndiSplit(name)[1], from]).filter(Boolean).join(' · ');
   }
   // The node this panel is connected to, kept current by the status poll while the list is open.
   function drawHere() {
@@ -1134,9 +1168,7 @@
   // and Once, hold are the node's three endings of a clip (loop, stop, hold); a shader and an input have no end.
   // Clear pad asks in place. Every write is POST /api/pads, in the forms the classic editor sends.
   function sheetSay(text, isErr) {
-    var line = $('nxpadmsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxpadmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function sheetPad() { var s = P.sheet; return (s && ((P.banks[s.bank] || {}).pads || [])[s.index]) || {}; }
   function pickOf(pad) {                   // what a pad holds, in the form a row of the lists is chosen in
@@ -1172,8 +1204,8 @@
     if (!s.ndi) return 'Looking for NDI sources...';
     if (!s.ndi.ok) return sentence(s.ndi.data.error || 'The NDI sources could not be read') + '.';
     var d = s.ndi.data, seen = {}, rows = [];
-    (d.sources || []).forEach(function (x) { seen[x.id] = true; rows.push({ id: x.id, name: String(x.name), meta: String(x.from || '') + ' · ' + (x.twins ? 'two senders use this name: not for a pad' : 'on the network now'), off: !!x.twins }); });
-    (d.allowed || []).forEach(function (x) { if (!seen[x.id]) rows.push({ id: x.id, name: String(x.name), meta: String(x.from || '') + ' · not on the network now' }); });
+    (d.sources || []).forEach(function (x) { seen[x.id] = true; rows.push({ id: x.id, name: String(x.name), ndi: true, meta: ndiLine(x.name, x.twins ? 'two senders use this name: not for a pad' : 'on the network now', String(x.from || '')), off: !!x.twins }); });
+    (d.allowed || []).forEach(function (x) { if (!seen[x.id]) rows.push({ id: x.id, name: String(x.name), ndi: true, meta: ndiLine(x.name, 'not on the network now', String(x.from || '')) }); });
     return rows.length ? rows : 'No NDI sources found. A pad holds an NDI source as its input.';
   }
   function drawSheet() {
@@ -1216,9 +1248,9 @@
     }
     rows.forEach(function (x, at) {
       var on = !!s.pick && s.pick.kind === s.kind && s.pick.id === x.id, here = !!was && was.kind === s.kind && was.id === x.id;
-      var row = el('button', 'nx-row' + (on ? ' nx-sel' : ''), null, { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'data-id': x.id, disabled: x.off ? '' : null });
+      var row = el('button', 'nx-row' + (on ? ' nx-sel' : '') + (x.ndi ? ' nx-ndi' : ''), null, { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'data-id': x.id, disabled: x.off ? '' : null });
       if (x.pic !== undefined) row.appendChild(picBox(x.id, x.pic));
-      row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
+      row.appendChild(words([[x.ndi ? ndiSplit(x.name)[0] : x.name, '', x.ndi ? x.name : ''], [x.meta, 'nx-m']]));
       row.appendChild(here ? el('span', 'nx-chip nx-on', 'On this pad') : el('span', 'nx-chev', on ? 'Selected' : 'Select'));
       row.addEventListener('click', function () {
         s.pick = { kind: s.kind, id: x.id, name: x.name };
@@ -1422,7 +1454,7 @@
         if (!chain) F.chain = null; else if (got.chain.ok) F.chain = got.chain.data;
         if (!st) F.strobe = null; else if (got.strobe.ok) F.strobe = got.strobe.data;
         var failed = bad ? sentence(bad.data.error || 'The FX could not be read') : '';
-        if (failed && failed !== F.failed && F.fx) say('FX not read now: ' + failed + '.', true);
+        if (failed && failed !== F.failed && F.fx) say('FX not read now: ' + failed + '.', true, true);
         F.failed = failed;
         // the node parks the Strobe's loaded copy after a while unused (strobe.py, PARK_SECONDS): arm it again
         if (F.strobe && got.strobe && got.strobe.ok) {
@@ -1616,10 +1648,7 @@
   // Clear slot only (the forms policy.GUEST takes); a watching device opens nothing. For OPEN_GUARD_MS after it opens
   // the popup takes no tap, and the key that opened it does nothing in it until it is let go.
   function fxSay(text, isErr) {
-    var line = $('nxfxmsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.title = line.textContent;
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxfxmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function guard(sheet) {
     sheet.classList.add('nx-guard');
@@ -2008,10 +2037,7 @@
     if (F.sset) drawStrobeSet();
   }
   function strobeSay(text, isErr) {
-    var line = $('nxstrobemsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.title = line.textContent;
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxstrobemsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function strobeTop(d) {
     var lim = d.limits || {}, rl = lim.rate || {};
@@ -2300,9 +2326,7 @@
       }
       if (i && !shWhy()) text = (text ? text + ' ' : '') + 'Audio-reactive: ' + shLabel(i) + '.';
     }
-    setText(line, text);
-    line.title = text;
-    line.className = 'nx-padmsg' + (err ? ' nx-err' : '');
+    putLine(line, 'nx-padmsg', text, err, K.said || null);
   }
 
   // ---- drawing ----
@@ -2628,10 +2652,7 @@
 
   // ---- Audio-reactive (a popup over the whole panel from the top, as an FX slot's) ----
   function shSoundSay(text, isErr) {
-    var line = $('nxshsoundmsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.title = line.textContent;
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxshsoundmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function shMapOf() { return (K.sound && K.sound.config && K.sound.config.map) || null; }
   function shSoundOpen(i, from, key) {
@@ -2780,10 +2801,7 @@
   function extOf(name) { var m = /(\.[^./]+)$/.exec(String(name || '')); return m ? m[1] : ''; }
   function folderOf(name) { var i = String(name).indexOf('/'); return i > 0 ? sentence(String(name).slice(0, i)) : ''; }
   function libSay(text, isErr) {
-    var line = $('nxlibmsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.title = line.textContent;
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxlibmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function libBar(part) { $('nxlibbar').style.width = (Math.round(Math.max(0, Math.min(1, part)) * 1000) / 10) + '%'; }
 
@@ -2845,10 +2863,10 @@
         (d.data.sources || []).forEach(function (x) {
           seen[x.id] = true;
           out.push({ key: 'ndi:' + x.id, kind: 'ndi', id: x.id, name: String(x.name), raw: x, now: true, off: !!x.twins,
-            meta: ['NDI', String(x.from || ''), x.twins ? 'two senders use this name' : 'on the network'].filter(Boolean).join(' · ') });
+            meta: ['NDI', ndiLine(x.name, x.twins ? 'two senders use this name' : 'on the network', String(x.from || ''))].join(' · ') });
         });
         (d.data.allowed || []).forEach(function (x) {
-          if (!seen[x.id]) out.push({ key: 'ndi:' + x.id, kind: 'ndi', id: x.id, name: String(x.name), raw: x, now: false, meta: ['NDI', String(x.from || ''), 'not on the network now'].filter(Boolean).join(' · ') });
+          if (!seen[x.id]) out.push({ key: 'ndi:' + x.id, kind: 'ndi', id: x.id, name: String(x.name), raw: x, now: false, meta: ['NDI', ndiLine(x.name, 'not on the network now', String(x.from || ''))].join(' · ') });
         });
       }
     }
@@ -2896,9 +2914,10 @@
     rows.forEach(function (x) {
       if (x.note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [x.note]])); list.appendChild(line); return; }
       var on = libPlaying(x, pl);
-      var row = el('button', 'nx-row', null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
+      var ndi = x.kind === 'ndi';
+      var row = el('button', 'nx-row' + (ndi ? ' nx-ndi' : ''), null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
       if (x.kind === 'clips' || x.kind === 'stills') row.appendChild(picBox(x.id, x.raw && x.raw.thumb));
-      row.appendChild(words([[x.name], [x.meta, 'nx-m']]));
+      row.appendChild(words([[ndi ? ndiSplit(x.name)[0] : x.name, '', ndi ? x.name : ''], [x.meta, 'nx-m']]));
       row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
       row.addEventListener('click', function () { itemOpen(x, row); });
       list.appendChild(row);
@@ -2990,10 +3009,7 @@
 
   // ---- Library: an opened item ---------------------------------------------------------------
   function itemSay(text, isErr) {
-    var line = $('nxitemmsg');
-    line.textContent = isErr ? sentence(text) : String(text || '');
-    line.title = line.textContent;
-    line.className = 'nx-padmsg' + (isErr ? ' nx-err' : '');
+    putLine($('nxitemmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
   function isFile(x) { return x.kind === 'clips' || x.kind === 'stills'; }
   function itemMayPlay(x) { return isFile(x) || x.kind === 'shaders' ? canLive() || canGuest() : canLive(); }      // a Guest plays files and shaders (D80)
@@ -3048,7 +3064,8 @@
     var it = L.item;
     if (!it) return;
     var x = it.x, busy = it.busy;
-    setText($('nxitemhead'), x.name);
+    setText($('nxitemhead'), x.kind === 'ndi' ? ndiSplit(x.name)[0] : x.name);
+    $('nxitemhead').title = x.name;
     setText($('nxitemkind'), ONE[x.kind] + (x.meta && x.kind !== 'capture' ? ' · ' + x.meta.replace(/^NDI · /, '') : ''));
     // Play now, with the picture size for a capture device
     var mayPlay = itemMayPlay(x), mode = $('nxitemmode'), modes = x.kind === 'capture' && L.inputs && L.inputs.ok ? L.inputs.data.modes || [] : [];
@@ -3325,7 +3342,7 @@
         else if (!C.projs) C.projWhy = sentence(got.projs.data.error || 'The projectors could not be read') + '.';
         var bad = [got.room, got.projs].filter(function (r) { return !r.ok; })[0];
         var failed = bad ? sentence(bad.data.error || 'Not read') : '';
-        if (failed && failed !== C.failed && (C.room || C.projs)) say('Control not read now: ' + failed + '.', true);
+        if (failed && failed !== C.failed && (C.room || C.projs)) say('Control not read now: ' + failed + '.', true, true);
         C.failed = failed;
         C.read = true;
       }
@@ -3516,9 +3533,7 @@
     stale(C, 'presetSaid');
     var said = C.presetSaid, text = said ? said[0] : job ? String(job.name) + (job.running ? ' (working): ' : ': ') + String(job.text) : '';
     var line = $('nxpresetmsg');
-    setText(line, text);
-    line.title = text;
-    line.className = 'nx-padmsg' + ((said ? said[1] : job && !job.running && job.ok === false) ? ' nx-err' : '');
+    putLine(line, 'nx-padmsg', text, (said ? said[1] : job && !job.running && job.ok === false), said || null);
   }
   function presetApply(s) {
     var why = presetWhyNot(s);
@@ -3633,9 +3648,7 @@
       setText($('nxallkeep'), q.q.keep);   // (the question's own: Keep on for a projector, Cancel for a preset)
     }
     var said = C.allSaid, line = $('nxprojmsg');
-    setText(line, said ? said[0] : '');
-    line.title = said ? said[0] : '';
-    line.className = 'nx-padmsg' + (said && said[1] ? ' nx-err' : '');
+    putLine(line, 'nx-padmsg', said ? said[0] : '', said && said[1], said || null);
   }
   function allSend(on) {
     var k = on ? 'allon' : 'alloff';
@@ -3832,9 +3845,8 @@
   function setLine(id, words) {
     var line = $(id);
     if (!line) return;
-    setText(line, words ? words[0] : '');
-    line.title = words ? words[0] : '';
-    line.className = 'nx-padmsg' + (words && words[1] ? ' nx-err' : '');
+    var answer = !!words && ((T.sheet && T.sheet.said === words) || Object.keys(T.said).some(function (k) { return T.said[k] === words; }));
+    putLine(line, 'nx-padmsg', words ? words[0] : '', words && words[1], answer ? words : null);
   }
   // quiet: a read the page can do without (the node's zone on System), whose failure is not said
   function setRead(key, path, got, quiet) {
@@ -3850,7 +3862,7 @@
         got(r);
         T.read[key] = true;
         var failed = r.ok ? '' : sentence(r.data.error || 'Not read');
-        if (failed && failed !== T.failed[key] && T.page && !quiet) say(TITLES[T.page] + ' not read now: ' + failed + '.', true);
+        if (failed && failed !== T.failed[key] && T.page && !quiet) say(TITLES[T.page] + ' not read now: ' + failed + '.', true, true);
         T.failed[key] = failed;
       }
       drawSetup();
@@ -4052,6 +4064,26 @@
     else if (p === 'mapping') drawMapping();
     else if (p === 'others') drawOtherNodes();
     if (T.sheet) drawScSheet();
+    placeAsk();
+  }
+  // A question laid over the rows under it ends at a clean edge: its words' box reaches down to the foot of the last
+  // row or heading it would cover in part (the heading of the next group and that group's first row, after the last
+  // row of a group), so no part of a row peeks out under it. Set after each draw (in the CSSOM: the page's policy
+  // takes no style attribute), as a draw puts the box back as it was built.
+  function placeAsk() {
+    var q = T.ask && T.ask.q;
+    if (!q || !q.over) return;
+    var keep = document.querySelector('[data-keep="' + CSS.escape(q.key) + '"]'), a = keep && keep.closest('.nx-qover'), w = a && a.querySelector('.nx-q');
+    var pg = a && a.closest('.nx-pg');
+    if (!w || !pg || !a.getClientRects().length) return;
+    w.style.minHeight = '';
+    var wr = w.getBoundingClientRect(), top = a.getBoundingClientRect().bottom, edge = wr.bottom;
+    Array.prototype.forEach.call(pg.querySelectorAll('.nx-cap, .nx-row, .nx-padmsg, .nx-pair'), function (n) {
+      if (n.contains(a)) return;
+      var r = n.getBoundingClientRect();
+      if (r.height && r.top >= top - 1 && r.top < wr.bottom - 1 && r.bottom > edge) edge = r.bottom;
+    });
+    if (edge > wr.bottom + 0.5) w.style.minHeight = Math.ceil(edge - wr.top) + 'px';
   }
   function roleNote(p) {
     if (isOwner()) return '';
@@ -4076,7 +4108,7 @@
     var me = T.ask = { q: q, run: run, at: Date.now(), timer: null };
     me.timer = setTimeout(function () { if (T.ask === me) setAskBack(q.no); }, ASK_MS);
     drawSetup();
-    var keep = document.querySelector('[data-keep="' + q.key + '"]');
+    var keep = document.querySelector('[data-keep="' + CSS.escape(q.key) + '"]');
     if (keep) keep.focus({ preventScroll: true });
     // (a question laid over the rows under it: its words are scrolled into sight, as far as its buttons stay in sight)
     var words = q.over && keep ? keep.parentNode.querySelector('.nx-q') : null;
@@ -4136,7 +4168,7 @@
     var asking = T.ask && T.ask.q.key === o.key ? T.ask.q : null;
     if (asking && !asking.over) return askRow(asking);
     var row = el('div', 'nx-row nx-act' + (o.rowCls ? ' ' + o.rowCls : ''), null, { 'data-key': o.key });
-    row.appendChild(words([[o.name], [o.line || '\u00a0', o.lineCls || '']]));
+    row.appendChild(words([[o.name, '', o.title], [o.line || '\u00a0', o.lineCls || '']]));
     if (o.btn) {
       var b = el('button', 'nx-btn' + (o.cls ? ' ' + o.cls : ''), o.btn, { type: 'button', id: o.id, 'aria-label': o.label || null });
       if (o.na) { b.classList.add('nx-na'); b.setAttribute('aria-disabled', 'true'); }
@@ -4156,7 +4188,7 @@
     rows.forEach(function (r) { box.appendChild(r); });
     box.setAttribute('data-sig', sig);
     // (a question's Keep has no id: the cursor stays on it when the rows are drawn again, so Escape still reaches it)
-    var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + keep + '"]') : null;
+    var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + CSS.escape(keep) + '"]') : null;
     if (back) back.focus({ preventScroll: true });
   }
   // The rows of Projectors, Presets, Users and access and Network are drawn in place (D163): a part whose words,
@@ -4220,7 +4252,7 @@
     rows.forEach(function (r, i) { if (i < olds.length) patch(olds[i], r); else box.appendChild(r); });
     for (var i = rows.length; i < olds.length; i++) box.removeChild(olds[i]);
     if (a && !document.documentElement.contains(a)) {
-      var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + keep + '"]') : null;
+      var back = had ? $(had) : keep ? box.querySelector('[data-keep="' + CSS.escape(keep) + '"]') : null;
       if (back) back.focus({ preventScroll: true });
     }
   }
@@ -4852,7 +4884,7 @@
     var asking = T.ask && T.ask.q.key === o.key ? T.ask.q : null;
     if (asking && !asking.over) { var a = askRow(asking); if (/\bnx-allrow\b/.test(o.cls || '')) a.classList.add('nx-tall'); return a; }
     var row = el('div', 'nx-row nx-act' + (o.cls ? ' ' + o.cls : ''), null, { 'data-key': o.key });
-    row.appendChild(words([[o.name], [o.line || ' ', o.lineCls || '']]));
+    row.appendChild(words([[o.name, '', o.title], [o.line || ' ', o.lineCls || '']]));
     if (o.ctl) row.appendChild(o.ctl);
     (o.btns || []).forEach(function (x) {
       if (!x) return;
@@ -6412,14 +6444,14 @@
       (d.sources || []).forEach(function (s, i) {
         var p = d.playing, mine = !!p && p.id === s.id && p.state !== 'refused' && p.state !== 'stopped';
         var isSound = d.sound_from === s.id, only = !!s.sound_only, btns = [];
-        var line = String(s.from) + (mine ? ' · ' + inPlayWords(p) : only ? ' · sound only' : '') + (isSound ? ' · ' + (d.sound ? 'the sound source' : 'kept for sound') : '');
+        var line = ndiLine(s.name, [mine ? inPlayWords(p) : only ? 'sound only' : '', isSound ? (d.sound ? 'the sound source' : 'kept for sound') : ''], String(s.from));
         if (only && owner && !isSound) btns.push({ t: 'Use for sound', id: 'nxinuse-' + i, label: 'Use ' + s.name + ' for sound', off: !!T.busy.insound, busy: !!T.busy.insound, press: function () { inUseSound(s); } });
         // (one button a row: a sender that sent only sound is the Owner's sound source; Play of it stays in the Library)
         if (!(isSound && d.sound) && !(only && owner && !isSound)) {
           btns.push({ t: 'Play', id: 'nxinplay-' + i, cls: only ? '' : 'nx-pri', label: 'Play ' + s.name, off: !!T.busy.inplay, busy: !!T.busy.inplay && T.inPlaying === s.id,
             press: function () { inPlay(s, 'in-src-' + s.id, 'nxinplay-' + i); } });
         }
-        rows.push(btnRow({ key: 'in-src-' + s.id, name: String(s.name), line: line, lineCls: 'nx-st2', btns: btns }));
+        rows.push(btnRow({ key: 'in-src-' + s.id, cls: 'nx-ndi', name: ndiSplit(s.name)[0], title: String(s.name), line: line, lineCls: 'nx-st2', btns: btns }));
       });
       if (!pl.ndi) T.inPlaying = '';
     }
@@ -6428,7 +6460,7 @@
     var here = {}, pads = [];
     (ok ? d.sources || [] : []).forEach(function (x) { here[x.id] = true; });
     (ok ? d.allowed || [] : []).forEach(function (a, i) {
-      pads.push(actRow({ key: 'in-pad-' + a.id, name: String(a.name), line: a.from + ' · ' + (here[a.id] ? 'on the network now' : 'not on the network now'),
+      pads.push(actRow({ key: 'in-pad-' + a.id, rowCls: 'nx-ndi', name: ndiSplit(a.name)[0], title: String(a.name), line: ndiLine(a.name, here[a.id] ? 'on the network now' : 'not on the network now', a.from),
         btn: 'Remove', id: 'nxinforget-' + i, cls: 'nx-danger', label: 'Remove ' + a.name, na: why, off: !why && !!T.busy.inforget, busy: !!T.busy.inforget, press: function () {
           if (pgNa('in', inWhy())) return;
           setAsk({ key: 'in-pad-' + a.id, over: true, what: 'Remove ' + a.name + '?', why: 'Pads that hold it stop playing it until a source is chosen for them again.', yes: 'Remove', keep: 'Keep',
@@ -6455,8 +6487,8 @@
       sr.push(btnRow({ key: 'in-sound', name: 'Sound', cls: 'nx-advsel', line: inSoundWords(d), lineCls: 'nx-st2', ctl: msel }));
       var listed = (d.sources || []).filter(function (x) { return !x.twins; });
       var picks = (d.sound_from ? [] : [['', listed.length ? 'Choose a sender' : 'No sender on the network now']])
-        .concat(listed.map(function (x) { return [String(x.id), x.name + ' (' + x.from + ')' + (x.sound_only ? ', sound only' : '')]; }));
-      if (d.sound_from && !listed.some(function (x) { return x.id === d.sound_from; })) picks.push([String(d.sound_from), (ss ? ss.name : d.sound_from) + ' (not on the network now)']);
+        .concat(listed.map(function (x) { return [String(x.id), [ndiSplit(x.name)[0], ndiLine(x.name, '', String(x.from || ''))].filter(Boolean).join(' · ') + (x.sound_only ? ', sound only' : '')]; }));
+      if (d.sound_from && !listed.some(function (x) { return x.id === d.sound_from; })) picks.push([String(d.sound_from), (ss ? ndiSplit(ss.name)[0] : d.sound_from) + ' (not on the network now)']);
       var psel = selOf('nxinsoundfrom', 'The sound source', picks, d.sound_from || '', function (v) {
         if (pgNa('in', inWhy())) { drawSetup(); return; }
         var src = listed.filter(function (x) { return x.id === v; })[0];

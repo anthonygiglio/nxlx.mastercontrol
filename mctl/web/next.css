@@ -110,6 +110,20 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
   font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .nx-status.nx-err { color: var(--nx-problem); }
+/* (an error or a refusal that answers a press is read whole for 8 s (next.js, putLine): its words are laid over the top
+   of the page under the line, wrapped, up to three lines on the line's own colour, then go back to the cut line; the
+   line keeps its height, so nothing moves, and a tap goes through to what is under it. A short one looks as it did.
+   The whole is the line's title as well. A question laid over the rows (z-index 3) stands over it) */
+.nx-status { position: relative; }
+/* (the words' span has no box of its own until an error lays it over: the line cuts and clamps its words as before,
+   and the span never runs past the window) */
+.nx-said { display: contents; }
+.nx-status.nx-laid { z-index: 3; overflow: visible; }
+.nx-status.nx-laid > .nx-said, .nx-padmsg.nx-laid:not(#nxfxmsg) > .nx-said {
+  position: absolute; top: 0; left: 0; right: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
+  overflow: hidden; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; pointer-events: none;
+}
+.nx-status.nx-laid > .nx-said { padding: inherit; padding-bottom: 0; border-bottom: 8px solid var(--nx-raised); background: var(--nx-raised); box-shadow: 0 1px 0 var(--nx-line); }
 
 /* -- the open screen: the only part that scrolls -- */
 .nx-main { flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-bottom: 16px; }
@@ -134,6 +148,9 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
 .nx-n i { display: block; font: normal 500 14px/20px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; }
 .nx-n i.nx-m { font: 500 12px/16px var(--nx-mono); }
 .nx-n i.nx-warn { color: var(--nx-attention); }
+/* (an NDI source: its source name wraps to two lines before it is cut; the machine and the address are on the line
+   under it, the whole NDI name in the name's title) */
+.nx .nx-ndi .nx-n b { white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 .nx-chev { flex: none; font: 500 14px/18px var(--nx-mono); color: var(--nx-text-3); }
 .nx-chip {
   flex: none; font: 500 11px/16px var(--nx-mono); letter-spacing: .04em; text-transform: uppercase; padding: 1px 6px;
@@ -386,6 +403,11 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-sheet > .nx-padmsg, .nx-sheet > .nx-msgroom { margin: -12px 0; }
 .nx-padmsg { flex: none; height: 16px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-padmsg.nx-err { color: var(--nx-problem); }
+/* (a message line's error that answers a press is read whole as the status line's is, for 8 s: laid over what is under it, on the page's colour,
+   three lines at most, four for a line that keeps two lines of room; the FX popup's own line is laid over the
+   list already, two lines at most so the list's first row stays in sight) */
+.nx-padmsg.nx-laid:not(#nxfxmsg) { position: relative; z-index: 2; overflow: visible; }
+.nx-padmsg.nx-laid:not(#nxfxmsg) > .nx-said { border-bottom: 4px solid var(--nx-ground); background: var(--nx-ground); }
 .nx .nx-row.nx-sel { background: var(--nx-pressed); box-shadow: inset 3px 0 0 var(--nx-area); }
 .nx .nx-row:disabled { opacity: .5; }
 
@@ -441,7 +463,8 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-shrow > input[type="range"] { grid-area: s; width: 100%; }
 .nx-shrow > .nx-shc { grid-area: c; min-width: 0; width: 100%; }
 .nx .nx-shrow > .nx-btn.nx-shar { grid-area: b; min-height: 44px; padding: 0 10px; font-size: 13px; }
-.nx .nx-shrow > .nx-btn.nx-shar[aria-pressed="true"] { border-color: var(--nx-live); color: var(--nx-live); }
+/* (pressed: the text colour's ring and the pressed fill, read in every look, with the live colour's bar along its foot) */
+.nx .nx-shrow > .nx-btn.nx-shar[aria-pressed="true"] { background: var(--nx-pressed); border-color: var(--nx-text); color: var(--nx-text); box-shadow: inset 0 0 0 1px var(--nx-text), inset 0 -4px 0 var(--nx-live); }
 .nx .nx-shrow > .nx-btn.nx-shev { grid-area: c; min-height: 56px; align-self: stretch; width: 100%; }
 .nx .nx-shrow .nx-seg button { min-height: 48px; }
 /* any other control: its number, its name and the control, one line of 56 */
@@ -458,20 +481,24 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
    in the room left and Audio-reactive in two lines; a switch, a menu and a colour beside the name; an event keeps its
    button of 56, the one row that is taller */
 @media (max-width: 759.98px) {
-  .nx .nx-row.nx-shrow { column-gap: 6px; min-height: 46px; padding: 1px 8px 0; }
+  /* (the name's column grows with the page from 380, so a name is cut less on a wide phone; Audio-reactive is 60 wide,
+     10 from the slider, so a drag to the end of the slider does not end on it; a switch, a menu and a colour start
+     where the sliders start; the page's line keeps two lines of room) */
+  .nx .nx-row.nx-shrow { --nx-shname: minmax(88px, min(28%, 160px)); column-gap: 6px; min-height: 46px; padding: 1px 8px 0; }
   .nx .nx-shrow > .nx-sn { width: auto; }
-  .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 16px 88px minmax(0, 1fr) 72px; grid-template-rows: 22px 22px; grid-template-areas: "n l s b" "n v s b"; }
-  .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 16px 88px minmax(0, 1fr); grid-template-areas: "n l s" "n v s"; }
+  .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 16px var(--nx-shname) minmax(0, 1fr) 64px; grid-template-rows: 22px 22px; grid-template-areas: "n l s b" "n v s b"; }
+  .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 16px var(--nx-shname) minmax(0, 1fr); grid-template-areas: "n l s" "n v s"; }
   .nx .nx-shrow.nx-shsl > label { align-self: end; }
   .nx .nx-shrow.nx-shsl > output { align-self: start; text-align: left; font: 500 13px/18px var(--nx-mono); }
-  .nx .nx-shrow > .nx-btn.nx-shar { width: 100%; padding: 0 4px; font: 600 13px/16px var(--nx-sans); white-space: normal; text-align: center; }
-  .nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 16px minmax(0, 1fr) minmax(0, 2fr); grid-template-rows: minmax(44px, auto); }
+  .nx .nx-shrow > .nx-btn.nx-shar { width: calc(100% - 4px); margin-left: 4px; padding: 0 2px; font: 600 13px/16px var(--nx-sans); white-space: normal; text-align: center; }
+  .nx .nx-row.nx-shrow.nx-shone { grid-template-columns: 16px var(--nx-shname) minmax(0, 1fr); grid-template-rows: minmax(44px, auto); }
   .nx .nx-shrow .nx-seg { padding: 0; border: 0; }
   .nx .nx-shrow .nx-seg button { min-height: 44px; }
+  #nxm-controls > #nxshmsg { height: 32px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  #nxm-controls > #nxshmsg.nx-padmsg.nx-laid > .nx-said { -webkit-line-clamp: 4; line-clamp: 4; }
 }
 @media (max-width: 379px) {
-  .nx .nx-row.nx-shrow.nx-shsl { grid-template-columns: 16px 72px minmax(0, 1fr) 72px; }
-  .nx .nx-row.nx-shrow.nx-shsl.nx-shnoar { grid-template-columns: 16px 72px minmax(0, 1fr); }
+  .nx .nx-row.nx-shrow { --nx-shname: 72px; }
 }
 #nxshsound .nx-sl span { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #nxshsound .nx-sl output { width: 56px; }
@@ -711,6 +738,8 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
    longer state is read whole and moves nothing; the pages' message lines keep two lines too) */
 .nx-act .nx-n i.nx-st2 { height: 40px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
 #nxoutmsg, #nxaumsg, #nxshfmsg, #nxinmsg, #nxmimsg, #nxndmsg, #nxmpmsg, #nxotmsg { height: 32px; white-space: normal; text-overflow: clip; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+#nxoutmsg.nx-padmsg.nx-laid > .nx-said, #nxaumsg.nx-padmsg.nx-laid > .nx-said, #nxshfmsg.nx-padmsg.nx-laid > .nx-said, #nxinmsg.nx-padmsg.nx-laid > .nx-said, #nxmimsg.nx-padmsg.nx-laid > .nx-said,
+  #nxndmsg.nx-padmsg.nx-laid > .nx-said, #nxmpmsg.nx-padmsg.nx-laid > .nx-said, #nxotmsg.nx-padmsg.nx-laid > .nx-said { -webkit-line-clamp: 4; line-clamp: 4; }
 /* (a question with long words: the row keeps its place and room, hidden under the question's two buttons, Keep where
    the pressed button was; the words are laid over the rows under it, wrapped, read whole at any width) */
 .nx .nx-row.nx-advsel > select { min-width: 128px; }      /* (a menu keeps the room to show its value beside a button) */

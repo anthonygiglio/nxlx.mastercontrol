@@ -507,6 +507,41 @@ async function check(o) {
       if (w === 360) assert.ok(lay.whole >= 6, '360 x 800: six rows or more stand whole in the list (' + lay.whole + ' in ' + lay.listH + ' px: ' + JSON.stringify(lay.heights.slice(0, 7)) + ')');
       if (process.env.CONTROLS_SIZES) console.log(w + ' x ' + h + ': list ' + lay.listH + ' px, ' + lay.whole + ' rows whole, ' + JSON.stringify(lay.heights.slice(0, 7)));
       if (w >= 820) assert.ok(lay.preBeside || lay.beside, w + ': Preset shares the line of the buttons where the page has room');
+      // the slider and Audio-reactive under 760: a button of 60 that holds its two lines, 10 from the slider; the name's
+      // column grows from 380; a switch, a menu and a colour start where the sliders start. Audio-reactive pressed (set
+      // here on one button and put back) reads in every look: its text 4.5:1 on its fill, its ring 3:1 on the row
+      const sh = await page.evaluate(() => {
+        const rgb = (c) => {
+          let m = /^rgba?\(([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\)$/.exec(c);
+          if (m) return [+m[1] / 255, +m[2] / 255, +m[3] / 255, m[4] === undefined ? 1 : +m[4]];
+          m = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.]+))?\)$/.exec(c);
+          return m ? [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]] : null;
+        };
+        const lum = (c) => c.slice(0, 3).map((v) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; };
+        const behind = (e) => { for (let n = e.parentElement; n; n = n.parentElement) { const c = rgb(getComputedStyle(n).backgroundColor); if (c && c[3] > 0) return c; } return [0, 0, 0, 1]; };
+        const rows = Array.from(document.querySelectorAll('#nxshrows > .nx-shsl')).filter((x) => x.querySelector('.nx-shar'));
+        if (!rows.length) return null;
+        const x = rows[0], s = x.querySelector('input[type="range"]').getBoundingClientRect(), b = x.querySelector('.nx-shar'), br = b.getBoundingClientRect();
+        const lab = x.querySelector('label, .nx-shl').getBoundingClientRect();
+        const lefts = Array.from(document.querySelectorAll('#nxshrows > .nx-shone:not(.nx-shevrow) > .nx-shc')).map((c) => Math.round(c.getBoundingClientRect().left - s.left));
+        const was = b.getAttribute('aria-pressed');
+        b.setAttribute('aria-pressed', 'true');
+        const cs = getComputedStyle(b), fill = rgb(cs.backgroundColor), row = behind(b);
+        const pressed = { text: ratio(rgb(cs.color), fill), ring: ratio(rgb(cs.borderTopColor), row) };
+        b.setAttribute('aria-pressed', was);
+        return { slider: Math.round(s.width), btn: [Math.round(br.width), Math.round(br.height)], gap: Math.round(br.left - s.right), name: Math.round(lab.width),
+          lefts, holds: b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1, pressed };
+      });
+      assert.ok(sh, w + ': a slider with Audio-reactive is on the page');
+      assert.ok(sh.pressed.text >= 4.5 && sh.pressed.ring >= 3, look + ' at ' + w + ': Audio-reactive pressed reads: ' + JSON.stringify(sh.pressed));
+      assert.strictEqual(sh.holds, true, w + ': Audio-reactive holds its words: ' + JSON.stringify(sh));
+      if (w < 760) {
+        assert.ok(Math.abs(sh.btn[0] - 60) <= 1 && sh.btn[1] >= 44 && sh.gap >= 9, w + ': Audio-reactive is 60 wide, 44 high, 10 from the slider: ' + JSON.stringify(sh));
+        assert.ok(w < 380 ? sh.name === 72 : w < 400 ? sh.name >= 88 && sh.name <= 96 : sh.name > 120, w + ': the name\'s column: ' + JSON.stringify(sh));
+        assert.deepStrictEqual(sh.lefts.filter((d) => Math.abs(d) > 1), [], w + ': a switch, a menu and a colour start where the sliders start: ' + JSON.stringify(sh));
+      }
+      if (w === 360) console.log('    360 px: slider ' + sh.slider + ' px, name ' + sh.name + ', Audio-reactive ' + sh.btn.join(' x ') + ', ' + sh.gap + ' from the slider; pressed in ' + look + ': text ' + sh.pressed.text + ':1, ring ' + sh.pressed.ring + ':1');
       // nothing moves at this width either
       const at = await page.evaluate(places);
       await page.click('#nxsh-in-1 [data-v="true"]');
