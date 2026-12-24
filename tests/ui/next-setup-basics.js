@@ -154,10 +154,10 @@ async function check(o) {
     const built = lists.basics.filter((r) => r[1] === 'BUTTON').map((r) => r[0]);
     assert.deepStrictEqual(built, BASICS, 'every Basics row is a page here (D163: tests/ui/next-setup-basics-2.js holds the four that had been classic)');
     assert(lists.basics.filter((r) => r[1] === 'A').every((r) => /^\/#classic=[a-z]+$/.test(r[2])), 'the other Basics open their classic page');
-    // (tests/ui/next-setup-advanced.js and next-setup-advanced-2.js hold them)
-    const ADV_BUILT = ['Output and effects', 'Inputs', 'Controllers', 'Audio and tempo', 'Shaders and Auto', 'This node'];
-    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'BUTTON' && r[4] === 'Open').map((r) => r[0]), ADV_BUILT, 'six Advanced rows are pages here');
-    assert(lists.advanced.filter((r) => !ADV_BUILT.includes(r[0])).every((r) => r[1] === 'A' && /^\/#classic=[a-z/]+$/.test(r[2]) && r[4] === 'Classic'), 'every other Advanced row opens its classic page and says so');
+    // (tests/ui/next-setup-advanced.js, next-setup-advanced-2.js and next-setup-advanced-3.js hold them)
+    const ADV_BUILT = ['Output and effects', 'Mapping and graphics', 'Inputs', 'Controllers', 'Audio and tempo', 'Shaders and Auto', 'Other nodes', 'This node'];
+    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'BUTTON' && r[4] === 'Open').map((r) => r[0]), ADV_BUILT, 'every Advanced row is a page here (D172)');
+    assert.deepStrictEqual(lists.advanced.filter((r) => r[1] === 'A'), [], 'no Advanced row opens the classic panel');
     assert.strictEqual(await page.textContent('#nxclassic b'), 'Classic panel', 'the Classic panel row stays');
     assert.strictEqual(await page.getAttribute('#nxclassic', 'href'), '/#classic');
 

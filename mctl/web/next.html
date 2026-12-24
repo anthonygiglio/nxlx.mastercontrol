@@ -190,9 +190,9 @@
             <button type="button" class="nx-row" id="nxset-output" data-page="output">
               <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Open</span>
             </button>
-            <a class="nx-row" id="nxadv-mapping" href="/#classic=mapping" data-visit>
-              <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-mapping" data-page="mapping">
+              <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" id="nxset-inputs" data-page="inputs">
               <span class="nx-n"><b>Inputs</b><i>NDI sources, capture devices</i></span><span class="nx-chev">Open</span>
             </button>
@@ -205,9 +205,9 @@
             <button type="button" class="nx-row" id="nxset-shaders" data-page="shaders">
               <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, Auto, flash limit</i></span><span class="nx-chev">Open</span>
             </button>
-            <a class="nx-row" id="nxadv-nodes" href="/#classic=nodes" data-visit>
-              <span class="nx-n"><b>Other nodes</b><i>Add a node, render nodes, sync</i></span><span class="nx-chev">Classic</span>
-            </a>
+            <button type="button" class="nx-row" id="nxset-others" data-page="others">
+              <span class="nx-n"><b>Other nodes</b><i>Add a node, trusted nodes, looking</i></span><span class="nx-chev">Open</span>
+            </button>
             <button type="button" class="nx-row" id="nxset-node" data-page="node">
               <span class="nx-n"><b>This node</b><i>Screen mode, output, renderer, backup</i></span><span class="nx-chev">Open</span>
             </button>
@@ -533,6 +533,66 @@
               </a>
               <a class="nx-row" id="nxmimore" href="/#classic=midi" data-visit>
                 <span class="nx-n"><b>More in the classic panel</b><i>Each control of a controller's layout</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Mapping and graphics: the mapping (GET and POST /api/mapper, POST /api/mapper/remote), the masks (GET and POST
+               /api/overlay) and the graphics (GET and POST /api/graphics, POST /api/graphics/remote). Save and Add a mask stand
+               at the top; the warp editor, the mask order and the graphics editor are the classic pages' -->
+          <div class="nx-pg" id="nxpg-mapping" hidden>
+            <label class="nx-sl nx-field" for="nxmpname"><span>Save as</span><input type="text" id="nxmpname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main stage"></label>
+            <div class="nx-rows nx-list" id="nxmpadd"></div>
+            <div class="nx-padmsg" id="nxmpmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">Mapping</h3>
+            <div class="nx-rows nx-list" id="nxmpmap"></div>
+            <h3 class="nx-cap">Saved mappings</h3>
+            <div class="nx-rows nx-list" id="nxmpsets"></div>
+            <h3 class="nx-cap">Surfaces</h3>
+            <div class="nx-rows nx-list" id="nxmpsurf"></div>
+            <h3 class="nx-cap">Masks</h3>
+            <div class="nx-rows nx-list" id="nxmpmasks"></div>
+            <h3 class="nx-cap">Graphics</h3>
+            <div class="nx-rows nx-list" id="nxmpgfx"></div>
+            <div class="nx-rows">
+              <a class="nx-row" id="nxmpmaskorder" href="/#classic=shape/picture" data-visit>
+                <span class="nx-n"><b>Mask order</b><i>Which mask is drawn over which</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxmpgfxedit" href="/#classic=graphics" data-visit>
+                <span class="nx-n"><b>Graphics editor</b><i>New text and logos, where they sit, motion, logo files</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxmpmore" href="/#classic=mapping" data-visit>
+                <span class="nx-n"><b>More in the classic panel</b><i>Warp and Keystone on the display: corners, nudges, grids, new surfaces, names, order</i></span><span class="nx-chev">Classic</span>
+              </a>
+            </div>
+          </div>
+
+          <!-- Other nodes: the owner's. Looking for other nodes (GET /api/nodes, POST /api/nodes/discovery) and the nodes that
+               open each other (GET /api/fleet, POST /api/fleet/accept, /list, /accepted, /accepted/look, /accepted/remove,
+               /remove, /allow, /allow/by). Add a node stands at the top; the fingerprint is typed, as read on the other node -->
+          <div class="nx-pg" id="nxpg-others" hidden>
+            <h3 class="nx-cap">Add a node</h3>
+            <div class="nx-rows nx-list" id="nxotadd"></div>
+            <label class="nx-sl nx-field" for="nxotprint"><span>Fingerprint</span><input type="text" id="nxotprint" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="As its own panel shows it" aria-label="Fingerprint of the node to trust"></label>
+            <div class="nx-rows nx-list" id="nxottrust"></div>
+            <div class="nx-padmsg" id="nxotmsg" role="status" aria-live="polite"></div>
+            <h3 class="nx-cap">This node</h3>
+            <div class="nx-rows nx-list" id="nxotself"></div>
+            <h3 class="nx-cap">Looking for other nodes</h3>
+            <div class="nx-rows nx-list" id="nxotlook"></div>
+            <h3 class="nx-cap">Trusted nodes</h3>
+            <div class="nx-rows nx-list" id="nxottrusted"></div>
+            <h3 class="nx-cap">Removed from this cluster</h3>
+            <div class="nx-rows nx-list" id="nxotallow"></div>
+            <label class="nx-sl nx-field" for="nxotallowprint"><span>Fingerprint</span><input type="text" id="nxotallowprint" maxlength="100" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="As its own panel shows it" aria-label="Fingerprint of the removed node to allow again"></label>
+            <div class="nx-rows nx-list" id="nxotremoved"></div>
+            <input type="file" id="nxotfile" multiple accept=".json,.sig" hidden aria-label="Choose fleet.json and fleet.sig">
+            <div class="nx-rows">
+              <a class="nx-row" id="nxotrender" href="/#classic=render" data-visit>
+                <span class="nx-n"><b>Render nodes</b><i>A computer running Max/Jitter, cued over OSC</i></span><span class="nx-chev">Classic</span>
+              </a>
+              <a class="nx-row" id="nxotsync" href="/#classic=sync" data-visit>
+                <span class="nx-n"><b>Nodes in step</b><i>A server and its clients, a video wall</i></span><span class="nx-chev">Classic</span>
               </a>
             </div>
           </div>

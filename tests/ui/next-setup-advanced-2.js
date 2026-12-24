@@ -12,7 +12,7 @@
 // tests/ui/panel-next.test.js runs check() with its own node, so CI holds it. To run only this file:
 //   node tests/ui/next-setup-advanced-2.js   (needs playwright and a Chromium, as tests/ui/panel.test.js)
 //
-// What is held: six Advanced rows open pages here, Mapping and graphics and Other nodes still open the classic panel.
+// What is held: six Advanced rows open pages here (and, since D172, the last two: tests/ui/next-setup-advanced-3.js).
 // Each control sends what the classic panel sends (an address, a group, a discovery server asked first while a source
 // plays, Play of a source, the sound, a source pads may
 // hold removed, MIDI's built-in map, a control learned and mapped, a refused Learn, a learn left behind with the page
@@ -288,10 +288,10 @@ async function check(o) {
     await page.goto(base + '/next.html#setup');
     await ready(page);
 
-    // -- the rows: six Advanced pages open here, two still open their classic page --
+    // -- the rows: every Advanced row is a page here (the last two since D172, tests/ui/next-setup-advanced-3.js) --
     const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#nxadvanced > .nx-row')).map((r) => [r.id, r.tagName, r.querySelector('.nx-chev').textContent]));
-    assert.deepStrictEqual(rows.filter((r) => r[1] === 'BUTTON').map((r) => r[0]), ['nxset-output', 'nxset-inputs', 'nxset-controllers', 'nxset-audio', 'nxset-shaders', 'nxset-node']);
-    assert.deepStrictEqual(rows.filter((r) => r[1] === 'A').map((r) => [r[0], r[2]]), [['nxadv-mapping', 'Classic'], ['nxadv-nodes', 'Classic']]);
+    assert.deepStrictEqual(rows.filter((r) => r[1] === 'BUTTON').map((r) => r[0]), ['nxset-output', 'nxset-mapping', 'nxset-inputs', 'nxset-controllers', 'nxset-audio', 'nxset-shaders', 'nxset-others', 'nxset-node']);
+    assert.deepStrictEqual(rows.filter((r) => r[1] === 'A').map((r) => [r[0], r[2]]), []);
 
     // ================= Inputs =================
     await open(page, 'inputs');

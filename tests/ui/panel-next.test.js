@@ -22,6 +22,7 @@ const CHECKS = [
   ['next-setup-basics-2', 'new panel Setup: Projectors, Presets, Users and access, Network, the back key, the way back from a classic visit'],
   ['next-setup-advanced', 'new panel Setup, Advanced: Output and effects, Audio and tempo, Shaders and Auto, the questions, the roles, every width'],
   ['next-setup-advanced-2', 'new panel Setup, Advanced: Inputs, Controllers and This node, the questions, the roles, every width'],
+  ['next-setup-advanced-3', 'new panel Setup, Advanced: Mapping and graphics, Other nodes, the questions, the roles, every width'],
   ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
   ['next-release', 'new panel bars in the open area\'s colour, the primary button in every look, and an open page that loads a new release at a calm moment only'],
   ['next-thumbs', 'new panel pictures of clips and stills (D166): pads, the Library, the selector, late and missing ones, every width and look; the Volume thumb; More on an upright tablet'],

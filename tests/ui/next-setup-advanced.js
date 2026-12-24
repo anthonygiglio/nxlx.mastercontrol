@@ -259,11 +259,11 @@ async function check(o) {
     await page.goto(base + '/next.html#setup');
     await ready(page);
 
-    // -- the rows: these three Advanced pages open here (and the three of D170, tests/ui/next-setup-advanced-2.js), the
-    // other two still open their classic page --
+    // -- the rows: these three Advanced pages open here (and the three of D170, tests/ui/next-setup-advanced-2.js, and
+    // the two of D172, tests/ui/next-setup-advanced-3.js): no Advanced row opens the classic panel --
     const rows = await page.evaluate(() => Array.from(document.querySelectorAll('#nxadvanced > .nx-row')).map((r) => [r.id, r.tagName, r.querySelector('.nx-chev').textContent]));
     assert.deepStrictEqual(rows.filter((r) => r[1] === 'BUTTON').map((r) => [r[0], r[2]]).filter((r) => ['nxset-output', 'nxset-audio', 'nxset-shaders'].includes(r[0])), [['nxset-output', 'Open'], ['nxset-audio', 'Open'], ['nxset-shaders', 'Open']]);
-    assert.deepStrictEqual(rows.filter((r) => r[1] === 'A').map((r) => r[2]), ['Classic', 'Classic']);
+    assert.deepStrictEqual(rows.filter((r) => r[1] === 'A').map((r) => r[2]), []);
 
     // -- Output and effects: the picture --
     await open(page, 'output');
