@@ -74,19 +74,23 @@
     };
   }
 
-  function api(method, path, body) {
+  // ms, if given: a request the node has not answered in that time is answered as a lost connection (the first status
+  // and hello of boot, so the first screen is never blank for good)
+  function api(method, path, body, ms) {
     var opts = { method: method, credentials: 'same-origin', headers: {} };
     if (method === 'POST') {
       opts.headers['Content-Type'] = 'application/json';
       opts.headers['X-MCTL-Request'] = '1';
       opts.body = JSON.stringify(body || {});
     }
-    return fetch(path, opts).then(function (r) {
+    var asked = fetch(path, opts);
+    if (ms) asked = Promise.race([asked, new Promise(function (resolve, reject) { setTimeout(function () { reject(new Error('late')); }, ms); })]);
+    return asked.then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (data) {
         S.failures = 0;
         offlineBanner.hidden = true;
         if (r.status === 401 && S.device) { S.device = null; render(); }
-        if (r.status === 403 && data && data.https) httpsNotice(data);     // owner access is over https:// now (D79)
+        if (r.status === 403 && data && data.https && !S.booting) httpsNotice(data);     // owner access is over https:// now (D79)
         if (method === 'POST' && r.ok) pageStateSoon();   // a System page's state line follows what was just changed
         return { ok: r.ok, status: r.status, data: data };
       });
@@ -323,7 +327,7 @@
     });
     return h('div', { class: 'shell' }, h('div', { class: 'screen' },
       h('h1', { text: 'Remote support' }),
-      h('p', { text: 'You reached this node through its support tunnel. Ask the studio for the support code shown in their panel (Setup > Remote support) and type it here. It works only during their session.' }),
+      h('p', { text: 'You reached this node through its support tunnel. Ask the studio for the support code shown in their panel (Setup > This node > Remote support) and type it here. It works only during their session.' }),
       h('label', { class: 'k', for: 'supportcode', text: 'Support code' }), code, go,
       h('div', { id: 'msg', class: 'msg', role: 'status' })));
   }
@@ -3212,7 +3216,7 @@
       fold('notonboard', 'Not on this board', optional.filter(function (m) { return m.status === 'ready' && !m.supported; })),
       newPanelCard());
   }
-  // The new panel (D155, D177): a second page of this node (next.html). The node's address opens it by default, on
+  // The new panel (D155, D178): a second page of this node (next.html). The node's address opens it by default, on
   // every node but a Pi 3, whose default is this panel. The choice is this browser's own (localStorage "mctl.panel"),
   // so no node and no other device is moved by it: "classic" (the new panel's "Classic panel", /#classic), "next"
   // (this card), nothing for the node's default. Any other value counts as nothing.
@@ -3225,7 +3229,8 @@
   function newPanelCard() {
     var pi3 = !!(S.status && S.status.system && S.status.system.board === 'pi3');
     return h('div', { class: 'card', id: 'newpanelcard' }, h('h2', { text: 'New panel' }),
-      h('div', { class: 'hint', text: (pi3 ? 'This node is a Pi 3, so its address opens the classic panel.' : 'This node opens the new panel by default; this browser chose the classic panel.') +
+      h('div', { class: 'hint', text: (pi3 ? 'The new panel is not yet made for a Pi 3, so this node opens the classic panel.'
+        : S.visit ? 'This node opens the new panel by default.' : 'This node opens the new panel by default; this browser chose the classic panel.') +
         ' New panel opens it in this browser every time; its Setup has Classic panel to come back here.' }),
       h('div', { class: 'row' }, h('button', { class: 'btn grow', id: 'newpanel', text: 'New panel', onclick: function () {
         try { localStorage.setItem(PANEL_KEY, 'next'); } catch (e) { /* storage blocked: opened for this visit only */ }
@@ -9531,12 +9536,13 @@
 
   // A guest link carries its token in the URL fragment, which is never sent to the server in a request line.
   function boot() {
+    S.booting = true;       // until boot has decided which panel this is (D178): the https notice waits for it
     // A scanned QR code carries a join code or the box's PIN in the address fragment (never sent to any server);
     // keep it for the connect screen and take it out of the address bar and history at once.
     var scanned = /^#(code|pin)=([0-9]{6})$/.exec(location.hash);
     if (scanned) { S.scanned = { kind: scanned[1], value: scanned[2] }; history.replaceState(null, '', location.pathname); }
     if (history.state && history.state.sys) history.replaceState(null, '');   // a reload starts on Live, like every other reload
-    // Back from the new panel (D155, D177): its "Classic panel" links here with #classic, and this browser keeps the
+    // Back from the new panel (D155, D178): its "Classic panel" links here with #classic, and this browser keeps the
     // choice of the classic panel. This visit stays here even where storage is blocked.
     var chose = location.hash === '#classic';
     if (chose) {
@@ -9564,20 +9570,26 @@
     });
     var m = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash);
     var first = m ? api('POST', '/api/session', { token: m[1] }).then(function () { history.replaceState(null, '', location.pathname); }) : Promise.resolve();
-    first.then(function () { return api('GET', '/api/status'); }).then(function (r) {
+    first.then(function () { return api('GET', '/api/status', undefined, 8000); }).then(function (r) {
       if (r.ok) {
         return (visit || chose ? Promise.resolve(false) : nextPanelWanted('', r.data && r.data.system && r.data.system.board)).then(function (gone) {
           if (gone) return undefined;
+          S.booting = false;
           S.device = r.data.device; S.status = r.data;
           return loadAll().then(render).then(function () { if (visit) openVisit(visit[1]); }).then(loadTz);
         });
       }
-      return api('GET', '/api/hello').then(function (h2) {
+      return api('GET', '/api/hello', undefined, 8000).then(function (h2) {
         S.hello = h2.ok && h2.data && typeof h2.data === 'object' ? h2.data : null; S.remote = !!(S.hello && S.hello.remote);
-        // not paired, on the new panel by default or by choice: its Connect screen, with a scanned code (D174, D177).
+        // not paired, on the new panel by default or by choice: its Connect screen, with a scanned code (D174, D178).
         // Support through the tunnel signs in here.
         var keep = S.scanned ? '#' + S.scanned.kind + '=' + S.scanned.value : '';
-        return (S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board)).then(function (gone) { if (!gone) render(); });
+        return (S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board)).then(function (gone) {
+          if (gone) return;
+          S.booting = false;
+          if (r.status === 403 && r.data && r.data.https) httpsNotice(r.data);       // (said once this panel stays, D178)
+          render();
+        });
       });
     });
     setInterval(poll, 1000);

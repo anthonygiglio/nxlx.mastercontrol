@@ -86,8 +86,8 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 KEEP = {".woff2": "max-age=86400", ".png": "max-age=86400", ".svg": "max-age=86400"}
 KEEP_MANIFEST = "max-age=600"           # made from the look in use, so it may change: ten minutes, not a day
 HTML_TAG = b'<html lang="en">'          # in index.html; the style of the chosen theme is written into it (styled_html)
-# The panel's pages: the classic panel, and the new panel beside it as a preview (D155; next.html, opened from the
-# classic panel's Setup). Both get the look in use written into them; every other file is served as it is.
+# The panel's pages: the classic panel, and the new panel beside it (D155; next.html, which the node's address opens
+# by default, D178). Both get the look in use written into them; every other file is served as it is.
 PAGES = ("index.html", "next.html")
 
 

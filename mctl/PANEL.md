@@ -34,7 +34,7 @@ Keep it true: a change to a screen changes its section here in the same pull req
 15. Routes and the role each needs
 16. Now (2026-11-07): what is on and what needs you
 17. Graphics (D129): text and logos on the screen
-18. The new panel (D155, D177)
+18. The new panel (D155, D178)
 
 ## 1. Who
 
@@ -657,16 +657,16 @@ and the Owner's (`tests/test_roles.py`); `GET /api/status` gives every role `gra
 and `/mctl/graphic/hide` (mctl/OSC.md). The browser test is `tests/ui/panel.test.js` (the Graphics step, the row, the menus) and the
 page is in the list of `tests/ui/signal-pages.js`.
 
-## 18. The new panel (D155, D177)
+## 18. The new panel (D155, D178)
 
 A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.css`), built beside this panel piece by
-piece (the panel reset). The node's address opens it by default (D177): the server answers `/` with this panel's page,
+piece (the panel reset). The node's address opens it by default (D178): the server answers `/` with this panel's page,
 and its script, before it draws anything, goes on to `/next.html` (`location.replace`) unless one of these holds:
 
 - this browser chose the classic panel: `localStorage` `mctl.panel` is `classic`, kept by every "Classic panel" link of
   the new panel (`/#classic`, which also stays here for that visit where storage is blocked);
 - the node is a Pi 3 (`system.board` of `GET /api/status`, or `board` of `GET /api/hello` on a device that is not
-  paired, is `pi3`) and this browser did not choose the new panel (`mctl.panel` is `next`);
+  paired, is `pi3`) and this browser has not stored the choice of the new panel (`mctl.panel` is not `next`);
 - the address is a visit from the new panel (`/#classic=<page>`), which has Back to the new panel (D163);
 - the device is not paired and comes through the remote support tunnel (hello's `remote`): the Remote support screen;
 - the node does not have the page: a `HEAD /next.html` that is not answered 2xx within 2.5 seconds (an older release

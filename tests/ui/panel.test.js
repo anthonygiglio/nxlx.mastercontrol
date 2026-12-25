@@ -81,7 +81,7 @@ function startServer(env) {          // env: more for the harness's environment 
   browser.newContext = async (options) => {
     const c = await newContext(options);
     // This test is the classic panel's: every browser it opens has chosen the classic panel, as a person does with the
-    // new panel's "Classic panel" (D177). The node's default, the new panel, is held by tests/ui/next-frame.js.
+    // new panel's "Classic panel" (D178). The node's default, the new panel, is held by tests/ui/next-default.js.
     await c.addInitScript(() => { try { if (!localStorage.getItem('mctl.panel')) localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
     const who = { n: opened.length + 1, answers: [], page: null };
     opened.push(who);

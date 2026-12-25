@@ -6,7 +6,7 @@ The page (mctl/web/next.html) is held to what the classic page is held to (tests
 every other script named with what it leaves, nothing written into the page that its policy would refuse. The script
 never writes markup and asks the node only for routes the node has; the style sheet takes every colour from the
 theme. The node serves the page to anybody, as it serves the classic one, with the look in use and the same policy,
-and the classic page stays what the node's address answers with: its script goes on to the new page by default (D177),
+and the classic page stays what the node's address answers with: its script goes on to the new page by default (D178),
 before it draws anything. The switch between the two is held in a browser by tests/ui/next-frame.js."""
 import os
 import re
@@ -53,7 +53,7 @@ class NextFilesTest(unittest.TestCase):
                          [("play", "play", "Play"), ("library", "library", "Library"), ("control", "control", "Control"), ("setup", "setup", "Setup")])
         self.assertEqual(re.findall(r'aria-selected="true"', text), ['aria-selected="true"'])       # one tab is open, the first
         self.assertEqual(re.findall(r'<button type="button" class="nx-hold[^"]*" id="(\w+)"', text), ["nxstop", "nxpause", "nxfade", "nxblack"])
-        # the way back is a link that needs no script: the classic panel keeps the choice of itself at #classic (D177).
+        # the way back is a link that needs no script: the classic panel keeps the choice of itself at #classic (D178).
         # Setup has it (Play is built: D156 to D158; the Library: D159; Control: D161)
         self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 1)
         self.assertIn("var chose = location.hash === '#classic';", read("app.js"))
@@ -84,6 +84,18 @@ class NextFilesTest(unittest.TestCase):
         self.assertNotIn("(preview)", app)
         self.assertIn("<b>Classic panel</b>", read("next.html"))
         self.assertNotIn("preview of the new panel", read("next.html"))
+
+    def test_an_owner_refused_for_the_secure_connection_gets_its_own_screen(self):
+        page, nxt = read("next.html"), read("next.js")
+        # the 403 of the https-only gate (D79), with its https field, at any time: the screen in the Connect frame
+        self.assertIn('<section class="nx-connect" id="nxsecure" aria-labelledby="nxname" hidden>', page)
+        self.assertIn("if (r.status === 403 && path !== '/api/pair' && data && typeof data === 'object' && 'https' in data) secureOnly(data);", nxt)
+        # a link only for an https:// address
+        self.assertIn("var link = httpsOf(d.https), a = $('nxsecurelink');", nxt)
+        # the classic page says its https notice only once it stays (D178)
+        self.assertIn("if (r.status === 403 && data && data.https && !S.booting) httpsNotice(data);", read("app.js"))
+        # the new panel without its script: load.js's notice has the way to the classic panel
+        self.assertIn("back.href = '/#classic';", read("load.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
         text = code(read("next.js"))

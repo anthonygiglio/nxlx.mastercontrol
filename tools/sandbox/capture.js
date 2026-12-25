@@ -68,6 +68,8 @@ async function reach(page, key) {
       if (!r.ok) throw new Error('scenario ' + scenario + ' did not load: ' + r.status);
       const ports = (await r.json()).ports;
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 1 });
+      // (the pictures are of the classic panel: this browser chose it, as the new panel's "Classic panel" does, D178)
+      await ctx.addInitScript(() => { try { localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
       const page = await ctx.newPage();
       await page.goto('http://127.0.0.1:' + ports[role] + '/', { timeout: 60000 });
       await page.waitForSelector(role === 'nobody' ? '#pairbtn' : '#wsmain', { timeout: 30000 });

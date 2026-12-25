@@ -79,7 +79,7 @@ function watch(page, problems, where) {
     for (const [w, h] of [[390, 844], [1440, 900]]) {
       for (const role of Object.keys(want)) {
         const ctx = await browser.newContext({ viewport: { width: w, height: h } });
-        // (the sandbox shows the classic panel: this browser chose it, as the new panel's "Classic panel" does, D177)
+        // (the sandbox shows the classic panel: this browser chose it, as the new panel's "Classic panel" does, D178)
         await ctx.addInitScript(() => { try { localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
         const page = await ctx.newPage();
         watch(page, problems, role + ' at ' + w);

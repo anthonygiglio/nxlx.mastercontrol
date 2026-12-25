@@ -1,8 +1,16 @@
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
      SPDX-License-Identifier: Apache-2.0 -->
-## 2026-12-24, The node's address opens the new panel (D177)
+## 2026-12-24, After review: the https-only refusal, a way out without the script, a time limit on the first questions
 
-- Decision: the node's address, a scanned QR code and a Home Screen app open the new panel; the classic panel is the one chosen on purpose ("Classic panel" in the new panel's Setup) and a Pi 3 keeps it as its default (D177, changes D155).
+- An Owner device refused by the https-only gate (D79: a 403 with an `https` field, over http:// or paired over http://) used to land on the new panel's frame with the error as plain text. The new panel now shows its own screen in the Connect frame (`#nxsecure`): the node's words, a link to the secure address only when it starts with https://, and Try again; nothing else is asked or drawn. The same answer while the panel is open (switched on by another Owner) brings the same screen. The classic page holds its https notice until boot has decided which panel this is, so a browser that goes on is not shown it.
+- When next.js does not arrive, load.js's notice on the new page also has Classic panel, a plain link to `/#classic`, beside Try again.
+- The classic page's first status and hello have 8 seconds each; after both, the no-connection line shows over the page it draws, instead of a blank page.
+- Wording: the Pi 3 card says the new panel is not yet made for a Pi 3; the card's "this browser chose the classic panel" is not said on a visit from the new panel; the Remote support screen points to Setup > This node > Remote support; `server.py` and PANEL.md no longer call the new panel a preview or read backwards. `tools/sandbox/capture.js` chooses the classic panel on purpose.
+- Tests: `next-default.js` adds the refusal at the first status and later (routed: the harness has no certificate, so https-only cannot be switched on for real), an address that is not https://, next.js that never arrives, and first questions that get no answer.
+
+## 2026-12-24, The node's address opens the new panel (D178)
+
+- Decision: the node's address, a scanned QR code and a Home Screen app open the new panel; the classic panel is the one chosen on purpose ("Classic panel" in the new panel's Setup) and a Pi 3 keeps it as its default (D178, changes D155).
 - How it is decided, in the classic page's `boot()` before anything is drawn: `/#classic` keeps `classic` and stays; `/#classic=<page>` is a visit and stays; a paired device reads the status and a device that is not paired reads hello (a tunnel visitor that is not signed in stays, for the Remote support screen); then `nextPanelWanted(hash, board)` goes on when the choice is `next`, or there is no choice and the board is not `pi3`, and the `HEAD /next.html` is answered 2xx within 2.5 s.
 - Why not the server: it cannot read `localStorage`, so it would need a cookie kept in step with it by both pages, and it never sees `/#classic`, so the new page would have to send that mark back. The page is already blank until `boot()` decides (`#app` is empty, nothing polls before `S.device` is set), so the script way shows no classic panel on the way, and the service worker and the manifest need nothing.
 - One stored choice, `mctl.panel`: `classic`, `next`, or none (any other value counts as none). The old `next` keeps its meaning. `/#classic` and the new panel's links now keep `classic` where they used to remove the key.

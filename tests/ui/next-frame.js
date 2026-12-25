@@ -11,7 +11,7 @@
 //
 // What is held: a browser that chose the classic panel gets it; its Setup opens the new panel and the choice is this
 // browser's (localStorage "mctl.panel"); the new panel's Setup leads back and keeps the classic panel (the default
-// itself is held by tests/ui/next-default.js, D177); four tabs in the order Play, Library, Control, Setup, Play first; the node button says
+// itself is held by tests/ui/next-default.js, D178); four tabs in the order Play, Library, Control, Setup, Play first; the node button says
 // the node and OK or CHECK as the node's health says, and opens the Nodes list over the whole panel from the top;
 // another node is a link to its https address only when its address passes the checks; Stop and Blackout need a
 // hold and say so on a tap; Pause is Play while paused; the fade button follows the node; a device that only

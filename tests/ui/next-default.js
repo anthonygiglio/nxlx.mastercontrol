@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The node's address opens the new panel by default (D177), against the real node of tests/ui/harness.py.
+// The node's address opens the new panel by default (D178), against the real node of tests/ui/harness.py.
 //
 //   check(o)    o.browser: a Playwright browser; o.base: the harness's address; o.cookies: the cookies of a device
 //               paired as Owner (every step opens a browser of its own, so no step moves another)
@@ -33,7 +33,8 @@ function watchClassic() {
     const app = document.getElementById('app');
     if (!app) return;
     const seen = Array.from(app.querySelectorAll('*')).some((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
-    if (seen) try { sessionStorage.setItem('t.painted', '1'); } catch (e) { /* none */ }
+    // (and the classic page's own https notice, which is put on the body, D79)
+    if (seen || document.getElementById('httpsnotice')) try { sessionStorage.setItem('t.painted', '1'); } catch (e) { /* none */ }
   };
   new MutationObserver(look).observe(document, { childList: true, subtree: true });
   const frame = () => { look(); requestAnimationFrame(frame); };
@@ -46,7 +47,8 @@ async function check(o) {
   const problems = [];
   // 401: a device that is not paired; 404: the node without the new page, on purpose; 503: the classic panel asks for
   // the sound, which this harness has not got
-  const expected = /status of (401|404|503)/;
+  // the https-only refusal (403) and the script that never arrives (ERR_FAILED) are provoked below
+  const expected = /status of (401|403|404|503)|net::ERR_FAILED/;
   const opened = [];
   const fresh = async (opts) => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -154,7 +156,7 @@ async function check(o) {
       assert.strictEqual(await choice(pg), null, 'and no choice is kept for it');
       await pg.click('#tab-setup');
       await pg.waitForSelector('#newpanel');
-      assert(/is a Pi 3, so its address opens the classic panel/.test(await pg.textContent('#newpanelcard .hint')), await pg.textContent('#newpanelcard .hint'));
+      assert(/not yet made for a Pi 3, so this node opens the classic panel/.test(await pg.textContent('#newpanelcard .hint')), await pg.textContent('#newpanelcard .hint'));
       await Promise.all([onNext(pg), pg.click('#newpanel')]);
       await pg.waitForFunction(() => window.mctlNext === true, null, { timeout: 10000 });
       await pg.goto(base + '/');
@@ -215,6 +217,72 @@ async function check(o) {
       assert.strictEqual(await choice(pg), null, 'a visit keeps no choice');
       await pg.goto(base + '/');
       await onNext(pg);
+    }
+    // -- owner access only over the secure connection (D79): the node's 403 with its https address. The harness has no
+    // certificate, so the answer is routed (the words and the field as mctl/server.py gives them) --
+    const refused = (https) => (route) => route.fulfill({ status: 403, json: { error: 'owner access is only over the secure connection: open ' + https, https } });
+    const secureShown = async (pg, https, why) => {
+      await pg.waitForSelector('#nxsecure:not([hidden])', { timeout: 10000 });
+      assert.strictEqual(path(pg), '/next.html', why + ': on the new panel');
+      assert.strictEqual(await pg.textContent('#nxsecuremsg'), 'Owner access is only over the secure connection: open ' + https + '.', why + ': the words');
+      assert.strictEqual(await pg.isVisible('#nxconnect'), false, why + ': no Connect form');
+      assert.deepStrictEqual(await pg.evaluate(() => ['nxmain', 'nxfoot', 'nxstatus'].filter((id) => { const r = document.getElementById(id).getBoundingClientRect(); return r.width > 0 && r.height > 0; })), [],
+        why + ': nothing of the panel under it');
+      assert.strictEqual(await pg.isVisible('#nxsecureagain'), true, why + ': Try again');
+    };
+    {
+      const https = 'https://nxlx-node-01.local:8443/';
+      const { pg } = await fresh({ paired: true, who: 'https-only at the start' });
+      await pg.route('**/api/status', refused(https));
+      await pg.goto(base + '/');
+      await secureShown(pg, https, 'refused at the first status');
+      assert.deepStrictEqual(await seen(pg), ['1', null], 'nothing of the classic panel on the way, its https notice neither');
+      assert.strictEqual(await pg.getAttribute('#nxsecurelink', 'href'), https, 'a real link to the secure address');
+      assert.strictEqual(await pg.textContent('#nxsecurelink'), 'Open ' + https);
+      assert.strictEqual(await pg.isVisible('#nxsecurelink'), true);
+    }
+    {
+      const { pg } = await fresh({ paired: true, who: 'https-only later' });
+      await pg.goto(base + '/next.html');
+      await ready(pg);
+      const https = 'https://192.168.0.169:8443/';
+      await pg.route('**/api/status', refused(https));
+      await secureShown(pg, https, 'switched on while the panel is open');
+      assert.strictEqual(await pg.getAttribute('#nxsecurelink', 'href'), https);
+    }
+    {
+      // an address that is not https:// is never a link
+      const { pg } = await fresh({ paired: true, who: 'https-only, no secure address' });
+      await pg.route('**/api/status', refused('http://somewhere/'));
+      await pg.goto(base + '/next.html');
+      await secureShown(pg, 'http://somewhere/', 'no https address');
+      assert.strictEqual(await pg.isVisible('#nxsecurelink'), false, 'no link');
+      assert.strictEqual(await pg.getAttribute('#nxsecurelink', 'href'), null);
+    }
+    // -- the new panel's script never arrives: load.js's notice has the way to the classic panel --
+    {
+      const { pg } = await fresh({ paired: true, who: 'no next.js' });
+      await pg.route('**/next.js', (route) => route.abort());
+      await pg.goto(base + '/next.html');
+      await pg.waitForSelector('#loadnote #loadclassic', { timeout: 15000 });
+      assert.strictEqual(await pg.getAttribute('#loadclassic', 'href'), '/#classic');
+      assert.strictEqual(await pg.isVisible('#loadagain'), true, 'and Try again');
+      await Promise.all([pg.waitForURL((u) => u.pathname === '/'), pg.click('#loadclassic')]);
+      await pg.waitForSelector('#wstp');
+      assert.strictEqual(await choice(pg), 'classic');
+    }
+    // -- the classic page's first questions get no answer: after their time the no-connection line, not a blank page --
+    {
+      const { pg } = await fresh({ paired: true, choice: 'classic', who: 'no answer' });
+      // (answered at last after 20 s, so nothing is left hanging when the browser is closed)
+      const hang = (route) => new Promise((done) => setTimeout(() => route.abort().then(done, done), 20000));
+      await pg.route('**/api/status', hang);
+      await pg.route('**/api/hello', hang);
+      const t0 = Date.now();
+      await pg.goto(base + '/');
+      await pg.waitForSelector('#offline:not([hidden])', { timeout: 25000 });
+      assert(Date.now() - t0 < 24000, 'the line came after the two waits of 8 s: ' + (Date.now() - t0));
+      assert.strictEqual(await pg.evaluate(() => !!document.querySelector('#app > *')), true, 'and the page drew its screen');
     }
     assert.deepStrictEqual(problems, [], 'the default printed problems: ' + problems.join('; '));
   } finally {

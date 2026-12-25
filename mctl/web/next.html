@@ -7,7 +7,7 @@
      its Audio-reactive popup (D167) and the Library with
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
-     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The node's address opens this page by default (D177): the
+     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The node's address opens this page by default (D178): the
      classic panel (index.html) goes on to it unless this browser chose the classic panel or the node is a Pi 3. Every
      "Classic panel" link here leads back and keeps that choice. The links work without next.js. -->
 <html lang="en">
@@ -52,6 +52,15 @@
       <button type="button" class="nx-btn nx-pri nx-cgo" id="nxconnectgo">Connect</button>
       <p class="nx-note nx-cmsg" id="nxconnectmsg" role="status" aria-live="polite"></p>
       <button type="button" class="nx-row nx-clocked" id="nxlockedopen" aria-expanded="false" aria-controls="nxlocked"><span class="nx-n"><b>Locked out?</b></span><span class="nx-chev" aria-hidden="true">&#8250;</span></button>
+    </div>
+  </section>
+  <!-- Owner access only over the secure connection (D79): an Owner device refused over http://, or one paired over
+       http://, gets these words and the secure address in the Connect frame, and nothing that pretends to work. -->
+  <section class="nx-connect" id="nxsecure" aria-labelledby="nxname" hidden>
+    <div class="nx-cform">
+      <p class="nx-note" id="nxsecuremsg" role="alert"></p>
+      <a class="nx-btn nx-pri nx-cgo" id="nxsecurelink" hidden></a>
+      <button type="button" class="nx-btn nx-cgo" id="nxsecureagain">Try again</button>
     </div>
   </section>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>

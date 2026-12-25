@@ -70,7 +70,7 @@ For a studio or a gig, open Setup > People and codes. The first card is **Let so
 
 Tested on a Raspberry Pi 4: the codes and QR codes were drawn on the display, decoded off a snapshot of the screen by a real QR scanner (zbar), and a join with each code gave exactly guest or operator access.
 
-### Which panel opens (D177)
+### Which panel opens (D178)
 
 The node's address, a scanned QR code and a panel saved to the Home Screen open the new panel. To use the classic panel instead, open Setup in the new panel and choose **Classic panel**: that browser then opens the classic panel every time. To go back, open Setup in the classic panel and choose **New panel**. The choice belongs to that browser on that node only; another phone, another browser or a private window opens the new panel. A Pi 3 opens the classic panel, as the new panel is not made for it (its Setup still has **New panel**). A node put back to an older release that has no new panel opens the classic one. Support through the remote support tunnel signs in on the classic panel.
 
