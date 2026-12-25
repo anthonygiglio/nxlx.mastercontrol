@@ -11,7 +11,8 @@
 //
 // What is held: Setup has Basics and Advanced in plain view, in the mock-up's order, each row a page here or a link to
 // that page of the classic panel, which opens it for one visit and keeps the choice of panel; the Classic panel row
-// stays. Startup shows for each choice only its own options in a box that keeps its room, Nothing clears the rest,
+// stays. Startup shows for each choice only its own options, directly under it (no room is kept for the others, D182; the
+// line of what Save said stays where it is), Nothing clears the rest,
 // Save writes POST /api/autostart and Cancel puts back what is saved; Try it now runs it; clips that come late are
 // saved as shown. Schedule adds an entry from a popup with Cancel and Save at the top, edits it (an entry's clip and
 // loop kept while the clips are not read yet), and removes it after a question in place (a double tap keeps, the
@@ -31,6 +32,7 @@
 'use strict';
 
 const assert = require('assert');
+const { gaps, near } = require('./gaps');
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -193,12 +195,20 @@ async function check(o) {
     await until(async () => !(await page.isDisabled('#nxstmode')) || 'disabled', 'the form is read');
     assert.strictEqual(await page.inputValue('#nxstmode'), 'off');
     assert.deepStrictEqual(await page.evaluate(visibleRows), [], 'Nothing has no options');
-    const stParts = '#nxstopts, #nxsttry, #nxstlast, #nxstmsg, #nxstsave, #nxstcancel';
-    const stFirst = await at(page, stParts);
+    // (what stands above the choice, the message line among it, never moves; under it, the options a choice has stand
+    // directly under it and the rest moves up to them, with no room kept, D182)
+    const stAbove = '#nxstmsg, #nxstsave, #nxstcancel, #nxstmode';
+    const stFirst = await at(page, stAbove);
+    const stFlow = ['label[for="nxstmode"]', '#nxstopts', '#nxsttry', '#nxstlast'];
+    near(await page.evaluate(gaps, stFlow), 'Nothing: Try it now right under At startup');
+    assert.strictEqual(await page.isVisible('#nxstopts'), false, 'Nothing: the options are out of the layout');
+    await page.focus('#nxstmode');
     for (const mode of Object.keys(ST_ROWS)) {
       await page.selectOption('#nxstmode', mode);
       assert.deepStrictEqual(await page.evaluate(visibleRows), ST_ROWS[mode], mode + ' shows only its own options');
-      assert.deepStrictEqual(await at(page, stParts), stFirst, 'choosing ' + mode + ' moves nothing');
+      assert.deepStrictEqual(await at(page, stAbove), stFirst, 'choosing ' + mode + ' moves nothing above it');
+      near(await page.evaluate(gaps, stFlow), mode + ': its options directly under the choice, then Try it now');
+      assert.strictEqual(await page.evaluate(() => document.activeElement && document.activeElement.id), 'nxstmode', 'the focus stays on the choice');
     }
     // Nothing clears the rest
     await page.selectOption('#nxstmode', 'file');
@@ -222,12 +232,14 @@ async function check(o) {
     await page.selectOption('#nxstfile', 'intro.mkv');
     await page.selectOption('#nxstloop', 'false');
     await page.selectOption('#nxstdelay', '5');
+    const stParts = '#nxstopts, #nxsttry, #nxstlast, #nxstmsg, #nxstsave, #nxstcancel';
+    const stSaving = await at(page, stParts);
     await page.click('#nxstsave');
     await shown(page, '#nxstmsg', 'Saved.', 'Save');
     assert.deepStrictEqual(taken(), [['/api/autostart', { mode: 'file', loop: false, delay: 5, shuffle: false, file: 'intro.mkv' }]]);
     const cfg = (await get('/api/autostart')).config;
     assert.deepStrictEqual([cfg.mode, cfg.file, cfg.loop, cfg.delay], ['file', 'intro.mkv', false, 5], 'the node has it');
-    assert.deepStrictEqual(await at(page, stParts), stFirst, 'saving moves nothing');
+    assert.deepStrictEqual(await at(page, stParts), stSaving, 'saving moves nothing');
     await page.click('#nxsttry');
     await until(async () => /^Last run .*: started\.$/.test(await page.textContent('#nxstlast')) || await page.textContent('#nxstlast'), 'Try it now runs it', 15000);
     assert.deepStrictEqual(taken().map((x) => x[0]), ['/api/autostart/test']);
@@ -294,6 +306,7 @@ async function check(o) {
     await page.click('#nxscshort [data-s="week"]');
     await page.selectOption('#nxscaction', 'projector_on');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxscopts > label')).filter((e) => !e.hidden).map((e) => e.id)), [], 'Projectors on needs nothing more');
+    near(await page.evaluate(gaps, ['label[for="nxscaction"]', '#nxscopts', 'label[for="nxsclabel"]']), 'Projectors on: the Note right after Action, no room kept');
     await page.click('#nxscsave');
     await page.waitForSelector('#nxscsheet', { state: 'hidden' });
     await says('Added 07:30 Projectors on.');

@@ -12,7 +12,8 @@
 //
 // What is held: the four rows open pages here. Each page has its Add or New at the top; a popup fills the panel from
 // the top with Cancel and Save (or Close) there; what the node knows is chosen from a menu (inputs, groups, clips,
-// pads, scanned networks, roles); a choice shows only its own options, Off clears the rest, and nothing moves when a
+// pads, scanned networks, roles); a choice shows only its own options, directly under it with no room kept for the
+// others (D182), Off clears the rest, and nothing else moves when a
 // state changes (bounding boxes). Every question that undoes something or could cut the panel off is asked in place:
 // the confirming button first, Keep where the pressed button was, no tap for half a second, Escape keeps, 20 seconds
 // is a no. An Operator has the controls and not the Owner's set-up, greyed in place and saying why; remote support is
@@ -23,6 +24,7 @@
 'use strict';
 
 const assert = require('assert');
+const { gaps, near } = require('./gaps');
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -152,7 +154,8 @@ async function check(o) {
       assert(top[0] === top[1] && top[0] < top[2], 'Cancel and Save side by side at the top: ' + top);
       assert(top[3] <= 1, 'the popup fills the panel from the top: ' + top[3]);
       assert.strictEqual(await page.evaluate(() => document.getElementById('nxpjproto').tagName), 'SELECT', 'the control is chosen from a menu');
-      assert.strictEqual(await page.evaluate(() => getComputedStyle(document.getElementById('nxpjpwrow')).visibility), 'hidden', 'a new projector has no stored password to keep: its row keeps its room');
+      assert.strictEqual(await page.isVisible('#nxpjpwrow'), false, 'a new projector has no stored password to keep: its row is out of the layout');
+      near(await page.evaluate(gaps, ['label[for="nxpjpw"]', '#nxpjpwrow', 'label[for="nxpjproto"]']), 'Control right after Password, no room kept (D182)');
     }
     await page.fill('#nxpjname', 'Side');
     await page.fill('#nxpjhost', '127.0.0.1');
@@ -313,19 +316,34 @@ async function check(o) {
       await page.selectOption('#nxps-' + wall.id + '-input', { index: 1 });
       await page.selectOption('#nxps-' + wall.id + '-sound', 'mute');
       await page.selectOption('#nxps-' + wall.id + '-power', 'off');
-      assert.deepStrictEqual(await page.evaluate((id) => ['input', 'picture', 'sound'].map((k) => [document.getElementById('nxps-' + id + '-' + k).value, getComputedStyle(document.getElementById('nxps-' + id + '-' + k).parentNode).visibility]), wall.id),
-        [['', 'hidden'], ['leave', 'hidden'], ['leave', 'hidden']], 'Switch off clears the source, the picture and the sound, and keeps their room');
-      assert.deepStrictEqual(await capsAt(), caps, 'nothing below moves');
-      const boxAt = () => at(page, '#nxpsboxopts, #nxpsboxopts ~ *');
-      const nodeBox = await boxAt();
+      assert.deepStrictEqual(await page.evaluate((id) => ['input', 'picture', 'sound'].map((k) => [document.getElementById('nxps-' + id + '-' + k).value, !!document.getElementById('nxps-' + id + '-' + k).getClientRects().length]), wall.id),
+        [['', false], ['leave', false], ['leave', false]], 'Switch off clears the source, the picture and the sound, and hides them');
+      // (D182: no room is kept for them, so what is under Power moves up to it; nothing above it moves)
+      const capsOff = await capsAt();
+      const pwTop = (await at(page, 'label[for="nxps-' + wall.id + '-power"]'))[0][1];
+      caps.forEach((c, i) => {
+        if (c[1] < pwTop) assert.deepStrictEqual(capsOff[i], c, 'a heading above Power does not move');
+        else assert(capsOff[i][1] < c[1], 'a heading under it moves up: ' + JSON.stringify([c, capsOff[i]]));
+      });
+      near(await page.evaluate((id) => {
+        const pw = document.getElementById('nxps-' + id + '-power').closest('label'), next = pw.nextElementSibling && pw.nextElementSibling.nextElementSibling;
+        return next ? [Math.round(next.getBoundingClientRect().top - pw.getBoundingClientRect().bottom)] : [0];
+      }, wall.id), 'Switch off: the next block right after Power');
+      await page.selectOption('#nxps-' + wall.id + '-power', 'on');
+      near(await page.evaluate((id) => { const pw = document.getElementById('nxps-' + id + '-power').closest('label'), o = pw.nextElementSibling; return [Math.round(o.getBoundingClientRect().top - pw.getBoundingClientRect().bottom)]; }, wall.id),
+        'Switch on: the source, the picture and the sound directly under Power');
+      assert.deepStrictEqual(await capsAt(), caps, 'and back where they were');
+      await page.selectOption('#nxps-' + wall.id + '-power', 'off');
+      const flow = ['label[for="nxpsbox"]', '#nxpsboxopts'];
       await page.selectOption('#nxpsbox', 'file');
+      near(await page.evaluate(gaps, flow), 'a clip: its options directly under Does');
       assert.deepStrictEqual(await page.evaluate(() => ['nxpsfilerow', 'nxpslooprow', 'nxpspadrow', 'nxpsstreamrow'].map((id) => !document.getElementById(id).hidden)), [true, true, false, false], 'a clip: the clip and its end');
       assert.strictEqual(await page.evaluate(() => document.getElementById('nxpsfile').tagName), 'SELECT', 'the clip is chosen from a menu');
       await page.selectOption('#nxpsbox', 'pad');
       assert.deepStrictEqual(await page.evaluate(() => ['nxpsfilerow', 'nxpslooprow', 'nxpspadrow', 'nxpsstreamrow'].map((id) => !document.getElementById(id).hidden)), [false, false, true, false], 'a pad: the pad');
       await page.selectOption('#nxpsbox', 'leave');
       assert.deepStrictEqual(await page.evaluate(() => ['nxpsfilerow', 'nxpslooprow', 'nxpspadrow', 'nxpsstreamrow'].map((id) => !document.getElementById(id).hidden)), [false, false, false, false], 'Nothing: no options');
-      assert.deepStrictEqual(await boxAt(), nodeBox, 'the options keep their room');
+      assert.strictEqual(await page.isVisible('#nxpsboxopts'), false, 'Nothing: the options are out of the layout, no room kept');
     }
     await page.fill('#nxpsname', 'Dark');
     await page.click('#nxpssave');
@@ -473,21 +491,29 @@ async function check(o) {
     await until(async () => (await page.textContent('#nxnetports')).includes('Cable (eth0)') || await page.textContent('#nxnetports'), 'the connections are read');
     const fieldRows = ['nxnetpickrow', 'nxnetscanrow', 'nxnetssidrow', 'nxnetsecrow', 'nxnetpassrow', 'nxnethiddenrow', 'nxnetbandrow', 'nxnetaddrrow', 'nxnetprefixrow', 'nxnetgwrow', 'nxnetdnsrow'];
     const fields = () => page.evaluate((ids) => ids.filter((id) => !document.getElementById(id).hidden).map((id) => id.replace(/^nxnet|row$/g, '')), fieldRows);
-    // (the page as it stands in the window, the room of the fields and what is under them: the same for every mode of
-    // one connection, so nothing moves, scrolled or not)
-    const placesNow = () => at(page, '#nxnettop, #nxnetports, #nxnetifacerow, #nxnetmode, #nxnetsecs, #nxnetopts, #nxnetmore');
+    // (what stands above the mode never moves; under it, a mode's own fields stand directly under it and the rest of
+    // the page moves up to them, with no room kept for the others, D182)
+    // (in the page, not the window: scrolled to the end, a page that gets shorter is scrolled back by the browser)
+    const placesNow = async () => {
+      const pgTop = (await at(page, '#nxpg-network'))[0][1];
+      return (await at(page, '#nxnettop, #nxnetports, #nxnetifacerow, #nxnetmode')).map((b) => [b[0], b[1] - pgTop, b[2], b[3]]);
+    };
+    const modeInView = () => page.evaluate(() => { const r = document.getElementById('nxnetmode').getBoundingClientRect(), m = document.getElementById('nxmain').getBoundingClientRect(); return r.top >= m.top && r.bottom <= m.bottom; });
+    const flowNow = () => page.evaluate(gaps, ['label[for="nxnetmode"]', '#nxnetopts', 'label[for="nxnetsecs"]', '#nxnetplan', '#nxnetmore']);
     await page.selectOption('#nxnetiface', 'eth0');
     const cable = [];
     for (const [mode, want] of [['dhcp', []], ['static', ['addr', 'prefix', 'gw', 'dns']], ['linklocal', []], ['share', ['addr', 'prefix']]]) {
       await page.selectOption('#nxnetmode', mode);
       assert.deepStrictEqual(await fields(), want, 'a cable, ' + mode + ': only its own fields');
       cable.push(await placesNow());
+      near(await flowNow(), 'a cable, ' + mode + ': its fields directly under Mode, then Goes back');
     }
     assert.strictEqual(await page.evaluate(() => document.getElementById('nxnetprefix').tagName), 'SELECT', 'the size is chosen from a menu');
     assert(cable.every((x) => JSON.stringify(x) === JSON.stringify(cable[0])), 'a choice moves nothing on a cable: ' + JSON.stringify(cable));
     await page.selectOption('#nxnetiface', 'wlan0');
     await page.selectOption('#nxnetmode', 'dhcp');
-    // (scrolled to the end of the page: fields that came and went there would move what is in view)
+    // (scrolled to the end of the page: Mode and what is above it stay where they are in the page while fields come
+    // and go under it)
     await page.evaluate(() => { const m = document.getElementById('nxnetmore'); m.scrollIntoView({ block: 'end' }); });
     const wifi = [await placesNow()];
     assert.deepStrictEqual(await fields(), ['pick', 'scan', 'sec', 'pass', 'hidden'], 'joining a Wi-Fi: the network from a menu, its security and password');
@@ -497,7 +523,8 @@ async function check(o) {
     wifi[0] = await placesNow();
     await page.selectOption('#nxnetpick', '*');
     assert.deepStrictEqual(await fields(), ['pick', 'scan', 'ssid', 'sec', 'pass', 'hidden'], 'another name: typed');
-    wifi.push(await placesNow());
+    wifi[0] = await placesNow();
+    await page.focus('#nxnetmode');
     await page.selectOption('#nxnetmode', 'static');
     assert.deepStrictEqual(await fields(), ['pick', 'scan', 'ssid', 'sec', 'pass', 'hidden', 'addr', 'prefix', 'gw', 'dns'], 'the most a Wi-Fi has');
     wifi.push(await placesNow());
@@ -508,10 +535,14 @@ async function check(o) {
     await page.selectOption('#nxnetmode', 'hotspot');
     assert.deepStrictEqual(await fields(), ['ssid', 'pass', 'band', 'addr', 'prefix'], 'its own hotspot: a name, a password, a band, an address');
     wifi.push(await placesNow());
+    near(await flowNow(), 'its own hotspot: its fields directly under Mode');
     await page.selectOption('#nxnetmode', 'off');
     assert.deepStrictEqual(await fields(), [], 'Wi-Fi off: nothing else');
     wifi.push(await placesNow());
-    assert(wifi.every((x) => JSON.stringify(x) === JSON.stringify(wifi[0])), 'a choice moves nothing on a Wi-Fi, scrolled to the end: ' + JSON.stringify(wifi));
+    assert.strictEqual(await modeInView(), true, 'Wi-Fi off, scrolled to the end: Mode stays in view');
+    near(await flowNow(), 'Wi-Fi off: Goes back right after Mode, no room kept');
+    assert.strictEqual(await page.isVisible('#nxnetopts'), false, 'Wi-Fi off: the fields are out of the layout');
+    assert(wifi.every((x) => JSON.stringify(x) === JSON.stringify(wifi[0])), 'Mode and what is above it stay where they are, scrolled to the end: ' + JSON.stringify(wifi));
     // the words are the real terms
     assert.deepStrictEqual(await page.evaluate(() => ['nxnetprefixrow', 'nxnetgwrow', 'nxnetdnsrow'].map((id) => document.querySelector('#' + id + ' > span').textContent)), ['Prefix length', 'Gateway', 'DNS servers']);
     // only what the form shows is sent: a name typed under Another name and then left is not; the question names the

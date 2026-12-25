@@ -355,13 +355,14 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(setup.count('id="nxsetnote"'), 1)
         self.assertLess(setup.index('id="nxsetlist"'), setup.index('id="nxsetnote"'))
         self.assertLess(setup.index('id="nxsetnote"'), setup.index('id="nxsetpage"'))
-        # Startup: Cancel and Save at the top, then the line kept for what they say; the options in a box that keeps its
-        # room; the values the node knows (clips, pads, seconds) are menus
+        # Startup: Cancel and Save at the top, then the line kept for what they say; the options directly under the
+        # choice, in a box that keeps no room of its own (D182); the values the node knows (clips, pads, seconds) are menus
         st = setup[setup.index('id="nxpg-startup"'):setup.index('id="nxpg-schedule"')]
         order = [st.index('id="%s"' % k) for k in ("nxstcancel", "nxstsave", "nxstmsg", "nxstmode", "nxstopts", "nxsttry", "nxstlast")]
         self.assertEqual(order, sorted(order))
         self.assertEqual(re.findall(r'<select id="(\w+)"', st), ["nxstmode", "nxstfile", "nxstpad", "nxstseconds", "nxstshuffle", "nxstloop", "nxstdelay"])
-        self.assertRegex(read("next.css"), r"\.nx-opts \{[^}]*min-height: 188px;")
+        self.assertNotRegex(read("next.css"), r"\.nx-opts(\.\w+)* \{[^}]*min-height")
+        self.assertIn("optsFit($('nxstopts'));", read("next.js"))
         from mctl import autostart, scheduler
         self.assertEqual(sorted(re.findall(r'<option value="(\w+)">', st[:st.index('id="nxstopts"')])), sorted(autostart.MODES))
         js = read("next.js")
