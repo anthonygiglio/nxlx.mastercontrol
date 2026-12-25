@@ -36,11 +36,15 @@ def _at(*corners):
     return tuple((x / UNIT, y / UNIT) for x, y in corners)
 
 
-# The M: two stems, then the V's two arms drawn over them. Each is (colour, corners) and each is a convex shape (the
-# PNG fill below needs that; tests/test_webapp.py checks it), in parts of the picture.
+# The V's outer edge, from the top of a stem's outer side down to the V's point; where it crosses the stem's inner
+# side is where the stem's top meets the V. Each stem stops at that edge, so no shape lies over another: an edge
+# pixel's colours then add up to the whole pixel, and the M's top is one clean line (the V's) over the stems.
+_CUT = 32 + (44.32 - 30.88) * (79.04 - 32) / (60 - 30.88)
+# The M: two stems and the V's two arms, mirror images about the middle. Each is (colour, corners) and each is a
+# convex shape (the PNG fill below needs that; tests/test_webapp.py checks it), in parts of the picture.
 SHAPES = (
-    (MARK, _at((30.88, 32), (44.32, 32), (44.32, 88), (30.88, 88))),
-    (MARK, _at((75.68, 32), (89.12, 32), (89.12, 88), (75.68, 88))),
+    (MARK, _at((30.88, 32), (44.32, _CUT), (44.32, 88), (30.88, 88))),
+    (MARK, _at((75.68, _CUT), (89.12, 32), (89.12, 88), (75.68, 88))),
     (LIT, _at((30.88, 32), (46.56, 32), (60, 53.73), (60, 79.04))),
     (LIT, _at((73.44, 32), (89.12, 32), (60, 79.04), (60, 53.73))),
 )
@@ -99,7 +103,8 @@ def _union(spans):
 
 def png(size=SIZE, scale=1.0):
     """The icon as PNG bytes (RGB, no transparency: iOS paints a transparent home-screen icon black). The edges of
-    the mark are smoothed: each colour is laid over what is under it by how much of the pixel its shapes cover."""
+    the mark are smoothed: a pixel gets each colour by how much of it that colour's shapes cover, and the ground for
+    the rest (no shape lies over one of another colour, so the parts add up to the pixel)."""
     if isinstance(size, bool) or not isinstance(size, int) or not 16 <= size <= 512:
         raise ValueError("size must be 16 to 512")
     if isinstance(scale, bool) or not isinstance(scale, (int, float)) or not 0.25 <= scale <= 1.0:
@@ -118,11 +123,9 @@ def png(size=SIZE, scale=1.0):
 
     def mixed(covers):
         if covers not in mixes:
-            colour = [float(c) for c in BACK]
-            for (paint, _), cover in zip(layers, covers):
-                a = cover / full
-                colour = [colour[i] * (1 - a) + paint[i] * a for i in range(3)]
-            mixes[covers] = bytes(int(c + 0.5) for c in colour)
+            rest = full - sum(covers)
+            mixes[covers] = bytes(int((BACK[i] * rest + sum(paint[i] * c for (paint, _), c in zip(layers, covers)))
+                                      / full + 0.5) for i in range(3))
         return mixes[covers]
     rows = []
     for y in range(size):
@@ -206,8 +209,8 @@ def outline():
 
 
 def drawing():
-    """The whole icon as an SVG text: the ground, then the shapes in their colours and order (the source the PNGs
-    are drawn from)."""
+    """The whole icon as an SVG text: the ground, then the shapes in their colours (the source the PNGs are drawn
+    from)."""
     return _svg('<rect width="%d" height="%d" fill="%s"/>' % (UNIT, UNIT, _hex(BACK))
                 + "".join('<g fill="%s">%s</g>' % (_hex(c), "".join('<polygon points="%s"/>' % _points(s) for s in g))
                           for c, g in _layers(shapes(1.0))))

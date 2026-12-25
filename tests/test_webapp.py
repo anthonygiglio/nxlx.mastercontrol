@@ -310,6 +310,26 @@ class IconFilesTest(unittest.TestCase):
             for x, y in ((1, 1), (118, 1), (1, 118), (118, 118)):
                 self.assertEqual(at(x, y), bytes(icon.BACK), (size, x, y))      # the corners are ground
 
+    def test_the_colours_are_the_house_ones(self):
+        self.assertEqual((icon.MARK, icon.LIT, icon.BACK), ((0xf2, 0xef, 0xe8), (0x3d, 0xdc, 0x97), (0x0b, 0x0b, 0x0d)))
+        for colour in ("#f2efe8", "#3ddc97", "#0b0b0d"):
+            self.assertIn('fill="%s"' % colour, icon.drawing())
+
+    def test_the_m_is_mirror_symmetric_with_one_clean_top_edge(self):
+        key = lambda c, s: (c, tuple(sorted((round(x, 9), round(y, 9)) for x, y in s)))
+        drawn = {key(c, s) for c, s in icon.SHAPES}
+        self.assertEqual({key(c, ((1 - x, y) for x, y in s)) for c, s in icon.SHAPES}, drawn)
+        for size in (16, 32, 192, 512):
+            rows = self.pixels(size, 1.0)
+            self.assertEqual(rows, [row[::-1] for row in rows], size)
+        for size in (192, 512):                                                 # the partly covered top row of the M
+            rows = self.pixels(size, 1.0)
+            top = rows[int(32 / icon.UNIT * size)]
+            at = lambda x: top[int(x / icon.UNIT * size)]
+            self.assertNotEqual(at(37), bytes(icon.BACK), size)
+            self.assertEqual(at(37), at(45.5), size)                            # over the left stem, and beside it
+            self.assertEqual(at(83), at(74.5), size)                            # the same on the right
+
     def test_the_maskable_icon_keeps_its_mark_inside_the_safe_circle(self):
         size = 512
         rows = self.pixels(size, icon.MASKABLE)
