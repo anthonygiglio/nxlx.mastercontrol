@@ -3212,9 +3212,10 @@
     });
   }
   // An upload whose picture is being made (`thumb: "making"`, D181): the lists are read again every PIC_LOOK_MS,
-  // for PIC_LOOK_FOR at most, until its row has the picture's key; then the usual reads. The row keeps its place
-  // and size: the picture fills the box it already has.
-  var PIC_LOOK_MS = 2000, PIC_LOOK_FOR = 20000;
+  // for PIC_LOOK_FOR at most, until its row has the picture's key; then the usual reads. One chain at a time: a new
+  // Add joins it and moves its end. No read while the Library is not the shown area or the page is hidden. The row
+  // keeps its place and size: the picture fills the box it already has.
+  var PIC_LOOK_MS = 2000, PIC_LOOK_FOR = 20000, picWait = [], picEnd = 0, picTimer = null;
   function picHas(w) {
     var list = w.shader ? (L.shaders && L.shaders.ok ? L.shaders.data.shaders : null)
       : (L.media && L.media.ok ? L.media.data.details : null);
@@ -3222,12 +3223,15 @@
   }
   function picLook(wait) {
     if (!wait.length) return;
-    var end = Date.now() + PIC_LOOK_FOR;
+    picWait = picWait.concat(wait);
+    picEnd = Date.now() + PIC_LOOK_FOR;
+    if (picTimer) return;
     (function next() {
-      setTimeout(function () {
-        wait = wait.filter(function (w) { return !picHas(w); });
-        if (!wait.length || Date.now() > end || !S.device || S.leaving) return;
-        libLoad();
+      picTimer = setTimeout(function () {
+        picTimer = null;
+        picWait = picWait.filter(function (w) { return !picHas(w); });
+        if (!picWait.length || Date.now() > picEnd || !S.device || S.leaving) { picWait = []; return; }
+        if (S.tab === 'library' && document.visibilityState !== 'hidden') libLoad();
         next();
       }, PIC_LOOK_MS);
     })();

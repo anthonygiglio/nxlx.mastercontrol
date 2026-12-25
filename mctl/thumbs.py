@@ -58,14 +58,17 @@ for the one job and ended after it: headless (EGL surfaceless, no screen, no dis
 no real-time priority (its RLIMIT_RTPRIO is 0, so its render thread cannot ask for SCHED_RR). It draws the program
 the node writes for the New renderer (translate_native, its passes too) at SHADER_SIZE with TIME held at SHADER_TIME
 and every input at its default, over the black carrier, and writes one JPEG of its own picture. The node's output and
-its renderer, classic mpv or mctl-render, are never asked anything, so nothing on any layer changes and no frame of
-the output waits for it; neither renderer can build a program without drawing it (D177), which is why a process of
+its renderer, classic mpv or mctl-render, are only asked whether they show something (screen_quiet: reads, one
+connection, a short wait), never told anything, so nothing on any layer changes and no frame of the output waits for
+it; neither renderer can build a program without drawing it (D177), which is why a process of
 its own is used. Where mctl-render is not built, no shader gets a picture and its pad keeps the plain tile.
 
-Only while the screen shows nothing. A shader's picture is made only while the output is empty (nothing playing on
-any source: the same truth the fade from black reads, D173), has been for SHADER_IDLE_SECONDS, no transition runs,
-and the node has SHADER_MEMORY_FLOOR of memory free; a job running when something starts playing is stopped at once
-(its process group killed) and done later, and such stops are not failures. Beside a playing 1080p picture on this
+Only while the screen shows nothing. A shader's picture is made only while the player says the output is empty (screen_quiet:
+nothing loaded and nothing on any source, Source 1 too; any doubt counts as showing), has been for
+SHADER_IDLE_SECONDS (an upload's own picture needs no quiet time until it is first stopped or waits), no transition
+runs, and the node has SHADER_MEMORY_FLOOR of memory free; a job running when something starts playing is stopped
+(its process group killed) within about a quarter of a second when the player answers, up to about 0.85 s when it
+is stalled, and done later, and such stops are not failures. Beside a playing 1080p picture on this
 software GPU, one run in three dropped 66 frames and each picture took 4.3 to 4.7 s (D181), and nothing has been
 measured on a Pi yet. NXLX_SHADER_THUMBS=always in the node's environment file lets them be made during playback too,
 to measure that (`shader_always`); the memory floor still holds. The bundled shaders are queued once at the panel's
@@ -130,6 +133,7 @@ CONTENT_CACHE = 1000                # shader files whose key is remembered by th
 RENDER_FAULTS = 3                   # shader jobs in a row whose mctl-render could not start or draw: no more this run
 SHADER_IDLE_SECONDS = 10.0          # a shader's picture starts only once the screen has shown nothing this long
 SHADER_WAIT = 1.0                   # while only shaders wait for a quiet screen: how often the player is asked
+LOOK_GAP = 2.0                      # a look at the screen longer ago than this counts for nothing: the quiet starts again
 SHOWING_EVERY = 0.25                # while a shader's picture is made: how often to ask whether the screen shows something
 SHADER_MEMORY_FLOOR = 400 * 1024 * 1024     # MemAvailable needed to start one (a job peaked at 183 to 189 MB)
 OFF_WORDS = ("0", "off", "no", "false")
@@ -483,6 +487,7 @@ class Thumbs:
         self.always = bool(always)
         self.memory = memory or (lambda: None)
         self.idle_quiet = SHADER_IDLE_SECONDS if idle_quiet is None else idle_quiet
+        self._looked_at = 0.0               # when the screen was last asked about
         self._quiet_since = None            # when the screen was first seen quiet since it last showed something (or
                                             # since the start, which counts as showing: the first quiet comes later)
         self._showing_asked = 0.0           # when showing() was last asked while a shader's picture was made
@@ -703,10 +708,15 @@ class Thumbs:
             return "making"                     # clips and stills are made during playback, between transitions
         if not self.always:
             try:
-                if self.showing():
-                    return "pending"
+                shown = self.showing()
             except Exception:
-                return "pending"                # in doubt: as showing
+                shown = True                    # in doubt: as showing
+            if shown:                           # it waits for the screen: then the quiet time holds for it too
+                with self._lock:
+                    for p, k in self._queue:
+                        if p == path:
+                            self._uploads.discard(k)
+                return "pending"
             try:
                 if self.busy():
                     return "pending"
@@ -861,10 +871,12 @@ class Thumbs:
         except Exception as e:
             self._say_once("showing", "thumbnails: could not tell whether the screen shows something: %s" % e)
             shown = True
+        now = time.monotonic()
         if shown:
             self._quiet_since = None
-        elif self._quiet_since is None:
-            self._quiet_since = time.monotonic()
+        elif self._quiet_since is None or now - self._looked_at > LOOK_GAP:
+            self._quiet_since = now             # nobody looked for a while: what came between is not known
+        self._looked_at = now
         return shown
 
     def _shader_gate(self):
@@ -924,13 +936,13 @@ class Thumbs:
         with self._lock:
             if self._stop or not self._queue:
                 return False
-            shaders_waiting = any(is_shader(p) for p, _k in self._queue)
+            shaders_waiting = self._making_shaders and any(is_shader(p) for p, _k in self._queue)
         gate = self._shader_gate() if shaders_waiting else None     # (asked outside the lock: it asks the player)
         with self._lock:
             if self._stop or not self._queue:
                 return False
             pick = next((i for i, (p, k) in enumerate(self._queue)
-                         if not is_shader(p) or gate == "all" or (gate == "uploads" and k in self._uploads)), None)
+                         if not is_shader(p) or (self._making_shaders and (gate == "all" or (gate == "uploads" and k in self._uploads)))), None)
             if pick is None:                    # only shaders wait, and the screen shows something: asked again later
                 self._wake.wait(SHADER_WAIT)
                 return False
@@ -944,8 +956,7 @@ class Thumbs:
         with self._lock:
             self._working = self._working_path = None
             self._queued.discard(key)
-            if outcome != AGAIN:
-                self._uploads.discard(key)
+            self._uploads.discard(key)          # stopped once (or done): from now on the quiet time holds for it too
             gone = self._settle(path, key, outcome, size)
         if outcome == FAILED:
             self.log("thumbnails: no picture of %s: %s" % (os.path.basename(path), why))

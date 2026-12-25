@@ -478,13 +478,15 @@ class GateTest(Base):
         self.assertEqual(t.upload(path), "made")
 
     def test_an_upload_while_something_plays_waits_and_says_so(self):
-        t = self.gated(idle_quiet=30.0)
+        t = self.gated(idle_quiet=0.8)
         path = self.shader("up.fs")
         self.assertEqual(t.upload(path), "pending")
         time.sleep(1.0)
         self.assertEqual(self.render.calls, [], "not drawn while the screen shows something")
         self.shows = False
-        self.assertTrue(until(lambda: t.token(path) is not None, 5), "made once the screen shows nothing, no quiet time")
+        quiet = time.monotonic()
+        self.assertTrue(until(lambda: t.token(path) is not None, 5), "made once the screen has shown nothing")
+        self.assertGreaterEqual(time.monotonic() - quiet, 0.75, "it waited, so the quiet time holds for it")
         for doubt in (lambda: 1 / 0,):
             other = self.gated(showing=doubt)
             self.assertEqual(other.upload(self.shader("doubt.fs", CLOCK)), "pending", "a question in doubt: as showing")
@@ -492,6 +494,72 @@ class GateTest(Base):
         self.assertEqual(self.gated().upload(self.shader("busy.fs", INPUTS)), "pending", "a transition runs")
         self.busy, self.free = False, thumbs_mod.SHADER_MEMORY_FLOOR - 1
         self.assertEqual(self.gated().upload(self.shader("low.fs", INPUTS + "// low\n")), "pending", "under the floor")
+
+    def test_an_upload_stopped_once_keeps_the_quiet_time_after(self):
+        """Short clips with short gaps: a stopped upload is not started again in every gap."""
+        starts = os.path.join(self.tmp, "starts")
+        bin_ = self.script("echo x >> %s\nexec sleep 60\n" % starts)
+        self.shows = False
+        t = Thumbs(self.folder, rest=0, quiet=0.0, render_bin=bin_, showing=lambda: self.shows, memory=lambda: None,
+                   idle_quiet=1.5, log=self.log.append)
+        self.addCleanup(t.stop)
+
+        def count():
+            try:
+                with open(starts) as f:
+                    return len(f.read().split())
+            except OSError:
+                return 0
+        asked = time.monotonic()
+        self.assertEqual(t.upload(self.shader("up.fs")), "making")
+        self.assertTrue(until(lambda: count() == 1, 5))
+        self.assertLess(time.monotonic() - asked, 1.4, "the first start needs no quiet time")
+        self.shows = True                                     # a clip starts: the job is stopped
+        self.assertTrue(until(lambda: t._child is None, 3))
+        for _gap in range(2):                                 # 1 s gaps between short clips
+            self.shows = False
+            time.sleep(1.0)
+            self.shows = True
+            time.sleep(0.5)
+        self.assertEqual(count(), 1, "not started again in a gap shorter than the quiet time")
+        self.shows = False
+        quiet = time.monotonic()
+        self.assertTrue(until(lambda: count() == 2, 6))
+        self.assertGreaterEqual(time.monotonic() - quiet, 1.4, "then it waits the quiet time like the others")
+
+    def test_a_look_long_ago_does_not_count_for_the_quiet_time(self):
+        self.shows = False
+        t = self.gated(idle_quiet=1.0)
+        a = self.shader("a.fs")
+        t.token(a)
+        self.assertTrue(until(lambda: t.token(a) is not None, 5))
+        time.sleep(2.5)                                       # nobody asks: something may have played meanwhile
+        b = self.shader("b.fs", CLOCK)
+        asked = time.monotonic()
+        t.token(b)
+        self.assertTrue(until(lambda: t.token(b) is not None, 5))
+        self.assertGreaterEqual(time.monotonic() - asked, 0.95, "the quiet time starts at the first look again")
+
+    def test_after_making_stops_the_queued_shaders_are_not_started(self):
+        self.shows, self.busy = False, True                   # a transition: nothing starts yet
+        t = self.gated(idle_quiet=0.0)
+        for i in range(3):
+            t.token(self.shader("q%d.fs" % i, BRIGHT + "// %d\n" % i))
+        t.upload(self.shader("up.fs", CLOCK))
+        with t._lock:
+            self.assertEqual(len(t._queue), 4)
+            t._making_shaders = False                         # as after RENDER_FAULTS shaders in a row
+        self.busy = False
+        time.sleep(1.5)
+        self.assertEqual(self.render.calls, [], "none of those queued is started")
+        media = os.path.join(self.tmp, "media")
+        os.makedirs(media)
+        clip = os.path.join(media, "c.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"clip")
+        clip = os.path.realpath(clip)
+        t.token(clip)
+        self.assertTrue(until(lambda: t.token(clip) is not None, 10), "a clip still is")
 
     def test_an_upload_goes_ahead_of_the_bundled_backlog(self):
         self.shows = False

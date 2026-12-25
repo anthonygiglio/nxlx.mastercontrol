@@ -1401,7 +1401,11 @@ in a row so, no more are made until the panel starts again, and the pictures mad
 `OOMPolicy=continue` in nxlx-web.service: an OOM kill of a picture job (clip or shader) ends that job only.
 An upload (`POST /api/shaders` upload, `POST /api/media/upload`, which a USB copy uses too) asks for its picture with
 `Thumbs.upload`: first in the queue, ahead of the bundled backlog (one already waiting moves to the front), and an
-uploaded shader needs no quiet time, only an empty screen, no transition and the memory floor; the stop on play holds.
+uploaded shader needs no quiet time, only an empty screen, no transition and the memory floor, until it is first
+stopped or has waited for the screen (then the 10 s rule holds for it too); the stop on play holds. A look at the
+screen older than 2 s (`LOOK_GAP`) counts for nothing: the quiet time starts again. After making stops (3 shaders in
+a row), shaders already queued are not started. The Library's look is one chain at a time (a new Add moves its end)
+and reads only while the Library is shown and the page is not hidden.
 The answer's `thumb` is `made`, `making` (it starts once the job running now ends), or for a shader that cannot start
 now `pending` with `thumb_when: "not playing"`; no `thumb` when no picture is made of it (a sound, a failed file). A
 clip's is `making` (clips are made during playback, between transitions). The Library's Add reads the lists again
