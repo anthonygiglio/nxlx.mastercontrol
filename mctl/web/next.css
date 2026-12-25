@@ -757,7 +757,9 @@ html[data-home="phone"] .nx { position: relative; top: auto; right: auto; bottom
 html[data-home="phone"] .nx-place { position: sticky; top: 0; }
 html[data-home="phone"] .nx-sbar { display: none; }
 /* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
-      choice above it is hidden, and the rows under it move up (D182) -- */
+      choice above it is hidden, and the rows under it move up (D182). A message row with nothing to say keeps its room
+      (`.nx-off`: This node's keep row, which comes from a try and goes on the node's timer) -- */
+.nx .nx-row.nx-off { visibility: hidden; }
 .nx .nx-row.nx-advsl .nx-n { flex: 0 0 96px; }
 .nx .nx-row.nx-advsl .nx-sl output { width: 48px; }
 .nx .nx-advrot .nx-seg button { min-width: 48px; padding: 0 6px; }

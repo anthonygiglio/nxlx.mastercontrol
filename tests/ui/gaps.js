@@ -45,7 +45,8 @@ function emptyBoxes() {
       // (and a row a question stands over, which keeps its place under the question)
       // (and the lines of a row's words, each of which keeps its height whatever it says, beside the row's name)
       // (Network's note of how to reach the node while a change waits, #nxnetnote, is a message line too)
-      if (e.closest('.nx-padmsg, [role="status"], .nx-msgroom, .nx-qover, .nx-asking, .nx-n, #nxnetnote')) return;
+      // (and This node.s keep row, which comes from a try and goes on the node.s timer: a message, D182)
+      if (e.closest('.nx-padmsg, [role="status"], .nx-msgroom, .nx-qover, .nx-asking, .nx-n, #nxnetnote, [data-key="nd-keep"]')) return;
       if (getComputedStyle(e).visibility === 'hidden') {
         // (one beside the other parts of a row, a QR code of no code yet, keeps no room of the page's height)
         const p = e.parentElement, ps = p && getComputedStyle(p);

@@ -592,21 +592,21 @@ async function check(o) {
     await keepIt(page, 'nd-mode');
     await says(page, 'The screen mode is as it was.');
     assert.deepStrictEqual(taken(), [], 'Keep sent nothing');
-    const tryPivot = '#nxndscreen [data-key="nd-mode"]';
-    box = await upTo(page, ROWS('node'), tryPivot);
-    assert.strictEqual(await shownKey(page, '#nxndscreen [data-key="nd-keep"]'), 'hidden', 'nothing waits: no keep row, and no room kept for it');
+    // (the keep row comes from a try and goes on the node's timer: a message, so its room is kept and nothing moves, D182)
+    const keepVis = () => page.evaluate(() => getComputedStyle(document.querySelector('#nxndscreen [data-key="nd-keep"]')).visibility);
+    box = await at(page, ROWS('node'));
+    assert.strictEqual(await keepVis(), 'hidden', 'nothing waits: the keep row is not shown, and its room is kept');
     await guarded(page, '#nxndscrtry', 'nd-mode');
     await yes(page, 'nd-mode');
     await until(async () => /^Trying .*\. Keep it if the picture is right\.$/.test(await status(page)) || await status(page), 'the mode is tried');
     assert.deepStrictEqual(taken(), [['/api/screen', { mode }]]);
     await until(async () => /^Goes back in 1[0-5] s unless kept$/.test(await text(page, '#nxndscreen [data-key="nd-keep"] i')) || await text(page, '#nxndscreen [data-key="nd-keep"] i'), 'the countdown');
-    assert.deepStrictEqual(await upTo(page, ROWS('node'), tryPivot), box, 'a try moves nothing above it');
-    near(await page.evaluate(stacked, '#nxndscreen > *'), 'the keep row directly under Try this mode');
+    assert.deepStrictEqual(await at(page, ROWS('node')), box, 'a try moves nothing');
     await page.click('#nxndscrkeep');
     await says(page, 'Kept.');
     assert.deepStrictEqual(taken(), [['/api/screen/confirm', {}]]);
-    await until(async () => (await shownKey(page, '#nxndscreen [data-key="nd-keep"]')) === 'hidden' || 'shown', 'the keep row is hidden again');
-    assert.deepStrictEqual(await upTo(page, ROWS('node'), tryPivot), box, 'a keep moves nothing above it');
+    await until(async () => (await keepVis()) === 'hidden' || 'shown', 'the keep row is hidden again');
+    assert.deepStrictEqual(await at(page, ROWS('node')), box, 'a keep moves nothing');
     // tried, then back at once
     await choose(page, '#nxndmode', 'auto');
     await guarded(page, '#nxndscrtry', 'nd-mode');

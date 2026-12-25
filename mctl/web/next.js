@@ -4246,12 +4246,18 @@
     if (T.ask) { e.preventDefault(); setAskBack(T.ask.q.no); }
   });
   // The control that has the focus stays where it is in the window when a draw shows or hides options above it (a
-  // read that changed a choice higher on the page, D182): the scroller is moved by what moved. Where the browser
-  // keeps its own scroll anchor the control has not moved, and this does nothing.
+  // read that changed a choice higher on the page, D182): the scroller is moved by what moved. Only for a control in
+  // view in its scroller: one out of view is not what the person is looking at, and moving the page for it would move
+  // what they are looking at. Where the browser keeps its own scroll anchor the control has not moved, and this does
+  // nothing.
   function drawSetup() {
     if (S.tab !== 'setup') return;
     var a = document.activeElement, sc = a && a !== document.body && a.closest ? a.closest('.nx-sheet .nx-scroll, #nxmain') : null;
-    var t0 = sc && a.getClientRects().length ? a.getBoundingClientRect().top : null;
+    var t0 = null;
+    if (sc && a.getClientRects().length) {
+      var ar = a.getBoundingClientRect(), vr = sc.getBoundingClientRect();
+      if (ar.bottom > vr.top && ar.top < vr.bottom) t0 = ar.top;
+    }
     drawSetupNow();
     if (t0 === null || !document.documentElement.contains(a) || !a.getClientRects().length) return;
     var moved = a.getBoundingClientRect().top - t0;
@@ -6212,6 +6218,7 @@
   function readOr(old, r) { return r.ok ? r.data : old && !old.why ? old : { why: sentence(r.data.error || 'Not read') + '.' }; }
   function advRemote() { return !!(S.device && S.device.remote); }
   function offRow(r, off) { if (off) r.hidden = true; return r; }      // (a row that does not apply now: out of the layout, D182)
+  function roomRow(r, off) { if (off) r.classList.add('nx-off'); return r; }  // (a message row with nothing to say now: its room is kept, D182)
   function secsWords(n) { return n < 60 ? n + ' seconds' : n % 60 ? Math.floor(n / 60) + ' min ' + (n % 60) + ' s' : n === 60 ? '1 minute' : n / 60 + ' minutes'; }
   // Off and On for a row; na: why this device may not change it (greyed, the tap says why); off: not now (disabled)
   function onOff(id, label, on, pick, na, off) {
@@ -7072,7 +7079,8 @@
     else {
       var warn = d.why ? endStop(d.why) : d.note ? String(d.note) : '';
       sr.push(actRow({ key: 'nd-inuse', name: 'In use', line: (d.used ? scrWords(d.used) + (d.saved === 'auto' ? ', Automatic' : ', chosen by hand') + (warn ? '. ' + warn : '') : warn || 'Not known yet'), lineCls: (warn ? 'nx-warn ' : '') + 'nx-st2' }));
-      // (the mode, then the keep: the keep row is hidden while nothing waits)
+      // (the mode, then the keep: the keep row comes from a try and goes on the node's own timer, so it is a message and
+      // keeps its room while nothing waits, D182)
       var p = d.pending;
       if (!(d.modes || []).length && !p) {
         sr.push(actRow({ key: 'nd-mode', name: 'Mode', line: d.connected ? 'The screen\'s modes are read each time the player starts' : 'No screen is connected. Connect one, then restart the player', lineCls: 'nx-st2' }));
@@ -7093,7 +7101,7 @@
           } }] }));
         var left = p && T.scrEnd ? Math.max(0, Math.ceil((T.scrEnd - Date.now()) / 1000)) : p ? p.seconds_left : 0;
         var what = p ? (p.mode === 'auto' ? 'Automatic' : scrWords(p.mode)) : '';
-        sr.push(offRow(btnRow({ key: 'nd-keep', name: p ? 'Keep ' + what + '?' : 'Keep this mode?', line: !p ? '' : p.state === 'waiting' ? 'Goes back in ' + left + ' s unless kept' : 'The player is starting with it...', lineCls: 'nx-warn nx-st2', btns: [
+        sr.push(roomRow(btnRow({ key: 'nd-keep', name: p ? 'Keep ' + what + '?' : 'Keep this mode?', line: !p ? '' : p.state === 'waiting' ? 'Goes back in ' + left + ' s unless kept' : 'The player is starting with it...', lineCls: 'nx-warn nx-st2', btns: [
           { t: 'Go back now', id: 'nxndscrback', off: !p || !!T.busy.scrback, press: function () { setSend('scrback', '/api/screen/revert', {}, 'nd', function (r) { T.scr = r; T.scrEnd = null; return ['Going back to the mode before.']; }); } },
           { t: 'Keep', id: 'nxndscrkeep', cls: 'nx-pri', na: keepWhy, off: !p || p.state !== 'waiting' || !!T.busy.scrkeep, press: function () {
             if (pgNa('nd', keepWhy)) return;

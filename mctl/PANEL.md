@@ -1048,7 +1048,10 @@ Setup:
   options it does not have (D182): its options are out of the layout (`hidden`) and what is under them moves up, so a
   choice with none leaves no gap. Only message lines (the lines under buttons and of uploads) keep their room, so a
   message never adds a line or moves the page. The control that has the focus stays where it is in the window when a
-  read shows or hides options above it. Play, Library and Control are not so: there a state change moves nothing. A page is read on opening and after each press, one read at a time; while in view Startup and
+  read shows or hides options above it, when it was in view. Something that comes or goes as the result of a press
+  or a timer is a message, not an option, and keeps its room (This node's keep row). Play, Library and Control are
+  not so: there a state change moves nothing.
+  A page is read on opening and after each press, one read at a time; while in view Startup and
   Schedule again every 3 seconds, and System, Updates, the node's clock and zone and which features are on every 30
   (System's health is the panel's own read, every 10).
   A question stands in the row of the control that asked it: the confirming button first, the question, then Keep
@@ -1217,7 +1220,8 @@ Setup:
     the screen's modes), Try this mode (`#nxndscrtry`, `POST /api/screen` `mode`, asked: the player restarts; through
     remote support the question says it goes back by itself, as it cannot be kept there), then
     Keep it within the node's time (`POST /api/screen/confirm`, not through remote support) or Go back now (`POST
-    /api/screen/revert`); the keep row is shown only while a mode waits, and the node goes back by itself. Output:
+    /api/screen/revert`); the keep row comes from a try and goes on the node's timer, so it is a message and keeps its
+    room while nothing waits (D182), and the node goes back by itself. Output:
     the rows of Output and effects (`#nxndconnpick`, `#nxndconnuse`, `#nxndav`, `#nxndnorm`). Renderer (`GET` and `POST
     /api/renderer`): Drawing now, the node's tier, the Renderer menu (New only where mctl-render is built), Picture
     detail, Sources and Final picture shown only for the new renderer, and Use asked in place (the

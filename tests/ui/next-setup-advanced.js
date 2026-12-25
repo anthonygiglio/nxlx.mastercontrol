@@ -348,7 +348,7 @@ async function check(o) {
     assert.deepStrictEqual(taken(), [['/api/effects/library', { action: 'delete', id: 'nxtest-real.fs' }]]);
     assert.strictEqual((await realFx()).length, 0, 'the node removed the file');
 
-    // -- Output: the connector from a menu with Use asked first, and the AV output asked first; the TV standard keeps its room --
+    // -- Output: the connector from a menu with Use asked first, and the AV output asked first; the TV standard is shown only when it applies --
     await until(async () => await page.$('#nxoutconnpick') !== null || await page.textContent('#nxoutconn'), 'the output is read');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxoutconnpick option')).map((x) => x.value)), ['auto', 'HDMI-A-1', 'HDMI-A-2']);
     assert.strictEqual(await page.isDisabled('#nxoutconnuse'), true, 'Use waits for a change');
