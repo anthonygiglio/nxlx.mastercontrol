@@ -1343,6 +1343,44 @@ class LiveFromStopped(Base):
         self.assertEqual(self.levels(), [255])
 
 
+class RampThatDies(unittest.TestCase):
+    """A ramp whose thread dies from an error that is not the player's own: its end is written and its label "in"
+    cleared (the review of level-follow)."""
+
+    def test_the_end_is_written_and_the_label_cleared(self):
+        import time
+        from mctl.api import Fader
+        written = []
+
+        def apply(level):
+            if len(written) == 2 and not hasattr(apply, "done"):
+                apply.done = True
+                raise RuntimeError("something broke")
+            written.append(level)
+            return True
+        fader = Fader(apply, clock=lambda: 0.0, sleep=lambda s: None)
+        token = fader.ramp(0, 100, 1, label="in")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and fader.label is not None:
+            time.sleep(0.01)
+        self.assertEqual((fader.label, written[-1]), (None, 100))
+        self.assertTrue(fader.current(token))
+
+    def test_a_lost_end_goes_to_missed(self):
+        import time
+        from mctl.api import Fader
+        missed = []
+
+        def apply(level):
+            raise RuntimeError("something broke")
+        fader = Fader(apply, clock=lambda: 0.0, sleep=lambda s: None)
+        token = fader.ramp(0, 100, 1, label="in", missed=missed.append)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not missed:
+            time.sleep(0.01)
+        self.assertEqual((missed, fader.label), ([token], None))
+
+
 class LostLastStep(Base):
     """A ramp up whose last write does not land (the player stalled for one timeout) is written again (_level_again):
     a Fade in, the one fade button's way in, the rise after a Fade out (a shader, a dip)."""

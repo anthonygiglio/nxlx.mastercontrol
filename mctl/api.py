@@ -221,20 +221,42 @@ class Fader:
 
         def run():
             wrote = None
-            for i in range(1, steps + 1):
+            try:
+                for i in range(1, steps + 1):
+                    with self.stepping:
+                        with self._lock:
+                            live = token == self._token
+                        if live:
+                            wrote = self._apply(start + (end - start) * i / steps)
+                            with self._lock:
+                                if token == self._token:
+                                    self.at = start + (end - start) * i / steps
+                    if not live:
+                        return cancelled() if cancelled else None
+                    wait = began + seconds * i / steps - self._clock()      # what is left of this step, if anything
+                    if wait > 0:
+                        self._sleep(wait)
+            except BaseException:
+                # The thread dies (an error other than the player's own, which the apply turns into False). While
+                # nobody has taken the fader since, the ramp's end is written as one step and a label "in" it still
+                # holds is cleared: a label left "in" for good would keep Auto from dipping or writing, and the
+                # level short of where the ramp was going. A write that does not land goes to `missed`.
                 with self.stepping:
                     with self._lock:
                         live = token == self._token
                     if live:
-                        wrote = self._apply(start + (end - start) * i / steps)
+                        try:
+                            wrote = self._apply(end)
+                        except Exception:
+                            wrote = False
                         with self._lock:
                             if token == self._token:
-                                self.at = start + (end - start) * i / steps
-                if not live:
-                    return cancelled() if cancelled else None
-                wait = began + seconds * i / steps - self._clock()      # what is left of this step, if anything
-                if wait > 0:
-                    self._sleep(wait)
+                                self.at = end
+                                if self.label == "in":
+                                    self.label = None
+                if live and missed and wrote is False:
+                    missed(token)
+                raise
             with self._lock:
                 over = token != self._token
                 if not over and self.label == "in":

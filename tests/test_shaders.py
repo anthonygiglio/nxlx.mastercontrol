@@ -1935,6 +1935,37 @@ class RealFaderTest(Base):
             hook, self.hook = self.hook, None
             hook()
 
+    def test_a_fade_in_that_runs_is_not_cut_short_by_an_auto_change(self):
+        # the review of level-follow: the dip neither takes the fader nor writes under a Fade in that runs
+        import time
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        self.api.fadein({"seconds": 1}, None, "t")
+        token = self.api.fader.mark()
+        before = len(self.player.calls)
+        self.now[0] += 180
+        self.assertTrue(self.vibes.tick())
+        self.assertTrue(self.api.fader.current(token), "the Auto change took the fader from the Fade in")
+        self.assertEqual(self.api.fader.label, "in")
+        levels = [c[1] for c in self.player.calls[before:] if c[0] == "opacity"]
+        self.assertEqual(levels, sorted(levels), "the Auto change wrote a level below the Fade in's: %s" % levels)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and self.api.fader.label is not None:
+            time.sleep(0.02)
+        self.assertEqual([c for c in self.player.calls if c[0] == "opacity"][-1], ("opacity", 255))
+
+    def test_a_dip_that_has_lost_the_screen_takes_nothing(self):
+        # the review of level-follow: the take is made under the player's lock, with a look at the epoch
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        token = self.api.fader.ramp(100, 50, 1)          # somebody's ramp, no label
+        self.vibes.running, self.vibes.epoch = True, self.player.source_epoch - 1
+        self.assertFalse(self.vibes._fade(100, False, 0.3))
+        self.assertTrue(self.api.fader.current(token))
+        self.assertFalse(self.vibes._dipped)
+        self.vibes.running = False
+        self.api.fader.cancel()
+
     def wait_for_clip(self, name):
         import time
         deadline = time.monotonic() + 5

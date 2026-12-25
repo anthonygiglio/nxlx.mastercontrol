@@ -338,7 +338,9 @@ class Vibes:
                 players = getattr(self.api, "_player_lock", None)
                 with (players() if players else locks.make("player")):
                     with (levels() if levels else locks.make("fader.stepping")):
-                        if self.api.mix["blackout"] or getattr(fader, "label", None) == "out":
+                        # dark by the operator's wish, or a Fade in (or a rise) that runs: the dip leaves the level
+                        # to it and takes nothing (a Fade in pressed after the rotation's own look is not cut short)
+                        if self.api.mix["blackout"] or getattr(fader, "label", None) in ("out", "in"):
                             return True
                         if getattr(self.api.player, "source_epoch", self.epoch) != self.epoch:
                             return False
