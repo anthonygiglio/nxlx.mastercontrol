@@ -1997,6 +1997,8 @@ class Player:
                             pass
                     self._standin = carrier
                     self._carrier = None
+                    # a start is never paused (D175): the front layer may hold the pause of what was there before
+                    self.ipc.request("set_property", "pause", False)
                 else:
                     try:
                         current = self.ipc.request("get_property", "path")

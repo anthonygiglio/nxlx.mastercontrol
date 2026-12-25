@@ -653,6 +653,16 @@ class Sound:
                 return on, i
         return on, None
 
+    def _paused(self):
+        """Source 1 is paused (the player says so; a player that does not answer is taken as playing)."""
+        player = getattr(self.api, "player", None)
+        if player is None:
+            return False
+        try:
+            return player.ipc.request("get_property", "pause") is True
+        except Exception:
+            return False
+
     def _apply(self, m, y):
         if not m["input"]:
             return "No shader input is chosen", None
@@ -661,6 +671,9 @@ class Sound:
             return "No shader is on the screen", None
         if i is None:
             return "%s has no number input called %s" % (on["id"], m["input"]), None
+        if self._paused():
+            # Pause holds the picture still (D175): the sound moves it again after Play, not while it stands
+            return "%s is paused; the sound moves it again on Play" % on["id"], None
         lo, hi = float(i["min"]), float(i["max"])
         value = lo + (hi - lo) * min(1.0, max(0.0, m["rest"] + m["depth"] * y))
         key = (on["id"], on.get("epoch"), i["name"])

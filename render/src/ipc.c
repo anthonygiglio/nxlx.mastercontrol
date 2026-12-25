@@ -1145,7 +1145,10 @@ static void fade_to_program(int fd, const mpv_node *id, const mpv_node *cmd)
     int idle = 0;
     int nothing = mpv_get_property(O, "idle-active", MPV_FORMAT_FLAG, &idle) >= 0 && idle && !out_gen;
     int target = nothing ? out : in;                    // the layer whose generator takes the program
-    if (!nothing) wait_for_stop(in);                    // the stop that ended the last fade there has run, as a crossfade waits
+    if (!nothing) {
+        wait_for_stop(in);                              // the stop that ended the last fade there has run, as a crossfade waits
+        set_str(app.layer[in], "pause", "no");          // a start is never paused (D175), as a crossfade's incoming layer
+    }
     FxSlot *sl = &app.gen[target];
     pthread_mutex_lock(&app.lock);
     fx_prog_free(sl->pending);
@@ -1194,6 +1197,7 @@ static void fade_to_program(int fd, const mpv_node *id, const mpv_node *cmd)
         return;
     }
     if (nothing) {
+        set_str(O, "pause", "no");                      // the cut from black starts playing (D175), as a crossfade's does
         pthread_mutex_lock(&app.lock);
         app.program_fades++;
         app.fades_from_nothing++;

@@ -806,6 +806,35 @@ class ShaderMapTest(unittest.TestCase):
             let_go.set()
             out.stop()
 
+    def test_a_paused_picture_is_not_moved_by_the_sound_until_play(self):
+        # D175: Pause holds the shader's picture still on both renderers; Audio-reactive waits for Play
+        out, changes, _on = self.rig()
+        out.api.shaders.playing = {"native": True}
+        paused = [True]
+        asked = []
+        out.api.player = Stub(ipc=Stub(request=lambda *c: asked.append(c) or (paused[0] if c == ("get_property", "pause") else None)))
+        m = soundout.map_form({"on": True, "input": "zoom", "source": "level", "rest": 0.0, "depth": 1.0, "smooth": 0.05})
+        v = sound.unpack(sound.pack(record(envelope=1.0), 1, 1.0, 1))
+        t = 0.0
+        while t < 3.0:
+            out.map_step(m, v, t)
+            t += 0.05
+        self.assertEqual(changes, [], "a value went to a paused shader")
+        self.assertEqual(out.map_state["what"], "nxlx-silk is paused; the sound moves it again on Play")
+        self.assertLessEqual(len(asked), 8, "asked at the slow gap while it stands, not at every step")
+        paused[0] = False
+        while t < 4.0:
+            self.now[0] = t
+            out.map_step(m, v, t)
+            t += 0.05
+        self.assertGreater(len(changes), 0, "after Play the sound moves it again")
+        self.assertEqual(out.map_state["what"], "Moving zoom of nxlx-silk")
+        out.api.player = Stub(ipc=Stub(request=lambda *c: (_ for _ in ()).throw(OSError("no player"))))
+        n = len(changes)
+        out.map_step(m, sound.unpack(sound.pack(record(envelope=0.0), 1, 1.0, 1)), 9.0)
+        out.map_step(m, sound.unpack(sound.pack(record(envelope=0.0), 1, 1.0, 1)), 10.0)
+        self.assertGreater(len(changes), n, "a player that does not answer is taken as playing")
+
     def test_the_beat_and_a_band_and_what_is_said_when_it_cannot(self):
         out, changes, on = self.rig()
         v = sound.unpack(sound.pack(record(pulse=1.0, bands=[0.0, 0.0, 0.0, 0.0, 0.0, 1.0]), 1, 1.0, 1))
