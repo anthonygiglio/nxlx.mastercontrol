@@ -42,6 +42,8 @@ function startServer() {
   }
   try {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+    // (the pictures are of the classic panel: this browser chose it, as the new panel's "Classic panel" does, D177)
+    await ctx.addInitScript(() => { try { localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
     const page = await ctx.newPage();
     const api = (method, url, body) => page.evaluate(async ([m, u, b]) => {
       const r = await fetch(u, { method: m, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' }, body: m === 'POST' ? JSON.stringify(b || {}) : undefined });

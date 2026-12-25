@@ -206,6 +206,8 @@ async function setUp(t) {
 async function other(t, hash, route) {
   const ctx = await t.browser.newContext({ viewport: { width: t.width, height: 844 }, deviceScaleFactor: t.scale || 1 });
   t.contexts.push(ctx);
+  // (these are pages of the classic panel: this device chose it, as the new panel's "Classic panel" does, D177)
+  await ctx.addInitScript(() => { try { if (!localStorage.getItem('mctl.panel')) localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
   const pg = await ctx.newPage();
   if (route) await route(pg);
   await pg.goto(t.base + '/' + (hash || ''));

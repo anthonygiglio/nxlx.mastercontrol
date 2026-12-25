@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The new panel (D155). It is a preview beside the classic panel (app.js), which stays the default: the frame (the
+// The new panel (D155). The node's address opens it by default, the classic panel (app.js) on a Pi 3 or where a
+// browser chose it (D177): the frame (the
 // place bar with the node button, one status line, four tabs, Play, Library, Control and Setup, and the transport
 // strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158),
 // Play's FX page (the slots, their popup and the Strobe; D160), Play's Controls page (the controls of the shader that
@@ -59,7 +60,7 @@
 (function () {
   'use strict';
 
-  var PANEL_KEY = 'mctl.panel';             // this browser's choice of panel: "next" while the new one is wanted (D155)
+  var PANEL_KEY = 'mctl.panel';             // this browser's choice of panel: "classic", "next" or none for the default (D177)
   var NODES_KEY = 'mctl.nodes.opened';      // the nodes this device opened before, shared with the classic panel
   var NODES_KEPT = 32;
   var HOLD_MS = 450;                        // how long Stop and Blackout are held
@@ -460,12 +461,12 @@
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------
-  // Every "Classic panel" control is a link to /#classic: the classic panel forgets the choice when it is opened
-  // that way, so the way back works even if this file did not start. Here the choice is forgotten at the press too.
+  // Every "Classic panel" control is a link to /#classic: the classic panel keeps the choice of itself when it is
+  // opened that way, so the way back works even if this file did not start (D177). Here it is kept at the press too.
   document.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('[data-classic]') : null;
     if (!a) return;
-    try { localStorage.removeItem(PANEL_KEY); } catch (err) { /* storage blocked: the link's own address does it */ }
+    try { localStorage.setItem(PANEL_KEY, 'classic'); } catch (err) { /* storage blocked: the link's own address does it */ }
   });
 
   // ---- the transport strip ------------------------------------------------------

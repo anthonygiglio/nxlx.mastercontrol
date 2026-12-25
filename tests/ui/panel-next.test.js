@@ -13,6 +13,7 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 // [file, what it covers]: in the order panel.test.js ran them before (D163)
 const CHECKS = [
   ['next-frame', 'new panel frame: the switch, the tabs, the node button, the strip'],
+  ['next-default', 'new panel by default (D177): no classic paint on the way, the classic choice kept, a Pi 3, a rollback, pairing, remote support, a visit'],
   ['next-live', 'new panel Play: the Now panel, 16 pads a bank, tap and hold, the source selector, a Guest'],
   ['next-fx', 'new panel Play, FX: the slots, the popup, Mix, Clear slot, the chain, the Strobe, a Guest'],
   ['next-controls', 'new panel Play, Controls: each kind of control, the throttle, Save, presets, Reset, Audio-reactive, a Guest'],

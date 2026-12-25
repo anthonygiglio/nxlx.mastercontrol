@@ -1,14 +1,15 @@
 <!doctype html>
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
-<!-- The new panel, as a preview beside the classic one (D155): the frame (the place bar with the node button, the
+<!-- The new panel, beside the classic one (D155): the frame (the place bar with the node button, the
      status line, four tabs and the transport strip), Play's Live page (the Now panel, banks of 16 pads and the
      pad's source selector, D156 to D158), Play's FX page with its slot and Strobe popups (D160), Play's Controls page with
      its Audio-reactive popup (D167) and the Library with
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
-     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The classic panel (index.html) stays the default; this page is opened
-     from its Setup, and every "Classic panel" link here leads back. The links work without next.js. -->
+     classic panel for one visit. A device that is not paired gets the Connect screen (D174). The node's address opens this page by default (D177): the
+     classic panel (index.html) goes on to it unless this browser chose the classic panel or the node is a Pi 3. Every
+     "Classic panel" link here leads back and keeps that choice. The links work without next.js. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -236,7 +237,7 @@
               <span class="nx-chev">Open</span>
             </a>
           </div>
-          <p class="nx-note" id="nxsetnote">This is a preview of the new panel. A row marked Classic opens that page in the classic panel.</p>
+          <p class="nx-note" id="nxsetnote">A row marked Classic opens that page in the classic panel.</p>
         </div>
         <div class="nx-setpage" id="nxsetpage">
           <p class="nx-note nx-pick" id="nxsetnone">Choose a page.</p>

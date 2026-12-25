@@ -125,10 +125,10 @@ async function check(o) {
     await page.goto(base + '/next.html#setup');
     await ready(page);
 
-    // -- the rows: the four open pages here, in their places; the note about the preview is on the list only --
+    // -- the rows: the four open pages here, in their places; the note is on the list only --
     const rows = await page.evaluate(() => ['projectors', 'presets', 'access', 'network'].map((p) => { const r = document.getElementById('nxset-' + p); return [r.tagName, r.getAttribute('data-page'), r.querySelector('.nx-chev').textContent, r.getAttribute('href')]; }));
     assert.deepStrictEqual(rows, [['BUTTON', 'projectors', 'Open', null], ['BUTTON', 'presets', 'Open', null], ['BUTTON', 'access', 'Open', null], ['BUTTON', 'network', 'Open', null]]);
-    assert.strictEqual(await page.isVisible('#nxsetnote'), true, 'the note about the preview is on the list');
+    assert.strictEqual(await page.isVisible('#nxsetnote'), true, 'the note is on the list');
     assert.strictEqual(await page.evaluate(() => document.getElementById('nxsetlist').contains(document.getElementById('nxsetnote'))), true);
 
     // -- an Owner has no role line under a page's title: nothing is withheld --

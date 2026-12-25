@@ -34,7 +34,7 @@ Keep it true: a change to a screen changes its section here in the same pull req
 15. Routes and the role each needs
 16. Now (2026-11-07): what is on and what needs you
 17. Graphics (D129): text and logos on the screen
-18. The new panel (preview, D155)
+18. The new panel (D155, D177)
 
 ## 1. Who
 
@@ -657,13 +657,27 @@ and the Owner's (`tests/test_roles.py`); `GET /api/status` gives every role `gra
 and `/mctl/graphic/hide` (mctl/OSC.md). The browser test is `tests/ui/panel.test.js` (the Graphics step, the row, the menus) and the
 page is in the list of `tests/ui/signal-pages.js`.
 
-## 18. The new panel (preview, D155)
+## 18. The new panel (D155, D177)
 
 A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.css`), built beside this panel piece by
-piece (the panel reset). It is opened from Setup: the index ends with the card `#newpanelcard`, whose button
-`#newpanel` "New panel (preview)" keeps the choice in this browser (`localStorage`, `mctl.panel`) and opens the page;
-every role has it. While the choice is kept the node's address opens the new panel. Its "Classic panel" links lead to
-`/#classic`, which forgets the choice. What it has so far is the frame, Play's Live, FX and Controls pages, the Library, Control and
+piece (the panel reset). The node's address opens it by default (D177): the server answers `/` with this panel's page,
+and its script, before it draws anything, goes on to `/next.html` (`location.replace`) unless one of these holds:
+
+- this browser chose the classic panel: `localStorage` `mctl.panel` is `classic`, kept by every "Classic panel" link of
+  the new panel (`/#classic`, which also stays here for that visit where storage is blocked);
+- the node is a Pi 3 (`system.board` of `GET /api/status`, or `board` of `GET /api/hello` on a device that is not
+  paired, is `pi3`) and this browser did not choose the new panel (`mctl.panel` is `next`);
+- the address is a visit from the new panel (`/#classic=<page>`), which has Back to the new panel (D163);
+- the device is not paired and comes through the remote support tunnel (hello's `remote`): the Remote support screen;
+- the node does not have the page: a `HEAD /next.html` that is not answered 2xx within 2.5 seconds (an older release
+  after a rollback, or a request that hangs) leaves the classic panel to draw.
+
+`mctl.panel` has two values, `classic` and `next`; nothing, or any other value, is the node's default. A device that
+is not paired goes to the new panel's Connect screen (D174) with a scanned `#code=` or `#pin=` carried in the address.
+The page is blank until the decision (`#app` stays empty and nothing is polled before it), so a browser that
+goes on to the new panel is never shown this one. The index of Setup ends with the card `#newpanelcard`, whose button
+`#newpanel` "New panel" keeps `next` in this browser and opens the page; every role has it, a Pi 3 too. What the new
+panel has so far is the frame, Play's Live, FX and Controls pages, the Library, Control and
 Setup:
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
@@ -921,7 +935,7 @@ Setup:
   area, `shape/picture`; the index when this device has no such page) and keeps the choice of panel. On a phone the open page (`#nxsetpage`)
   stands in the place of the lists, with Back to Setup (`#nxsetback`); from 760 px the lists stand on the left (288 px,
   360 from 1200) and the page beside them, at most 640 px. Under the title a line says what this role has there
-  (`#nxpgrole`), for a role that has less than the Owner only; the note that this is a preview (`#nxsetnote`) is on the
+  (`#nxpgrole`), for a role that has less than the Owner only; the note on the rows marked Classic (`#nxsetnote`) is on the
   lists only. The phone's back key closes the popup on top, then the page, back to the lists, and only then leaves the
   panel (each is a step of this tab's history, with the address as it is); Back to Setup is the same step. The steps
   are made to match what is open on loading the page (a reload with a popup open) and whenever popups close, by any

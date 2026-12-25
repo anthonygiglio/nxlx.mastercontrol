@@ -3212,26 +3212,34 @@
       fold('notonboard', 'Not on this board', optional.filter(function (m) { return m.status === 'ready' && !m.supported; })),
       newPanelCard());
   }
-  // The new panel, as a preview (D155): a second page of this node (next.html) with the frame of the panel that is
-  // being built. The choice is this browser's own (localStorage), so no node and no other device is moved by it:
-  // while it is "next" the node's address opens the new panel (boot), and the new panel's "Classic panel" comes back
-  // here by /#classic, which forgets it.
+  // The new panel (D155, D177): a second page of this node (next.html). The node's address opens it by default, on
+  // every node but a Pi 3, whose default is this panel. The choice is this browser's own (localStorage "mctl.panel"),
+  // so no node and no other device is moved by it: "classic" (the new panel's "Classic panel", /#classic), "next"
+  // (this card), nothing for the node's default. Any other value counts as nothing.
   var PANEL_KEY = 'mctl.panel';
+  function panelChoice() {
+    var v = null;
+    try { v = localStorage.getItem(PANEL_KEY); } catch (e) { v = null; }
+    return v === 'classic' || v === 'next' ? v : null;
+  }
   function newPanelCard() {
-    return h('div', { class: 'card', id: 'newpanelcard' }, h('h2', { text: 'New panel (preview)' }),
-      h('div', { class: 'hint', text: 'A first look at the panel that is being built: its four tabs, the node button and the transport strip. This browser then opens it every time; its Setup has the way back to this panel.' }),
-      h('div', { class: 'row' }, h('button', { class: 'btn grow', id: 'newpanel', text: 'New panel (preview)', onclick: function () {
+    var pi3 = !!(S.status && S.status.system && S.status.system.board === 'pi3');
+    return h('div', { class: 'card', id: 'newpanelcard' }, h('h2', { text: 'New panel' }),
+      h('div', { class: 'hint', text: (pi3 ? 'This node is a Pi 3, so its address opens the classic panel.' : 'This node opens the new panel by default; this browser chose the classic panel.') +
+        ' New panel opens it in this browser every time; its Setup has Classic panel to come back here.' }),
+      h('div', { class: 'row' }, h('button', { class: 'btn grow', id: 'newpanel', text: 'New panel', onclick: function () {
         try { localStorage.setItem(PANEL_KEY, 'next'); } catch (e) { /* storage blocked: opened for this visit only */ }
         location.assign('/next.html');
       } })));
   }
-  // Does this browser want the new panel, and does this node have it? Resolves true when the page is on its way
-  // there. Asked once, when the panel starts, on a paired device and on one that is not paired (the new panel has its
-  // own Connect screen, D174; `hash` carries a scanned code there). A node whose release has no such page (one put
-  // back to an older release) answers 404, and the classic panel opens as always.
-  function nextPanelWanted(hash) {
-    var want = false;
-    try { want = localStorage.getItem(PANEL_KEY) === 'next'; } catch (e) { want = false; }
+  // Does this browser get the new panel, and does this node have it? Resolves true when the page is on its way
+  // there. Asked once, when the panel starts and before anything of this panel is drawn, on a paired device and on
+  // one that is not paired (the new panel has its own Connect screen, D174; `hash` carries a scanned code there).
+  // `board` is the node's (the status's system.board, or hello's): with no choice kept, a Pi 3 stays here. A node
+  // whose release has no such page (one put back to an older release) answers 404, and the classic panel opens.
+  function nextPanelWanted(hash, board) {
+    var choice = panelChoice();
+    var want = choice === 'next' || (!choice && board !== 'pi3');
     if (!want) return Promise.resolve(false);
     // (the question has 2.5 seconds: a request that hangs must not leave this panel undrawn)
     var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); });
@@ -9528,9 +9536,11 @@
     var scanned = /^#(code|pin)=([0-9]{6})$/.exec(location.hash);
     if (scanned) { S.scanned = { kind: scanned[1], value: scanned[2] }; history.replaceState(null, '', location.pathname); }
     if (history.state && history.state.sys) history.replaceState(null, '');   // a reload starts on Live, like every other reload
-    // Back from the new panel (D155): its "Classic panel" links here with #classic, and this browser's choice is forgotten
-    if (location.hash === '#classic') {
-      try { localStorage.removeItem(PANEL_KEY); } catch (e) { /* storage blocked: there was no choice to forget */ }
+    // Back from the new panel (D155, D177): its "Classic panel" links here with #classic, and this browser keeps the
+    // choice of the classic panel. This visit stays here even where storage is blocked.
+    var chose = location.hash === '#classic';
+    if (chose) {
+      try { localStorage.setItem(PANEL_KEY, 'classic'); } catch (e) { /* storage blocked: classic for this visit only */ }
       history.replaceState(null, '', location.pathname);
     }
     // A page of Setup the new panel does not have yet (D162): /#classic=<page> opens that page here for this visit,
@@ -9556,7 +9566,7 @@
     var first = m ? api('POST', '/api/session', { token: m[1] }).then(function () { history.replaceState(null, '', location.pathname); }) : Promise.resolve();
     first.then(function () { return api('GET', '/api/status'); }).then(function (r) {
       if (r.ok) {
-        return (visit ? Promise.resolve(false) : nextPanelWanted()).then(function (gone) {
+        return (visit || chose ? Promise.resolve(false) : nextPanelWanted('', r.data && r.data.system && r.data.system.board)).then(function (gone) {
           if (gone) return undefined;
           S.device = r.data.device; S.status = r.data;
           return loadAll().then(render).then(function () { if (visit) openVisit(visit[1]); }).then(loadTz);
@@ -9564,10 +9574,10 @@
       }
       return api('GET', '/api/hello').then(function (h2) {
         S.hello = h2.ok && h2.data && typeof h2.data === 'object' ? h2.data : null; S.remote = !!(S.hello && S.hello.remote);
-        // not paired, and this browser chose the new panel: its Connect screen, with a scanned code (D174). Support
-        // through the tunnel signs in here.
+        // not paired, on the new panel by default or by choice: its Connect screen, with a scanned code (D174, D177).
+        // Support through the tunnel signs in here.
         var keep = S.scanned ? '#' + S.scanned.kind + '=' + S.scanned.value : '';
-        return (S.remote || visit ? Promise.resolve(false) : nextPanelWanted(keep)).then(function (gone) { if (!gone) render(); });
+        return (S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board)).then(function (gone) { if (!gone) render(); });
       });
     });
     setInterval(poll, 1000);
