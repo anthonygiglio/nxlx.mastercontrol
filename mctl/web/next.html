@@ -8,7 +8,7 @@
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
      classic panel for one visit. A device that is not paired gets the Connect screen (D174). The node's address opens this page by default (D178): the
-     classic panel (index.html) goes on to it unless this browser chose the classic panel or the node is a Pi 3. Every
+     classic panel (index.html) goes on to it unless this browser chose the classic panel, on every node (D179). Every
      "Classic panel" link here leads back and keeps that choice. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -104,7 +104,7 @@
           <label class="nx-sl" for="nxvol"><span>Volume</span><span class="nx-range"><input type="range" id="nxvol" min="0" max="100" step="1" value="100" disabled><i class="nx-tick" id="nxvoltick" aria-hidden="true" hidden></i></span><output id="nxvolout" for="nxvol">100</output></label>
         </div>
       </div>
-      <div class="nx-seg nx-wide" id="nxmode" role="group" aria-label="Pages of Play">
+      <div class="nx-seg nx-wide nx-wait" id="nxmode" role="group" aria-label="Pages of Play">
         <button type="button" data-m="live" aria-pressed="true">Live</button>
         <button type="button" data-m="fx" aria-pressed="false">FX</button>
         <button type="button" data-m="controls" aria-pressed="false">Controls</button>
@@ -157,7 +157,7 @@
           <button type="button" data-k="clips" aria-pressed="true">Clips</button>
           <button type="button" data-k="stills" aria-pressed="false">Stills</button>
           <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
-          <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+          <button type="button" class="nx-wait" data-k="shaders" aria-pressed="false">Shaders</button>
         </div>
         <div class="nx-pair" id="nxlibacts">
           <button type="button" class="nx-btn nx-pri" id="nxlibadd">Add clips</button>
@@ -231,21 +231,21 @@
           <h2 class="nx-cap" id="nxadvcap">Advanced</h2>
           <div class="nx-rows" id="nxadvanced" role="group" aria-labelledby="nxadvcap">
             <button type="button" class="nx-row" id="nxset-output" data-page="output">
-              <span class="nx-n"><b>Output and effects</b><i>Picture, FX files, output</i></span><span class="nx-chev">Open</span>
+              <span class="nx-n"><b id="nxsetname-output">Output and effects</b><i id="nxsetline-output">Picture, FX files, output</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-mapping" data-page="mapping">
-              <span class="nx-n"><b>Mapping and graphics</b><i>Surfaces, masks, text and logos</i></span><span class="nx-chev">Open</span>
+              <span class="nx-n"><b>Mapping and graphics</b><i id="nxsetline-mapping">Surfaces, masks, text and logos</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-inputs" data-page="inputs">
-              <span class="nx-n"><b>Inputs</b><i>NDI sources, capture devices</i></span><span class="nx-chev">Open</span>
+              <span class="nx-n"><b>Inputs</b><i id="nxsetline-inputs">NDI sources, capture devices</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-controllers" data-page="controllers">
               <span class="nx-n"><b>Controllers</b><i>MIDI, DMX, OSC</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-audio" data-page="audio">
-              <span class="nx-n"><b>Audio and tempo</b><i>Sound output, Audio-reactive, Link</i></span><span class="nx-chev">Open</span>
+              <span class="nx-n"><b>Audio and tempo</b><i id="nxsetline-audio">Sound output, Audio-reactive, Link</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" id="nxset-shaders" data-page="shaders">
+            <button type="button" class="nx-row nx-wait" id="nxset-shaders" data-page="shaders">
               <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, Auto, flash limit</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-others" data-page="others">
@@ -472,14 +472,14 @@
           <!-- Output and effects: the picture (POST /api/control, /api/testpattern), FX files (GET /api/effects, POST
                /api/effects/library) and the output (GET and POST /api/output, POST /api/output/av, the Owner's) -->
           <div class="nx-pg" id="nxpg-output" hidden>
-            <div class="nx-pair">
+            <div class="nx-pair" id="nxoutfxpair">
               <button type="button" class="nx-btn nx-pri" id="nxoutfxadd">Add an FX file</button>
               <input type="file" id="nxoutfxfile" multiple hidden accept=".fs">
             </div>
             <div class="nx-padmsg" id="nxoutmsg" role="status" aria-live="polite"></div>
             <h3 class="nx-cap">Picture</h3>
             <div class="nx-rows nx-list" id="nxoutpic"></div>
-            <h3 class="nx-cap">FX files</h3>
+            <h3 class="nx-cap" id="nxoutfxcap">FX files</h3>
             <div class="nx-rows nx-list" id="nxoutfx"></div>
             <h3 class="nx-cap">Output</h3>
             <div class="nx-rows nx-list" id="nxoutconn"></div>
@@ -496,7 +496,7 @@
             <div class="nx-padmsg" id="nxaumsg" role="status" aria-live="polite"></div>
             <h3 class="nx-cap">Sound output</h3>
             <div class="nx-rows nx-list" id="nxauout"></div>
-            <h3 class="nx-cap">Audio-reactive</h3>
+            <h3 class="nx-cap" id="nxaurxcap">Audio-reactive</h3>
             <div class="nx-rows nx-list" id="nxaurx"></div>
             <h3 class="nx-cap">Tempo</h3>
             <div class="nx-rows nx-list" id="nxautempo"></div>
@@ -531,21 +531,21 @@
           <!-- Inputs: what the node looks for and shows of NDI (GET and POST /api/ndi, POST /api/play {ndi}) and the capture
                devices plugged in (GET /api/inputs). Add stands at the top: an address, a group or a discovery server -->
           <div class="nx-pg" id="nxpg-inputs" hidden>
-            <label class="nx-sl nx-field" for="nxinkind"><span>Add</span><select id="nxinkind">
+            <label class="nx-sl nx-field" id="nxinkindbox" for="nxinkind"><span>Add</span><select id="nxinkind">
               <option value="address">Address to ask</option>
               <option value="group">Group</option>
               <option value="discovery">Discovery server</option>
             </select></label>
-            <label class="nx-sl nx-field" for="nxintext"><span id="nxintextname">Address</span><input type="text" id="nxintext" maxlength="15" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label class="nx-sl nx-field" id="nxintextbox" for="nxintext"><span id="nxintextname">Address</span><input type="text" id="nxintext" maxlength="15" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
             <div class="nx-rows nx-list" id="nxinaddrow"></div>
             <div class="nx-padmsg" id="nxinmsg" role="status" aria-live="polite"></div>
             <h3 class="nx-cap">NDI sources</h3>
             <div class="nx-rows nx-list" id="nxinsrc"></div>
-            <h3 class="nx-cap">Sources pads may hold</h3>
+            <h3 class="nx-cap" id="nxinpadscap">Sources pads may hold</h3>
             <div class="nx-rows nx-list" id="nxinpads"></div>
-            <h3 class="nx-cap">NDI sound</h3>
+            <h3 class="nx-cap" id="nxinsoundcap">NDI sound</h3>
             <div class="nx-rows nx-list" id="nxinsound"></div>
-            <h3 class="nx-cap">Where the node looks</h3>
+            <h3 class="nx-cap" id="nxinscopecap">Where the node looks</h3>
             <div class="nx-rows nx-list" id="nxinscope"></div>
             <h3 class="nx-cap">Capture devices</h3>
             <div class="nx-rows nx-list" id="nxincap"></div>
@@ -586,14 +586,14 @@
                /api/overlay) and the graphics (GET and POST /api/graphics, POST /api/graphics/remote). Save and Add a mask stand
                at the top; the warp editor, the mask order and the graphics editor are the classic pages' -->
           <div class="nx-pg" id="nxpg-mapping" hidden>
-            <label class="nx-sl nx-field" for="nxmpname"><span>Save as</span><input type="text" id="nxmpname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main stage"></label>
+            <label class="nx-sl nx-field" id="nxmpnamebox" for="nxmpname"><span>Save as</span><input type="text" id="nxmpname" maxlength="40" autocomplete="off" spellcheck="false" placeholder="Main stage"></label>
             <div class="nx-rows nx-list" id="nxmpadd"></div>
             <div class="nx-padmsg" id="nxmpmsg" role="status" aria-live="polite"></div>
             <h3 class="nx-cap">Mapping</h3>
             <div class="nx-rows nx-list" id="nxmpmap"></div>
-            <h3 class="nx-cap">Saved mappings</h3>
+            <h3 class="nx-cap" id="nxmpsetscap">Saved mappings</h3>
             <div class="nx-rows nx-list" id="nxmpsets"></div>
-            <h3 class="nx-cap">Surfaces</h3>
+            <h3 class="nx-cap" id="nxmpsurfcap">Surfaces</h3>
             <div class="nx-rows nx-list" id="nxmpsurf"></div>
             <h3 class="nx-cap">Masks</h3>
             <div class="nx-rows nx-list" id="nxmpmasks"></div>
@@ -735,8 +735,8 @@
     <div class="nx-seg nx-wide" id="nxpadkinds" role="group" aria-label="What the pad plays">
       <button type="button" data-k="clips" aria-pressed="true">Clips</button>
       <button type="button" data-k="stills" aria-pressed="false">Stills</button>
-      <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
-      <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+      <button type="button" class="nx-wait" data-k="inputs" aria-pressed="false">Inputs</button>
+      <button type="button" class="nx-wait" data-k="shaders" aria-pressed="false">Shaders</button>
     </div>
     <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
@@ -870,6 +870,7 @@
         <option value="stop">Stop</option>
         <option value="preset">Old start script</option>
       </select></label>
+      <p class="nx-note nx-warn" id="nxscvibesoff" hidden>This node cannot draw shaders, so this does nothing.</p>
       <div class="nx-opts nx-opts1" id="nxscopts">
         <label class="nx-sl nx-field" id="nxscfilerow" for="nxscfile" hidden><span>Clip</span><select id="nxscfile"></select></label>
         <label class="nx-sl nx-field" id="nxscsetrow" for="nxscset" hidden><span>Shaders</span><select id="nxscset"></select></label>

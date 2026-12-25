@@ -242,6 +242,7 @@ async function check(o) {
         Object.keys(b).forEach((k) => { fake.rnd[k] = b[k] === 'auto' && k === 'sources' ? null : b[k]; });
       }
       d.available = true;
+      delete d.new_why;            // (built and able to run here, so no reason New cannot: D179)
       d.use = fake.rnd.use;
       d.detail = fake.rnd.detail;
       d.final = fake.rnd.final;

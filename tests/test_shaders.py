@@ -1039,6 +1039,23 @@ class EngineTest(Base):
         for board in ("pi4", "pi5", "x86"):
             self.assertTrue({m["id"]: m for m in Registry(self.settings, board).list()}["shaders"]["supported"])
 
+    def test_shaders_carried_on_from_another_node_do_not_start_on_a_pi_3(self):
+        # D179: a settings file from a Pi 4 with Shaders on, carried to a Pi 3: off there, nothing is offered or
+        # played, and the stored value stays for the node it came from
+        from mctl.modules import Registry
+        self.api.registry.set_enabled("shaders", True)
+        self.api.registry = Registry(self.settings, "pi3")
+        self.assertIs(self.settings.data["modules"]["enabled"]["shaders"], True)
+        self.assertFalse(self.api.registry.enabled("shaders"))
+        self.assertEqual((self.engine.state()["enabled"], self.engine.state()["shaders"]), (False, []))
+        for call in (lambda: self.engine.show("nxlx-aurora.fs"), lambda: self.engine.api_play({"id": "nxlx-aurora.fs"}, None, "t"), self.api.vibes.start):
+            with self.assertRaises(ApiError) as c:
+                call()
+            self.assertEqual(c.exception.status, 409)
+        self.assertEqual(self.generated(), [])
+        self.api.registry = Registry(self.settings, "pi4")
+        self.assertTrue(self.api.registry.enabled("shaders"), "on again on a board that runs it")
+
     def test_a_shader_is_written_for_the_player_and_put_over_the_carrier(self):
         r = self.engine.show("nxlx-aurora.fs", {"speed": 1.5})
         self.assertEqual((r["ok"], r["epoch"]), (True, 1))

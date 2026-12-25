@@ -673,6 +673,12 @@ class Renderer:
             out["profile_note"] = note
         if saved["use"] == "new" and drawing == "classic":
             out["why"] = why or "the player has not started mctl-render yet"
+        # why New cannot be chosen on this node, in plain words, for the new panel (D179): on an OpenGL ES 2 board it is
+        # the board, whether or not the program is on the node; `available` keeps saying only whether it is built
+        if gles2_only(self.board()):
+            out["new_why"] = GLES2_WHY
+        elif not out["available"]:
+            out["new_why"] = "mctl-render is not built on this node"
         rep = self.report()
         if rep and drawing == "new" and rep["final"]:
             out["final_now"] = {"final": rep["final"], "why": rep["final_why"]}      # what the final pass draws at now (D108)

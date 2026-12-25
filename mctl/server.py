@@ -1213,11 +1213,12 @@ def build(env=None, player=None):
     from . import capture as capture_mod
     api.capture = capture_mod.Capture(rundir, getattr(player, "mpv_bin", "mpv"))
     # The pictures of clips and stills for the new panel (D166): made by mpv, one at a time, never while a transition
-    # runs. A Pi 3 stays on the classic panel, which shows none, so it makes none; NXLX_THUMBNAILS=off in the node's
-    # environment file switches them off on any node.
+    # runs. A Pi 3, a smaller Pi and an unnamed ARM board make none unless NXLX_THUMBNAILS=on says so, as their cost
+    # there is not measured (D179);
+    # NXLX_THUMBNAILS=off in the node's environment file switches them off on any node.
     from . import thumbs as thumbs_mod
     api.thumbs = thumbs_mod.Thumbs(os.path.join(state, "thumbs"), getattr(player, "mpv_bin", "mpv"),
-                                   enabled=board["kind"] != "pi3" and thumbs_mod.switched_on(),
+                                   enabled=thumbs_mod.made_here(board["kind"], env),
                                    busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr))
     # The look at a clip after its upload (D180): the same priority and the same pause for transitions as the pictures
     from . import clipcheck as clipcheck_mod

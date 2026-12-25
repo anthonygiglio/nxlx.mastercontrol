@@ -41,6 +41,13 @@ else:
 # NXLX_HARNESS_NO_PLAYER=1: a box whose player is not there (the panel says "Player not running"). The control
 # inventory (tests/ui/inventory.js) is taken that way, as its fixture was made on a machine without mpv.
 _mpv = os.path.join(tmp, "no-such-mpv") if os.environ.get("NXLX_HARNESS_NO_PLAYER") else "mpv"
+# NXLX_HARNESS_BOARD=pi3: a node that says it is a Raspberry Pi 3 (the lean tier): its modules, its renderer (classic
+# only), its thumbnails (none) and its status are the node's own answers for that board, so the browser test sees the
+# panel as a Pi 3 serves it (tests/ui/next-lean.js). Nothing else about the machine changes.
+if os.environ.get("NXLX_HARNESS_BOARD"):
+    from mctl import hardware as _hardware  # noqa: E402
+    _board = {"kind": os.environ["NXLX_HARNESS_BOARD"], "model": "Raspberry Pi 3 Model B Plus Rev 1.3" if os.environ["NXLX_HARNESS_BOARD"] == "pi3" else "harness", "arch": "aarch64"}
+    _hardware.detect_board = lambda root="/": dict(_board)
 player = Player(mpv_bin=_mpv, extra_args=["--vo=null", "--ao=null"], rundir=rundir)
 api, auth, _ = server.build(os.environ, player=player)
 # Ask to join (D176): every browser of the test comes from 127.0.0.1, so the limits per address and for all (and the

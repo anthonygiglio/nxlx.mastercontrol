@@ -587,6 +587,16 @@ class CacheTest(Base):
         for word in ("off", "OFF", "0", "no", "false", " off "):
             self.assertFalse(thumbs_mod.switched_on({"NXLX_THUMBNAILS": word}), word)
 
+    def test_a_pi_3_makes_none_unless_its_environment_says_on(self):
+        # D179: a Pi 3 opens the new panel, and what making them costs there is not measured; on, it can be measured
+        for kind in ("pi3", "pi-other", "arm-other"):
+            self.assertFalse(thumbs_mod.made_here(kind, {}), kind)
+            self.assertFalse(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": "off"}), kind)
+            self.assertTrue(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": " On "}), kind)
+        for kind in ("pi4", "pi5", "x86", "unknown"):
+            self.assertTrue(thumbs_mod.made_here(kind, {}), kind)
+            self.assertFalse(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": "off"}), kind)
+
     def test_sounds_and_other_files_are_not_asked_for(self):
         for name in ("song.mp3", "notes.txt", "logo.svg"):
             self.assertIsNone(self.t.token(self.file(name)))

@@ -396,6 +396,9 @@ async function check(o) {
         Object.assign(c.values, b.values || {});
         return route.fulfill({ json: { ok: true, source: 1, id: c.id, values: c.values, controls: c.controls } });
       };
+      // (and the status says the New renderer draws: slots after the first are offered only then, D179)
+      const drawsNew = async (route) => { const r = await route.fetch(); const j = await r.json(); j.renderer = Object.assign({}, j.renderer, { use: 'new', drawing: 'new', why: '' }); return route.fulfill({ response: r, json: j }); };
+      await page.route('**/api/status', drawsNew);
       await page.route('**/api/effects/chain', fake);
       await page.reload();
       await ready(page);
@@ -453,6 +456,7 @@ async function check(o) {
       }
       await page.setViewportSize({ width: 390, height: 844 });
       await page.unroute('**/api/effects/chain', fake);
+      await page.unroute('**/api/status', drawsNew);
       taken();
     }
 
@@ -622,7 +626,8 @@ async function check(o) {
         let chainGets = 0;
         const fakeChain = { available: true, effects: true, shaders: false, slots: { 1: [2, 3] }, chains: [] };
         await pp.route('**/api/effects/chain', (route) => { if (route.request().method() === 'GET') chainGets++; return route.fulfill({ json: fakeChain }); });
-        await pp.route('**/api/status', async (route) => { const r = await route.fetch(); const j = await r.json(); j.reach = 'presenter'; return route.fulfill({ response: r, json: j }); });
+        // (where the New renderer draws, so it is the reach that keeps the chain out)
+        await pp.route('**/api/status', async (route) => { const r = await route.fetch(); const j = await r.json(); j.reach = 'presenter'; j.renderer = Object.assign({}, j.renderer, { use: 'new', drawing: 'new', why: '' }); return route.fulfill({ response: r, json: j }); });
         await pp.goto(base + '/next.html#play');
         await ready(pp);
         await toFx(pp);
