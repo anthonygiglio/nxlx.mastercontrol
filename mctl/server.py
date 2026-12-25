@@ -47,6 +47,7 @@ WEB_DIR = os.path.join(os.path.dirname(__file__), "web")
 def env_signer(auto):
     return bool((auto.env.get("NXLX_SIGNER_URL") or "").strip())
 MAX_BODY = 64 * 1024
+ASK_COLLECT = "/api/access/ask/wait"      # Ask to join (D176): where a device that was let in collects its token, as at /api/pair
 COOKIE = "mctl_token"
 SECURE_COOKIE = "__Host-mctl_token"      # over TLS only (D79): the prefix forces Secure, Path=/ and no Domain; a second name,
                                         # because browsers leave a Secure cookie alone when plain http tries to replace it
@@ -865,6 +866,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                                         % box.https_address(), "https": box.https_address()})
             api.request.secure = self._secure()                # which listener this request came in on, for the routes that need TLS (D132)
             api.request.host = self.headers.get("Host")        # and the Host it was asked for, for the one that names this node's origin (a ticket)
+            api.request.agent = self.headers.get("User-Agent") or ""     # for Ask to join: the browser's family, shown to an Owner (D176)
             try:
                 status, payload = api.handle(method, path, body, device, self.client_address[0])
             except Exception:
@@ -872,14 +874,17 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 traceback.print_exc()
                 return self._json(500, {"error": "internal error"})
             extra = []
-            if status == 200 and path == "/api/pair" and box is not None and not self._secure() and box.effective() \
+            if status == 200 and path in ("/api/pair", ASK_COLLECT) and box is not None and not self._secure() and box.effective() \
                     and isinstance(payload.get("device"), dict) and payload["device"].get("role") == "full":
+                # (Ask to join, D176: AskToJoin never lets an Owner in for a request made over plain http while this
+                # switch bites, and hands a token over on the kind of connection the request was made on; this is
+                # the same check as for a pairing, kept for both)
                 # a six-digit OWNER code from a controller (D61) pairs full access: over plain http while the switch
                 # is on that is refused too, and the device it just made is taken back (review of #119)
                 auth.revoke(payload["device"].get("id"))
                 return self._json(403, {"error": "full access is paired over the secure connection only: open %s and use the code there" % box.https_address(),
                                         "https": box.https_address()})
-            if status == 200 and path in ("/api/pair", "/api/session") and payload.get("token"):
+            if status == 200 and path in ("/api/pair", "/api/session", ASK_COLLECT) and payload.get("token"):
                 extra.append(("Set-Cookie", self._cookie_set(payload["token"], 31536000)))
                 if self._secure() and path == "/api/pair" and box is not None and isinstance(payload.get("device"), dict):
                     # a token MADE over TLS (D79). Never at /api/session: that is a token that already existed (a

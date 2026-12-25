@@ -40,7 +40,7 @@
   <!-- Connect (D174): what a device that is not paired sees. One code of 6 digits for every role; the node knows the
        role from the code. Every line keeps its room whatever it says, so nothing moves. -->
   <section class="nx-connect" id="nxconnect" aria-labelledby="nxname" hidden>
-    <div class="nx-cform">
+    <div class="nx-cform" id="nxcform">
       <p class="nx-note nx-cappnote" id="nxappnote" role="note" hidden></p>
       <div class="nx-cfield">
         <span class="nx-cap" id="nxcodecap">Code</span>
@@ -50,10 +50,26 @@
       <label class="nx-cfield" for="nxdevname"><span class="nx-cap">Device name</span><input type="text" id="nxdevname" maxlength="40" autocomplete="off" spellcheck="false" value="Device"></label>
       <button type="button" class="nx-btn nx-pri nx-cgo" id="nxconnectgo">Connect</button>
       <p class="nx-note nx-cmsg" id="nxconnectmsg" role="status" aria-live="polite"></p>
+      <!-- Ask to join (D176): its room is kept whether the node offers it or not, so nothing moves when hello answers -->
+      <div class="nx-caskbox" id="nxcaskbox">
+        <div class="nx-cor" aria-hidden="true">or</div>
+        <button type="button" class="nx-btn nx-cgo nx-cask" id="nxaskgo">Ask to join</button>
+      </div>
       <button type="button" class="nx-row nx-clocked" id="nxlockedopen" aria-expanded="false" aria-controls="nxlocked"><span class="nx-n"><b>Locked out?</b></span><span class="nx-chev" aria-hidden="true">&#8250;</span></button>
+    </div>
+    <!-- Ask to join, waiting (D176): in the place of the form, in the same frame. The number is for the two people to
+         compare; every line keeps its room. -->
+    <div class="nx-cform nx-cwait" id="nxcwait" role="group" aria-labelledby="nxcwaithead" hidden>
+      <h2 class="nx-et" id="nxcwaithead">Waiting for an Owner</h2>
+      <p class="nx-note nx-chint" id="nxcwaithint">An Owner sees this number on their panel. Check that it matches.</p>
+      <div class="nx-cnum" id="nxcnum" aria-describedby="nxcwaithint">--</div>
+      <div class="nx-cchip"><span class="nx-chip" id="nxcwaitchip">Waiting</span></div>
+      <p class="nx-note nx-cwline" id="nxcwaitline" role="status" aria-live="polite"></p>
+      <button type="button" class="nx-btn nx-cgo" id="nxcwaitcancel">Cancel</button>
     </div>
   </section>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
+  <div class="nx-askbar"><span class="nx-asktell" id="nxasktell" aria-live="polite"></span><div class="nx-asknote" id="nxasknote" hidden><span class="nx-asknotew" id="nxasknotew"></span><button type="button" class="nx-btn nx-asknoteopen" id="nxasknoteopen" aria-controls="nxasksheet">Open</button></div></div>
   <main class="nx-main" id="nxmain">
     <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
       <div class="nx-now" id="nxnow">
@@ -384,6 +400,8 @@
             <div class="nx-rows nx-list" id="nxacpin"></div>
             <h3 class="nx-cap">Guest controls</h3>
             <div class="nx-rows nx-list" id="nxacguests"></div>
+            <h3 class="nx-cap">Ask to join</h3>
+            <div class="nx-rows nx-list" id="nxacjoin"></div>
             <h3 class="nx-cap">A code from a controller</h3>
             <div class="nx-rows nx-list" id="nxacctl"></div>
             <div class="nx-rows">
@@ -937,6 +955,31 @@
       <label class="nx-sl nx-field" for="nxgpname"><span>Name</span><input type="text" id="nxgpname" maxlength="32" autocomplete="off" spellcheck="false" placeholder="Main wall"></label>
       <h3 class="nx-cap" id="nxgpmemcap">Projectors in it</h3>
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
+    </div>
+  </div>
+  <!-- A device asks to join (D176): on an Owner's panel only, opened from the notice in the status line (never by
+       itself), one request at a time. What it shows of the device comes from the node. Owner asks once more, in the
+       place of its row, so nothing moves. -->
+  <div class="nx-sheet" id="nxasksheet" role="dialog" aria-modal="true" aria-labelledby="nxaskhead" hidden>
+    <div class="nx-hd">
+      <h2 class="nx-et nx-grow" id="nxaskhead" tabindex="-1">A device asks to join</h2>
+      <span class="nx-chip" id="nxaskof">1 of 1</span>
+      <button type="button" class="nx-btn" id="nxasklater">Later</button>
+    </div>
+    <div class="nx-scroll">
+      <div class="nx-askwho">
+        <span class="nx-n"><b id="nxaskname"></b><i id="nxaskwhat"></i></span>
+        <span class="nx-asknumbox"><span class="nx-cap">Number</span><span class="nx-asknum" id="nxasknum"></span></span>
+      </div>
+      <p class="nx-note" id="nxaskhint">Check the number on their screen, then pick what they may do.</p>
+      <div class="nx-askroles" id="nxaskroles" role="group" aria-labelledby="nxaskhint"></div>
+      <button type="button" class="nx-btn nx-danger nx-askno" id="nxaskrefuse">Refuse</button>
+      <div class="nx-askstop" role="group" aria-labelledby="nxaskstopcap">
+        <span class="nx-cap" id="nxaskstopcap">Stop requests</span>
+        <button type="button" class="nx-btn" id="nxaskpause">15 min</button>
+        <button type="button" class="nx-btn" id="nxaskoff">Off</button>
+      </div>
+      <p class="nx-note nx-cmsg nx-askmsg" id="nxaskmsg" role="status" aria-live="polite"></p>
     </div>
   </div>
   <!-- Locked out? (D174, D81): a recovery code and the other ways back in. Until the node has said how it takes owner

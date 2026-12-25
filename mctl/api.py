@@ -26,6 +26,7 @@ from urllib.parse import urlsplit
 
 from . import dmx as dmx_mod, hardware, midi as midi_mod, netcfg, osc as osc_mod, presence as presence_mod, presets, profile as tiers_mod, streams as streams_mod, themes as themes_mod
 from . import auth as auth_mod
+from . import asktojoin as asktojoin_mod
 from . import locks, mediadrive, paths, rootfs
 from . import policy
 from . import tz as tz_mod
@@ -298,7 +299,10 @@ class Api:
         self.recovery = None      # recovery.Recovery or None: the stick way in (D81)
         from . import controllercode as controllercode_mod
         self.controller_codes = controllercode_mod.ControllerCodes(self, log=lambda line: self.log(line))   # a code on the display from a MIDI controller (D61)
-        self.sysd = None          # SysdClient or None (reboot, power off, set the clock)
+        # Ask to join (D176): requests from devices with no code, answered by an Owner; memory only. An Owner is let in only
+        # for a request made where the PIN would be taken (D79)
+        self.asks = asktojoin_mod.AskToJoin(auth, settings, owner_ok=self._ask_owner_ok, log=lambda line: self.log(line))
+        self.sysd = None         # SysdClient or None (reboot, power off, set the clock)
         self.presence = presence_mod.Presence(controllers=policy.CONTROLLERS)    # who is connected now and what each changed (D126), memory only
         auth.on_revoke = lambda ident: self.presence.forget(ident)           # a removed device is gone from it at once
         self.events = None        # EventLog or None (mctl/events.py, D125): what happened on this node
@@ -932,6 +936,7 @@ class Api:
         the https address, so the pairing page does not send an owner code over plain http (D81; review of #122, M2)."""
         out = {"name": "nxlx.mastercontrol", "paired": bool(device), "board": self.board["kind"],
                "remote": self.support.is_remote(client)}
+        out["ask"] = self.asks.offered() and not out["remote"]       # Ask to join is offered (D176): an Owner's switch, not stopped for a while
         box = getattr(self, "https", None)
         if box is not None and box.effective():
             out["owner_https_only"] = True
@@ -966,6 +971,135 @@ class Api:
         if zone:
             out["timezone"] = zone
         return out
+
+    # --- Ask to join (D176, mctl/asktojoin.py) ----------------------------------------------------
+    # The asker's three routes take no login (it has none yet) and hold the request only by its secret; the Owner's two
+    # are the Owner's. Every /api/access route is refused through the support tunnel (support.REMOTE_DENY_PREFIX), and
+    # an Owner's request over plain http while owner access is https-only is refused by the gate (D79).
+    ASK_ROLE_WORDS = {"view": "Guest", "live": "Operator", "full": "Owner"}
+
+    def _ask_owner_ok(self, secure):
+        """May an Owner be let in for a request made on a connection of this kind: where the PIN would be taken (D79)."""
+        box = getattr(self, "https", None)
+        return box is None or box.pin_allowed(bool(secure))
+
+    def _ask_secure(self):
+        return bool(getattr(self.request, "secure", False))
+
+    def ask_join(self, body, device, client):
+        """POST /api/access/ask {"name", "tz"?}: a device that is not paired asks an Owner to let it in. Answers the number
+        both screens show, how long the request lives and the request secret (in the body only)."""
+        if device is not None:
+            raise ApiError(409, "this device is paired already")
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        name = body.get("name", "")
+        if not isinstance(name, str) or len(name) > 200:
+            raise bad("send the device's name (at most 40 characters are kept)")
+        try:
+            secret, view = self.asks.ask(name, getattr(self.request, "agent", ""), client, self._ask_secure(), body.get("tz"))
+        except asktojoin_mod.AskOff as e:
+            raise ApiError(403, str(e), e.retry_after)
+        except asktojoin_mod.AskLimit as e:
+            self.event("signin", "A request to join was refused: %s." % e, who=client)
+            raise ApiError(429, str(e), e.retry_after)
+        self.event("signin", "A device asked to join: %s." % view["name"], who=client)
+        self.log("nxlx-web: ask to join: %s asked from %s (%s), number %02d"
+                 % (json.dumps(view["name"]), client, "https" if self._ask_secure() else "http", view["number"]))
+        return dict(view, secret=secret)
+
+    def ask_wait(self, body, device, client):
+        """POST /api/access/ask/wait {"secret"}: how the request stands. Once an Owner let it in: the new device's token,
+        once, on a connection of the kind the request was made on (the server sets the cookie, as for a pairing)."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        try:
+            out = self.asks.wait(body.get("secret"), self._ask_secure())
+        except asktojoin_mod.AskGone as e:
+            raise ApiError(404, str(e))
+        except AuthError as e:
+            raise ApiError(403, str(e))
+        if out.get("token"):
+            dev = out["device"]
+            self.event("signin", "%s joined as %s, let in by %s." % (dev["name"], policy.NAMES.get(dev["role"], dev["role"]), out["by"]), who=client)
+            self.log("nxlx-web: ask to join: device %s (%s) collected its token from %s" % (dev["id"], json.dumps(dev["name"]), client))
+            result = {"state": "let in", "device": dev, "token": out["token"]}
+            zone = self._first_pairing_zone(dev, {"tz": out.get("tz")}, client)
+            if zone:
+                result["timezone"] = zone
+            return result
+        return out
+
+    def ask_cancel(self, body, device, client):
+        """POST /api/access/ask/cancel {"secret"}: the asker gives up."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        gone = self.asks.cancel(body.get("secret"))
+        if gone:
+            self.log("nxlx-web: ask to join: %s from %s cancelled its request" % (json.dumps(gone["name"]), client))
+        return {"cancelled": bool(gone)}
+
+    def ask_answer(self, body, device, client):
+        """POST /api/access/asks/answer {"id", "answer": "view" | "live" | "full" | "refuse"}: the Owner's. Only this makes
+        the device. Answers how it went and the requests that still wait."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        box = getattr(self, "https", None)
+        if box is not None and box.effective() and not self._ask_secure():        # (the gate refuses this already, D79)
+            raise ApiError(403, "owner access is only over the secure connection: open %s" % box.https_address())
+        if not isinstance(body.get("id"), str) or body.get("answer") not in ("view", "live", "full", "refuse") or len(body) != 2:
+            raise bad("send id and answer (view, live, full or refuse)")
+        try:
+            out = self.asks.answer(body["id"], body["answer"], device, check=lambda: self._still_paired(device))
+        except asktojoin_mod.AskAnswered as e:
+            err = ApiError(409, str(e))
+            err.extra = {"done": {k: v for k, v in (e.how or {}).items() if k != "at"}}
+            raise err
+        except asktojoin_mod.AskGone as e:
+            raise ApiError(404, str(e))
+        except auth_mod.NotPaired as e:
+            raise ApiError(401, str(e))
+        except auth_mod.TooManyDevices as e:
+            raise ApiError(409, str(e))
+        except AuthError as e:
+            raise ApiError(403, str(e))
+        name = json.dumps(out["name"])
+        if out["how"] == "refused":
+            self.event("signin", "%s refused a request to join from %s." % (out["by"], out["name"]), who=out["client"])
+            self.log("nxlx-web: ask to join: %s from %s refused by device %s" % (name, out["client"], device.get("id")))
+        else:
+            self.event("signin", "%s let %s in as %s." % (out["by"], out["name"], self.ASK_ROLE_WORDS[out["role"]]), who=out["client"])
+            self.log("nxlx-web: ask to join: %s from %s let in as %s by device %s; new device %s"
+                     % (name, out["client"], out["role"], device.get("id"), out["device"]["id"]))
+        done = {k: out[k] for k in ("how", "name", "by") if k in out}
+        if "role" in out:
+            done["role"] = out["role"]
+        return {"done": done, "asks": self.asks.for_owners()}
+
+    def ask_switch(self, body, device, client):
+        """POST /api/access/asks/switch {"on": true | false}: the Owner's switch for Ask to join (off unless switched on)."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        if set(body) != {"on"} or not isinstance(body.get("on"), bool):
+            raise bad('send "on": true or false')
+        try:
+            on = self.asks.set_enabled(body["on"])
+        except OSError as e:
+            raise ApiError(500, "could not save: %s" % (e.strerror or e))
+        self.log("nxlx-web: ask to join switched %s by device %s (from %s)" % ("on" if on else "off", device.get("id"), client))
+        return dict(self._access_state(device), asks=self.asks.for_owners())
+
+    def ask_pause(self, body, device, client):
+        """POST /api/access/asks/pause {}: an Owner's "Stop requests: 15 min". The waiting requests end, and the node
+        takes no new one for asktojoin.PAUSE_SECONDS; then it takes them again by itself."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        if body:
+            raise bad("send nothing")
+        left = self.asks.pause(by=(device or {}).get("name"))
+        self.event("signin", "%s stopped requests to join for %d minutes." % (device.get("name") or "An Owner", left // 60))
+        self.log("nxlx-web: ask to join stopped for %d s by device %s (from %s)" % (left, device.get("id"), client))
+        return {"paused": left, "asks": self.asks.for_owners()}
 
     # --- the time zone (J-129) ----------------------------------------------------------------
     _zones = None            # the list the Owner's picker shows: read once from the zoneinfo folder
@@ -1150,6 +1284,14 @@ class Api:
         last = getattr(getattr(self, "transitions", None), "last", None)
         if last:
             mix["last"] = dict(last)
+        out = self._status_out(player, mix, temps, device)
+        # Ask to join (D176): the requests that wait and how the recent ones ended, for an Owner's panel only, and never
+        # through remote support. (An Owner over plain http while owner access is https-only never gets here: D79's gate.)
+        if Auth.allows(device, "full") and not self.through_support(device, client):
+            out["asks"] = self.asks.for_owners()
+        return out
+
+    def _status_out(self, player, mix, temps, device):
         return {"player": player, "mix": mix,
                 # name: the node's own name, its host name's first label in lower case ("nxlx-node-01"), which the title bar shows
                 "system": {"board": self.board["kind"], "model": self.board["model"], "name": socket.gethostname().split(".")[0].lower(),
@@ -6514,6 +6656,7 @@ class Api:
         out = {"codes": codes, "screen": screen, "screen_available": self.pinscreen is not None}
         if Auth.allows(device, "full"):       # the code a MIDI controller can put on the display (D61): never its digits
             out["controller"] = self.controller_codes.state()
+            out["ask"] = {"enabled": self.asks.enabled(), "paused": self.asks.paused_for(), "held": self.asks.held_for()}       # the switch for Ask to join (D176)
         return out
 
     def set_controller_code(self, body, device, client):
@@ -7071,6 +7214,13 @@ class Api:
             ("POST", "/api/access/cancel"): ("live", self.cancel_join_code),
             ("POST", "/api/access/screen"): ("live", self.show_access),
             ("POST", "/api/access/controller"): ("full", self.set_controller_code),      # the switches and Cancel only (D61)
+            # Ask to join (D176): the asker has no login and holds its request by the secret alone; only an Owner answers
+            ("POST", "/api/access/ask"): (None, self.ask_join),
+            ("POST", "/api/access/ask/wait"): (None, self.ask_wait),
+            ("POST", "/api/access/ask/cancel"): (None, self.ask_cancel),
+            ("POST", "/api/access/asks/answer"): ("full", self.ask_answer),
+            ("POST", "/api/access/asks/switch"): ("full", self.ask_switch),
+            ("POST", "/api/access/asks/pause"): ("full", self.ask_pause),
             ("GET", "/api/inputs"): ("view", self.get_inputs),
             ("GET", "/api/overlay"): ("view", self.get_overlay),
             ("POST", "/api/overlay"): ("live", self.set_overlay),

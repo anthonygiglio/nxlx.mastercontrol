@@ -62,7 +62,8 @@ MAX_IMPORT = 1024 * 1024             # bytes: a full mapper with every saved map
 MAX_NUMBER_DIGITS = 40
 MAX_DEPTH = 24
 # never exported, never imported. "controller_code" (D61) is a way to hand out access, so a file cannot switch it on
-NEVER = ("auth", "devices", "support", "support_log", "controller_code", "guest_controls", "ndi_discovery", "feedback_visitors")      # ndi_discovery (D85): which network a listener is on belongs to this box
+NEVER = ("auth", "devices", "support", "support_log", "controller_code", "guest_controls", "ndi_discovery", "feedback_visitors",
+         "ask_to_join")      # ndi_discovery (D85): which network a listener is on belongs to this node; ask_to_join (D176): a way in
 # The box's own and no secret: in the diagnostics file, never in an export, and a file that holds it is not imported
 # (it is noted and the box's own stays). "screen" (D90): the mode is chosen for the screen on this box, and an import
 # would set it with nobody in the room to keep it or let it go back.
@@ -1435,6 +1436,9 @@ class BoxCare:
                 if api.support.session:
                     api.support._end("factory reset", tell_helper=True)
             api.auth.cancel_join(None)
+            asks = getattr(api, "asks", None)
+            if asks is not None:
+                asks.clear("reset")                       # Ask to join (D176): no request outlives the reset, nor a device let in by one
             if api.pinscreen is not None:
                 try:
                     api.pinscreen.hide()
@@ -1447,6 +1451,8 @@ class BoxCare:
             with api.support.lock:                        # one started between the first look and the wipe; none can be now
                 if api.support.session:
                     api.support._end("factory reset", tell_helper=True)
+            if asks is not None:
+                asks.clear("reset")                       # (and a request made between the first clear and the wipe)
             if api.on_pin:
                 api.on_pin(pin)
             with self.settings.lock:                      # the automatic backup would still hold the old devices

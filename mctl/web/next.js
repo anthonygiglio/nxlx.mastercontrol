@@ -88,8 +88,12 @@
   // ---- the status line ----------------------------------------------------
   // state: what the node's state says (the connection lost, a read refused), not an answer to a press: never laid over
   function say(text, isErr, state) {
+    var was = S.msg;
     S.msg = isErr ? sentence(text) : String(text || '');
     putLine($('nxstatus'), 'nx-status', S.msg, isErr, state ? null : {});
+    // (Ask to join, D176: the notice laid over this line gives way to anything new for its reading time; an error
+    // hides it for as long as it stands. The node button's word still says a device asks meanwhile)
+    if (AJ && S.msg && (!state || S.msg !== was)) { AJ.quiet = Date.now() + AJ_QUIET_MS; ajNote(ajList()); }
   }
   // A message line keeps its room whatever it says: its words are in a span, cut with dots where they are long (the
   // whole in the title). An error that answers a press (src: the answer, a new object for each one) is read whole for
@@ -139,7 +143,7 @@
   var NET = { out: 0 };
   function api(method, path, body, ms, keep) {
     // (on the Connect screen only the way in is asked; the timers of the panel ask nothing until it is paired)
-    if (S.connect && path !== '/api/hello' && path !== '/api/pair') return Promise.resolve({ ok: false, status: 401, data: {} });
+    if (S.connect && path !== '/api/hello' && path !== '/api/pair' && !/^\/api\/access\/ask(\/wait|\/cancel)?$/.test(path)) return Promise.resolve({ ok: false, status: 401, data: {} });
     var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
     var counted = !(method === 'GET' && path === '/api/status'), done = false;
@@ -237,8 +241,10 @@
   function draw() {
     var st = S.status || {}, pl = st.player || {}, mix = st.mix || {};
     var word = healthWord(), name = nodeName(), nb = $('nxnode');
-    setText(nb, word ? name + ' · ' + word : name);
-    nb.setAttribute('aria-label', 'Nodes. Connected to ' + name + (word === 'OK' ? ', OK.' : word ? ', check it.' : '.'));
+    var joins = ajList().length;               // (Ask to join, D176: a word on the button, seen from every screen)
+    setText(nb, (joins ? 'Join · ' : '') + (word ? name + ' · ' + word : name));
+    nb.setAttribute('aria-label', 'Nodes. Connected to ' + name + (word === 'OK' ? ', OK.' : word ? ', check it.' : '.')
+      + (joins ? (joins === 1 ? ' A device asks to join.' : ' ' + joins + ' devices ask to join.') : ''));
 
     var live = canLive(), guest = canGuest();
     var loaded = pl.loaded === undefined ? !!pl.path : pl.loaded === true;
@@ -262,7 +268,8 @@
     drawSh();                              // (the same, and another shader on the screen is read at once)
     drawCtl();                             // (the same, and the health in Needs attention)
     drawSetup();                           // (which pages this role opens, and what each control there may do)
-    areaColour();                          // (a look changed under the page keeps the bars right)
+    drawAsks();                            // (a device that asks to join: the notice and an Owner's sheet, D176)
+    areaColour();                         // (a look changed under the page keeps the bars right)
   }
 
   // One status request at a time: a poll asked for while one is out (the timer, or a press that wants the new state)
@@ -728,6 +735,12 @@
     }
     nodesFrom = document.activeElement;
     body.textContent = '';
+    if (isOwner()) {                          // (Ask to join, D176: always there for an Owner, so nothing moves)
+      var j = el('button', 'nx-btn nx-nodesask', 'No device asks to join', { type: 'button', id: 'nxnodesask', disabled: 'disabled' });
+      j.addEventListener('click', function () { nodesOpen(false); ajOpen(); });
+      body.appendChild(j);
+      ajNote(ajList());
+    }
     body.appendChild(el('h3', 'nx-cap', 'This node'));
     body.appendChild(el('div', 'nx-rows', null, { id: 'nxnodeshere' }));
     if (staff()) {
@@ -5590,7 +5603,24 @@
     drawAcLink(owner);
     drawAcPin(owner);
     drawAcGuests();
+    drawAcAsk(d, ok, owner);
     drawAcCtl(d, ok, owner);
+  }
+  // Ask to join (D176): the Owner's switch, off unless switched on; the node refuses a request while it is off. On,
+  // pressed while on, ends an Owner's 15 min and the node's hold after requests nobody let in
+  function drawAcAsk(d, ok, owner) {
+    var a = ok && d.ask ? d.ask : null, why = acOwnerWhy(), busy = !!T.busy.acask;
+    var line = a ? (a.enabled ? (a.paused > 0 ? 'Requests stopped for ' + Math.ceil(a.paused / 60) + ' min'
+      : a.held > 0 ? 'Held for ' + Math.ceil(a.held / 60) + ' min after 3 requests nobody let in' : 'A device with no code asks; an Owner lets it in')
+      : 'Off: only a code pairs a device') : owner ? '' : 'The owner sets this';
+    fillIn($('nxacjoin'), [btnRow({ key: 'ac-ask', name: 'Ask to join', line: line, ctl: segOf('nxacaskseg', 'Ask to join', [['false', 'Off'], ['true', 'On']], a ? String(!!a.enabled) : '', function (v) {
+      var stopped = v === 'true' && (a && (a.paused > 0 || a.held > 0));
+      if (pgNa('ac', acOwnerWhy(), acOwnerWhy) || !a || (String(!!a.enabled) === v && !stopped) || busy) return;
+      setSend('acask', '/api/access/asks/switch', { on: v === 'true' }, 'ac', function (x) {
+        if (x && x.codes) T.acc = x;
+        return [v === 'true' ? 'Devices can ask to join.' : 'Devices cannot ask to join. Only a code pairs a device.'];
+      });
+    }, why) })]);
   }
   T.qrAt = {}; T.qrCode = {};
   $('nxacmins').addEventListener('change', drawSetup);
@@ -7384,7 +7414,8 @@
   // and on loading the page, the steps are made to match what is open (hsync), so the key never has a step that
   // does nothing.
   var SHEET_CLOSE = { nxnodes: 'nxnodesclose', nxpadsheet: 'nxpadcancel', nxitem: 'nxitemclose', nxfxsheet: 'nxfxclose', nxstrobesheet: 'nxstrobeclose', nxshsound: 'nxshsoundclose',
-    nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel', nxlocked: 'nxlockedclose' };
+    nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel', nxlocked: 'nxlockedclose',
+    nxasksheet: 'nxasklater' };
   var H = { skip: 0, then: [], restore: null, order: [], gen: 0 };
   function hst() { var s = history.state; return s && s.nx ? s : { nx: 1, page: null, open: [] }; }
   function hput(st, push, url) { try { history[push ? 'pushState' : 'replaceState'](st, '', url || location.href); } catch (e) { /* the steps are as they were */ } }
@@ -7449,6 +7480,252 @@
   // (loaded again, with a step for a popup that is not open now: back to the step of the page)
   (function () { var st = history.state; if (st && st.nx && st.page) H.restore = st.page; if (st && st.nx && (st.open || []).length) hsync(); })();
 
+  // ---- A device asks to join (D176) -------------------------------------------------------------
+  // On an Owner's panel only. The node's status lists the requests that wait ("asks": for an Owner, never through
+  // remote support) and how the recent ones ended. A waiting request is never put in front of the Owner by itself:
+  // the status line shows a notice in its own room ("iPhone asks to join · Number 47", Open), laid over its words so
+  // nothing moves, and the node button carries the word Join. The notice takes no focus and no press, so a held
+  // Strobe, a pad or a key goes on as it was. Open (or the entry in the Nodes sheet) opens the sheet from the top, with
+  // the focus on its heading, a guard against a tap for AJ_GUARD_MS and the keys still down swallowed until let go:
+  // who asks (the name, the browser and the network, as the node says them), the number, Guest, Operator and Owner,
+  // Refuse, and Stop requests (15 min, or Off). Owner asks once more, in the place of its row; it is not offered for a
+  // device that asked over http:// while owner access is https-only (the node refuses it too). The sheet holds the one
+  // request it was opened for: when that one ends (answered here or by another Owner, cancelled, run out), the sheet
+  // closes and the status line says how it ended; another waiting request is the notice again, to be opened afresh.
+  // POST /api/access/asks/answer {id, answer: view | live | full | refuse}, /api/access/asks/pause, .../switch {on}.
+  var AJ_GUARD_MS = 800, AJ_QUIET_MS = 4000;
+  var AJ = { cur: null, mine: {}, busy: false, confirm: null, from: null, shown: 0, btns: null, swallow: {}, quiet: 0, quietTimer: null, told: {} };
+  var AJ_ROLES = [['view', 'Guest', ''], ['live', 'Operator', 'Play, Library and Control'], ['full', 'Owner', 'Everything, with Setup']];
+  function pad2(n) { n = Math.max(0, Math.min(99, +n || 0)); return (n < 10 ? '0' : '') + n; }
+  function ajList() { var a = S.status && S.status.asks; return !S.connect && !S.away && isOwner() && a && Array.isArray(a.open) ? a.open.filter(function (r) { return r && typeof r.id === 'string'; }) : []; }
+  function ajDone(id) {
+    var a = S.status && S.status.asks, d = a && Array.isArray(a.done) ? a.done : [];
+    for (var i = d.length - 1; i >= 0; i--) if (d[i] && d[i].id === id) return d[i];
+    return null;
+  }
+  // what a Guest may do, in the words of the Guests row of Users and access: it follows the lock on guest controls
+  function ajGuestLine() { return guestsLocked() ? 'Watch only' : 'Watch, and presets, pads, projectors'; }
+  // how a request ended, as the status line says it
+  function ajWords(d, name) {
+    var who = String((d && d.name) || name || 'The device'), by = String((d && d.by) || 'An Owner');
+    if (!d) return who + ' is no longer asking.';
+    if (d.how === 'let in') return by + ' let ' + who + ' in as ' + roleWord(d.role) + '.';
+    if (d.how === 'refused') return by + ' refused ' + who + '.';
+    if (d.how === 'expired') return 'No Owner answered ' + who + ' in time.';
+    if (d.how === 'not collected' || d.how === 'removed') return who + ' was let in but did not connect, so it was removed.';
+    if (d.how === 'switched off') return 'Ask to join was switched off, so ' + who + ' was not let in.';
+    if (d.how === 'stopped') return 'Requests to join were stopped, so ' + who + ' was not let in.';
+    return who + ' stopped asking.';
+  }
+  // the notice in the status line and the word on the node button: no focus, no layout of their own
+  function ajNote(list) {
+    var note = $('nxasknote'), n = list.length, wait = AJ.quiet - Date.now(), err = $('nxstatus').classList.contains('nx-err');
+    ajTell(list);
+    if (!n || wait > 0 || err) {
+      if (!note.hidden) {
+        // (the focus on Open goes to the node button, which still carries the word, rather than to nothing)
+        if (note.contains(document.activeElement)) $('nxnode').focus({ preventScroll: true });
+        note.hidden = true;
+      }
+      // (what the sheet's end said is read first: the notice comes back over the line after AJ_QUIET_MS)
+      if (n && !AJ.quietTimer) AJ.quietTimer = setTimeout(function () { AJ.quietTimer = null; ajNote(ajList()); }, wait + 50);
+    }
+    else {
+      setText($('nxasknotew'), n === 1 ? String(list[0].name || 'A device') + ' asks to join · Number ' + pad2(list[0].number) : n + ' devices ask to join');
+      if (note.hidden) note.hidden = false;
+    }
+    var j = $('nxnodesask');
+    if (j) {
+      setText(j, n ? (n === 1 ? '1 device asks to join: Open' : n + ' devices ask to join: Open') : 'No device asks to join');
+      j.disabled = !n;
+    }
+  }
+  // A screen reader hears each request once, politely (#nxasktell, outside the notice, so hiding the notice for the
+  // status line's words says nothing again); a poll that brings the same requests says nothing.
+  function ajTell(list) {
+    var fresh = list.filter(function (r) { return !AJ.told[r.id]; }), keep = {};
+    list.forEach(function (r) { keep[r.id] = true; });
+    AJ.told = keep;
+    if (!fresh.length) return;
+    $('nxasktell').textContent = fresh.length === 1 ? String(fresh[0].name || 'A device') + ' asks to join, number ' + pad2(fresh[0].number) + '.'
+      : fresh.length + ' devices ask to join.';
+  }
+  // the buttons, made once: the three roles, the second question for Owner, Refuse, Stop requests
+  function ajBuild() {
+    if (AJ.btns) return AJ.btns;
+    var box = $('nxaskroles'), b = { roles: {} };
+    AJ_ROLES.forEach(function (x) {
+      var btn = el('button', 'nx-btn nx-askrole', null, { type: 'button', id: 'nxask' + x[0] });
+      btn.appendChild(el('b', null, x[1]));
+      btn.appendChild(el('i', null, x[2]));
+      btn.addEventListener('click', function () { if (x[0] === 'full') ajConfirm(); else ajAnswer(x[0]); });
+      box.appendChild(btn);
+      b.roles[x[0]] = btn;
+    });
+    var q = el('div', 'nx-hd nx-allrow nx-ask', null, { role: 'group', 'aria-label': 'Let this device in as an Owner?', id: 'nxaskownerq', hidden: 'hidden' });
+    b.yes = el('button', 'nx-btn nx-danger', 'Let in', { type: 'button', id: 'nxaskowneryes' });
+    var w = el('span', 'nx-q');
+    w.appendChild(el('b', null, 'Let this device in as an Owner?'));
+    w.appendChild(el('i', null, 'It can do everything, including Setup.'));
+    b.keep = el('button', 'nx-btn nx-keep', 'Keep', { type: 'button', id: 'nxaskownerkeep' });
+    q.appendChild(b.yes); q.appendChild(w); q.appendChild(b.keep);
+    box.insertBefore(q, b.roles.full);
+    b.q = q;
+    b.yes.addEventListener('click', function () {
+      if (!AJ.confirm || Date.now() - AJ.confirm.at < ASK_GUARD_MS) return;
+      ajConfirmEnd();
+      ajAnswer('full');
+    });
+    b.keep.addEventListener('click', function () { ajConfirmEnd(true); cSay($('nxaskmsg'), 'Not let in as an Owner.'); });
+    $('nxaskrefuse').addEventListener('click', function () { ajAnswer('refuse'); });
+    $('nxaskpause').addEventListener('click', function () { ajStop('pause'); });
+    $('nxaskoff').addEventListener('click', function () { ajStop('off'); });
+    $('nxasklater').addEventListener('click', function () { ajClose(); });
+    sheetKeys($('nxasksheet'), function () { if (AJ.confirm) { ajConfirmEnd(true); cSay($('nxaskmsg'), 'Not let in as an Owner.'); } else ajClose(); });
+    AJ.btns = b;
+    return b;
+  }
+  function ajBusy() {
+    var b = ajBuild(), cur = AJ.cur, off = AJ.busy;
+    b.roles.view.disabled = off; b.roles.live.disabled = off;
+    b.roles.full.disabled = off || !(cur && cur.owner);
+    b.yes.disabled = off; b.keep.disabled = off;
+    $('nxaskrefuse').disabled = off; $('nxaskpause').disabled = off; $('nxaskoff').disabled = off;
+  }
+  function ajGuarded() { return !AJ.cur || AJ.busy || Date.now() - AJ.shown < AJ_GUARD_MS; }
+  function ajConfirm() {
+    var b = ajBuild();
+    if (ajGuarded() || !AJ.cur.owner) return;
+    var me = AJ.confirm = { at: Date.now(), timer: null };
+    me.timer = setTimeout(function () { if (AJ.confirm === me) { ajConfirmEnd(true); cSay($('nxaskmsg'), 'Not let in as an Owner.'); } }, ASK_MS);
+    b.roles.full.hidden = true;
+    b.q.hidden = false;
+    cSay($('nxaskmsg'), '');
+    b.keep.focus({ preventScroll: true });
+  }
+  function ajConfirmEnd(focus) {
+    var b = ajBuild(), had = !!AJ.confirm;
+    if (AJ.confirm) clearTimeout(AJ.confirm.timer);
+    AJ.confirm = null;
+    b.q.hidden = true;
+    b.roles.full.hidden = false;
+    if (had && focus && !b.roles.full.disabled) b.roles.full.focus({ preventScroll: true });
+  }
+  // the sheet, for the oldest waiting request; only from Open or the Nodes sheet's entry
+  function ajOpen() {
+    var list = ajList(), sheet = $('nxasksheet');
+    if (!list.length || !sheet.hidden || AJ.busy) return;
+    var b = ajBuild(), cur = AJ.cur = list[0];
+    setText($('nxaskname'), String(cur.name || 'Device'));
+    setText($('nxaskwhat'), String(cur.browser || 'A browser') + ' · ' + String(cur.where || ''));
+    setText($('nxasknum'), pad2(cur.number));
+    cSay($('nxaskmsg'), '');
+    ajConfirmEnd();
+    ajFill(list);
+    AJ.swallow = {};
+    Object.keys(U.down).forEach(function (k) { if (k.charAt(0) === 'k') AJ.swallow[k.slice(1)] = true; });   // (the key that pressed Open is still down)
+    AJ.shown = Date.now();
+    AJ.from = document.activeElement;
+    sheet.hidden = false;
+    sheet.classList.add('nx-guard');
+    setTimeout(function () { sheet.classList.remove('nx-guard'); }, AJ_GUARD_MS);
+    $('nxaskhead').focus({ preventScroll: true });
+    ajNote(list);
+  }
+  // what changes on the sheet while it is open: how many wait, what a Guest may do, whether Owner is offered
+  function ajFill(list) {
+    var b = ajBuild(), cur = AJ.cur;
+    setText($('nxaskof'), (Math.max(0, list.indexOf(cur)) + 1) + ' of ' + Math.max(1, list.length));
+    setText(b.roles.view.querySelector('i'), ajGuestLine());
+    setText(b.roles.full.querySelector('i'), cur.owner ? 'Everything, with Setup' : 'Not for a device that asked over http://');
+    if (!cur.owner && AJ.confirm) ajConfirmEnd();
+    ajBusy();
+  }
+  function ajClose(words, isErr) {
+    var sheet = $('nxasksheet');
+    ajConfirmEnd();
+    AJ.cur = null;
+    AJ.swallow = {};
+    if (!sheet.hidden) {
+      sheet.hidden = true;
+      cSay($('nxaskmsg'), '');
+      var back = AJ.from;
+      AJ.from = null;
+      if (back && back.isConnected && back.getClientRects().length) back.focus({ preventScroll: true });
+      else if (!$('nxasknote').hidden) $('nxasknoteopen').focus({ preventScroll: true });
+    }
+    if (words) { say(words, isErr); AJ.quiet = Date.now() + AJ_QUIET_MS; }
+    ajNote(ajList());
+  }
+  function ajAnswer(answer) {
+    var cur = AJ.cur, line = $('nxaskmsg');
+    if (ajGuarded()) return;
+    AJ.busy = true;
+    ajBusy();
+    cSay(line, answer === 'refuse' ? 'Refusing...' : 'Letting in...');
+    api('POST', '/api/access/asks/answer', { id: cur.id, answer: answer }, 10000).then(function (r) {
+      AJ.busy = false;
+      if (AJ.cur !== cur) return;
+      if (r.ok && r.data.done) {
+        AJ.mine[cur.id] = true;
+        if (S.status && r.data.asks) S.status.asks = r.data.asks;
+        var d = r.data.done;
+        ajClose(d.how === 'refused' ? 'Refused ' + d.name + '.' : 'Let ' + d.name + ' in as ' + roleWord(d.role) + '.');
+      } else if ((r.status === 409 && r.data.done) || r.status === 404) {
+        AJ.mine[cur.id] = true;               // (another Owner answered first, or it ended: said as it ended)
+        ajClose(ajWords(r.data.done || ajDone(cur.id), cur.name));
+      } else {
+        ajBusy();
+        cSay(line, r.status === 0 ? NO_NODE + '.' : (sentence(r.data.error || 'Could not answer') + '.').replace(/\.\.$/, '.'), true);
+      }
+    });
+  }
+  // Stop requests: "15 min" (the node takes none for 15 minutes, then again by itself) or "Off" (the switch in Setup)
+  function ajStop(how) {
+    var cur = AJ.cur, line = $('nxaskmsg');
+    if (ajGuarded()) return;
+    AJ.busy = true;
+    ajBusy();
+    cSay(line, 'Stopping requests...');
+    var go = how === 'pause' ? api('POST', '/api/access/asks/pause', {}, 10000) : api('POST', '/api/access/asks/switch', { on: false }, 10000);
+    go.then(function (r) {
+      AJ.busy = false;
+      if (AJ.cur !== cur) return;
+      if (!r.ok) {
+        ajBusy();
+        cSay(line, r.status === 0 ? NO_NODE + '.' : (sentence(r.data.error || 'Could not stop requests') + '.').replace(/\.\.$/, '.'), true);
+        return;
+      }
+      AJ.mine[cur.id] = true;
+      if (S.status && r.data.asks) S.status.asks = r.data.asks;
+      ajClose(how === 'pause' ? 'Requests to join are stopped for 15 minutes.' : 'Ask to join is off. Switch it on in Setup, Users and access.');
+    });
+  }
+  $('nxasknote').addEventListener('click', ajOpen);         // (the whole bar; Open is its word and its key)
+  // A key still down when the sheet opened (the Enter or Space that pressed Open, a held key) does nothing in it until
+  // it has been let go once, as in the pad, FX and shader sheets.
+  document.addEventListener('keydown', function (e) {
+    if (AJ.cur && AJ.swallow[e.key]) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+  document.addEventListener('keyup', function (e) {
+    if (AJ.cur && AJ.swallow[e.key]) { e.preventDefault(); e.stopPropagation(); delete AJ.swallow[e.key]; }
+  }, true);
+  window.addEventListener('blur', function () { AJ.swallow = {}; });
+  // after each status: the notice, and the sheet's own request (it closes when that one ends)
+  function drawAsks() {
+    var list = ajList();
+    ajNote(list);
+    if (!AJ.cur || AJ.busy) return;
+    var cur = list.filter(function (r) { return r.id === AJ.cur.id; })[0];
+    if (!cur) {                               // it ended elsewhere: another Owner answered, it ran out, it was cancelled
+      var gone = AJ.cur;
+      ajClose(AJ.mine[gone.id] ? '' : ajWords(ajDone(gone.id), gone.name));
+      return;
+    }
+    AJ.cur = cur;
+    ajFill(list);
+  }
+
   // ---- Connect (D174) ------------------------------------------------------------------
   // The screen of a device that is not paired: one code of 6 digits for every role, a name for the device and one
   // button. The node knows the role from the code (POST /api/pair {pin, name, tz}, the classic panel's own call) and
@@ -7460,7 +7737,7 @@
   // to be one: it is not sent until hello has answered, and never over http:// while owner codes are https-only. A
   // code in the address (#code= or #pin=) is put in its boxes and taken out of the address at once. In a window of a
   // saved app, the line of D151 says why it asks again. Support through the tunnel signs in on the classic panel.
-  var CN = { hello: null, asking: false, httpsOnly: false, busy: false, scanned: null, pinScan: null, code: null };
+  var CN = { hello: null, asking: false, httpsOnly: false, busy: false, scanned: null, pinScan: null, code: null, ask: null };
   var APP_NOTE = 'This app keeps its own sign-in, apart from the browser it was saved from, so it asks once more. Type the code or the PIN shown on the node\'s screen. (A QR code scanned with the camera opens the browser, not this app.)';
   var ASKING = 'One moment: asking the node how it takes owner codes.', NO_HELLO = 'Could not ask the node.';
   (function () {
@@ -7568,7 +7845,7 @@
   }
   function cBusy(b) {
     CN.busy = b;
-    ['nxconnectgo', 'nxrecgo'].forEach(function (id) { $(id).disabled = b; });
+    ['nxconnectgo', 'nxrecgo', 'nxaskgo'].forEach(function (id) { $(id).disabled = b; });
     CN.code.disable(b);
   }
   function cJoin(secret, kind, line) {
@@ -7636,6 +7913,7 @@
   function cHello() {
     var h = CN.hello || {}, link = httpsLink();
     CN.httpsOnly = !!(h.owner_https_only && location.protocol === 'http:');
+    askOffer(h.ask === true);
     var moving = document.activeElement === $('nxrecretry');
     $('nxrecwait').hidden = true; $('nxrecretry').hidden = true;
     $('nxrecform').hidden = CN.httpsOnly;
@@ -7680,7 +7958,12 @@
       $('nxlockedopen').addEventListener('click', function () { lockedOpen(true); });
       $('nxlockedclose').addEventListener('click', function () { lockedOpen(false); });
       sheetKeys($('nxlocked'), function () { lockedOpen(false); });      // (Escape closes it; Tab stays in it)
+      $('nxaskgo').addEventListener('click', askGo);
+      $('nxcwaitcancel').addEventListener('click', askCancel);
+      $('nxcwait').addEventListener('keydown', function (e) { if (e.key === 'Escape') { e.preventDefault(); askCancel(); } });
     }
+    askOffer(false);                        // (until hello says the node offers it: its room is kept, nothing moves)
+    if (!CN.ask) askView(false);
     var sc = CN.scanned;
     CN.scanned = null;
     if (sc) {
@@ -7689,6 +7972,110 @@
       cSay($('nxconnectmsg'), 'Code read from the QR code. Tap Connect.');
     } else CN.code.focus();
     cAsk();
+  }
+  // ---- Ask to join (D176), the asking side ----
+  // The Connect screen's other way in, with the Device name above. The node makes a request with a two digit number
+  // and a long request secret; the page keeps the secret in memory only (never in the address or in storage) and waits
+  // with it, every ASK_WAIT_MS, in the place of the form: the number for the two people to compare, WAITING, the name
+  // and how long is left, and Cancel (or Escape). Let in: "Connected as Guest." (Operator, Owner) and the panel opens,
+  // as after a code. Refused, or nobody answered: said, and back to the form after ASK_BACK_MS with the same words.
+  // POST /api/access/ask {name, tz}, /api/access/ask/wait {secret}, /api/access/ask/cancel {secret}.
+  var ASK_WAIT_MS = 1500, ASK_BACK_MS = 1500;
+  var ASK_ENDS = { refused: 'An Owner refused.', expired: 'No Owner answered.', 'not collected': 'No Owner answered.',
+    'switched off': 'Ask to join was switched off on this node.', cancelled: 'This request ended: another one was made from this device.',
+    stopped: 'An Owner stopped requests to join for now. Type a code instead.', reset: 'The node was reset. Ask again later.',
+    removed: 'An Owner let this device in, but it was removed before it connected.' };
+  function askOffer(on) {
+    var box = $('nxcaskbox');
+    if (on) box.removeAttribute('data-off'); else box.setAttribute('data-off', '');
+    box.setAttribute('aria-hidden', on ? 'false' : 'true');
+    $('nxaskgo').tabIndex = on ? 0 : -1;
+  }
+  function askView(on) {
+    $('nxcform').hidden = on;
+    $('nxcwait').hidden = !on;
+  }
+  function askChip(word, cls) { var c = $('nxcwaitchip'); setText(c, word); c.className = 'nx-chip' + (cls ? ' ' + cls : ''); }
+  function askTick() {
+    var a = CN.ask;
+    if (a && !a.over) cSay($('nxcwaitline'), a.name + ' · ends in ' + mmss((a.ends - Date.now()) / 1000));
+  }
+  function askStop(a) {
+    clearTimeout(a.timer); clearInterval(a.tick);
+    a.over = true;
+    if (CN.ask === a) CN.ask = null;
+  }
+  // back to the form, with what happened in its line
+  function askToForm(words, isErr) {
+    askView(false);
+    cSay($('nxconnectmsg'), words, isErr);
+    if (!$('nxcaskbox').hasAttribute('data-off')) $('nxaskgo').focus({ preventScroll: true });
+  }
+  function askGo() {
+    var line = $('nxconnectmsg');
+    if (CN.busy || CN.ask || !CN.hello || CN.hello.ask !== true) return;
+    cBusy(true);
+    cSay(line, 'Asking the node...');
+    var name = $('nxdevname').value.trim() || deviceName();
+    api('POST', '/api/access/ask', { name: name, tz: zone() }, 15000).then(function (r) {
+      cBusy(false);
+      if (!r.ok || typeof r.data.secret !== 'string') {
+        if (r.status === 403) { CN.hello.ask = false; askOffer(false); }
+        cSay(line, r.status === 0 ? NO_NODE + '.' : r.status === 429 ? (sentence(r.data.error || 'Too many tries') + '. Try again in ' + (r.data.retry_after || 60) + ' seconds.').replace(/\.\. /, '. ')
+          : r.status === 403 ? (r.data.retry_after ? 'An Owner stopped requests to join for now. Type a code instead.' : 'Ask to join is switched off on this node. Type a code instead.') : (sentence(r.data.error || 'Could not ask') + '.').replace(/\.\.$/, '.'), true);
+        return;
+      }
+      var a = CN.ask = { secret: r.data.secret, name: String(r.data.name || name), ends: Date.now() + (+r.data.seconds_left || 0) * 1000, timer: null, tick: null, over: false };
+      cSay(line, '');
+      setText($('nxcnum'), pad2(r.data.number));
+      askChip('Waiting');
+      askTick();
+      $('nxcwaitcancel').disabled = false;
+      askView(true);
+      $('nxcwaitcancel').focus({ preventScroll: true });
+      a.tick = setInterval(askTick, 1000);
+      askPoll(a);
+    });
+  }
+  function askPoll(a) {
+    a.timer = setTimeout(function () {
+      if (a.over) return;
+      api('POST', '/api/access/ask/wait', { secret: a.secret }, 10000).then(function (r) {
+        if (a.over) return;
+        var st = r.ok ? r.data.state : r.status === 404 ? 'expired' : null;
+        if (st === 'let in' && r.data.device) return askIn(a, r.data);
+        if (st === 'waiting') {
+          if (typeof r.data.seconds_left === 'number') a.ends = Date.now() + r.data.seconds_left * 1000;
+          return askPoll(a);
+        }
+        if (st) return askEnd(a, ASK_ENDS[st] || 'This request ended.', st === 'refused' ? 'Refused' : 'Ended');
+        if (r.status === 0) return askPoll(a);          // (the node did not answer this once: ask again)
+        askEnd(a, (sentence(r.data.error || 'Could not ask') + '.').replace(/\.\.$/, '.'), 'Ended');
+      });
+    }, ASK_WAIT_MS);
+  }
+  function askIn(a, d) {
+    askStop(a);
+    var said = 'Connected as ' + roleWord(d.device.role) + '.';
+    askChip('Let in', 'nx-on');
+    cSay($('nxcwaitline'), said + ' Opening the panel.');
+    $('nxcwaitcancel').disabled = true;
+    setTimeout(function () { askView(false); cOpen(said, d.timezone); }, 900);
+  }
+  function askEnd(a, words, chip) {
+    askStop(a);
+    if (words === ASK_ENDS['switched off'] || words === ASK_ENDS.stopped) { if (CN.hello) CN.hello.ask = false; askOffer(false); }
+    askChip(chip, 'nx-no');
+    cSay($('nxcwaitline'), words, true);
+    $('nxcwaitcancel').disabled = true;
+    setTimeout(function () { if (!CN.ask && S.connect) askToForm(words, true); }, ASK_BACK_MS);
+  }
+  function askCancel() {
+    var a = CN.ask;
+    if (!a) return;
+    askStop(a);
+    api('POST', '/api/access/ask/cancel', { secret: a.secret }, 8000);
+    askToForm('You stopped asking.', false);
   }
   // paired: the panel opens in place, and the status line keeps what the pairing said
   function cOpen(said, tz) {
