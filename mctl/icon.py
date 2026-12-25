@@ -48,6 +48,16 @@ SHAPES = (
     (LIT, _at((30.88, 32), (46.56, 32), (60, 53.73), (60, 79.04))),
     (LIT, _at((73.44, 32), (89.12, 32), (60, 79.04), (60, 53.73))),
 )
+# In the SVGs each stem runs on under the V, its top a line from the V's top corner to UNDER below the top on its
+# inner side. A browser smooths each shape's edge on its own, so two shapes that only touch let the ground show
+# through as a hairline; with the stem under the V, the V's smoothed edge lies over off-white instead. The stem's top
+# still stays below the V's top edge, so the M's top is the V's alone (no off-white mixed into it). The PNGs are drawn
+# from SHAPES, where no shape lies over another and the colours add up exactly.
+UNDER = 7.5
+SVG_SHAPES = (
+    (MARK, _at((30.88, 32), (44.32, 32 + UNDER), (44.32, 88), (30.88, 88))),
+    (MARK, _at((75.68, 32 + UNDER), (89.12, 32), (89.12, 88), (75.68, 88))),
+) + SHAPES[2:]
 MASKABLE = 0.85                 # the mark's size in the maskable icon, about the middle of the picture
 SAFE = 0.40                     # a launcher may cut away everything outside a circle of this radius (W3C manifest)
 # The files tools/make-icons.py writes into mctl/web: name -> (size, the mark's scale). The manifest names the same.
@@ -63,9 +73,11 @@ def _chunk(kind, data):
     return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
 
 
-def shapes(scale=1.0):
-    """The shapes as (colour, corner list), made smaller or larger about the picture's middle."""
-    return tuple((c, tuple((0.5 + (x - 0.5) * scale, 0.5 + (y - 0.5) * scale) for x, y in s)) for c, s in SHAPES)
+def shapes(scale=1.0, drawn=None):
+    """The shapes (SHAPES unless others are given) as (colour, corner list), made smaller or larger about the
+    picture's middle."""
+    return tuple((c, tuple((0.5 + (x - 0.5) * scale, 0.5 + (y - 0.5) * scale) for x, y in s))
+                 for c, s in (SHAPES if drawn is None else drawn))
 
 
 def _layers(placed):
@@ -201,19 +213,24 @@ def _hex(colour):
     return "#%02x%02x%02x" % colour
 
 
+def _path(group):
+    """Shapes as one SVG path: a browser smooths one path's outline once, so no seam shows where its parts meet.
+    The corners all go the same way round, so where the parts lie over each other they fill as one."""
+    return '<path d="%s"/>' % " ".join("M" + " L".join(_points(((x, y),)) for x, y in s) + " Z" for s in group)
+
+
 def outline():
-    """The whole M alone as an SVG text, stems and V in one, with no ground and no colour of its own, for a system
-    that tints its icons (the manifest's purpose "monochrome"). Drawn at the maskable size, since such an icon is cut
-    to a shape too."""
-    return _svg("".join('<polygon points="%s"/>' % _points(s) for _, s in shapes(MASKABLE)))
+    """The whole M alone as an SVG text, stems and V as one path, with no ground and no colour of its own, for a
+    system that tints its icons (the manifest's purpose "monochrome"). Drawn at the maskable size, since such an icon
+    is cut to a shape too."""
+    return _svg(_path([s for _, s in shapes(MASKABLE, SVG_SHAPES)]))
 
 
 def drawing():
-    """The whole icon as an SVG text: the ground, then the shapes in their colours (the source the PNGs are drawn
-    from)."""
+    """The whole icon as an SVG text: the ground, the stems as one path, then the V as one path over them (the
+    PNGs are drawn from the same layout; SVG_SHAPES says how the SVG's stems differ)."""
     return _svg('<rect width="%d" height="%d" fill="%s"/>' % (UNIT, UNIT, _hex(BACK))
-                + "".join('<g fill="%s">%s</g>' % (_hex(c), "".join('<polygon points="%s"/>' % _points(s) for s in g))
-                          for c, g in _layers(shapes(1.0))))
+                + "".join('<g fill="%s">%s</g>' % (_hex(c), _path(g)) for c, g in _layers(shapes(1.0, SVG_SHAPES))))
 
 
 def files():

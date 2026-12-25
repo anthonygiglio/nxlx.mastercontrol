@@ -1,4 +1,4 @@
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors -->
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- Written by tools/make-icons.py from mctl/icon.py; do not edit by hand. -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#0b0b0d"/><g fill="#f2efe8"><polygon points="30.88,32 44.32,53.71 44.32,88 30.88,88"/><polygon points="75.68,53.71 89.12,32 89.12,88 75.68,88"/></g><g fill="#3ddc97"><polygon points="30.88,32 46.56,32 60,53.73 60,79.04"/><polygon points="73.44,32 89.12,32 60,79.04 60,53.73"/></g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><rect width="120" height="120" fill="#0b0b0d"/><g fill="#f2efe8"><path d="M30.88,32 L44.32,39.5 L44.32,88 L30.88,88 Z M75.68,39.5 L89.12,32 L89.12,88 L75.68,88 Z"/></g><g fill="#3ddc97"><path d="M30.88,32 L46.56,32 L60,53.73 L60,79.04 Z M73.44,32 L89.12,32 L60,79.04 L60,53.73 Z"/></g></svg>

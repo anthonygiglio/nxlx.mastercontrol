@@ -292,7 +292,7 @@ class IconFilesTest(unittest.TestCase):
             self.assertEqual(rows[0][0], back)                                  # corners are ground: a launcher cuts the corners
 
     def test_the_stems_are_off_white_and_the_v_is_green_where_the_drawing_puts_them(self):
-        for _, shape in icon.SHAPES:                                            # the fill takes each shape as convex
+        for _, shape in icon.SHAPES + icon.SVG_SHAPES:                          # the fill takes each shape as convex
             turns = set()
             for i in range(len(shape)):
                 (ax, ay), (bx, by), (cx, cy) = shape[i], shape[(i + 1) % len(shape)], shape[(i + 2) % len(shape)]
@@ -330,6 +330,15 @@ class IconFilesTest(unittest.TestCase):
             self.assertEqual(at(37), at(45.5), size)                            # over the left stem, and beside it
             self.assertEqual(at(83), at(74.5), size)                            # the same on the right
 
+    def test_the_svg_stems_run_under_the_v_but_not_up_to_its_top(self):
+        self.assertEqual(icon.SVG_SHAPES[2:], icon.SHAPES[2:])                  # the V is the same in both
+        for (c, png_stem), (d, svg_stem) in zip(icon.SHAPES[:2], icon.SVG_SHAPES[:2]):
+            self.assertEqual(c, d)
+            self.assertEqual({y for _, y in png_stem} - {y for _, y in svg_stem}, {icon._CUT / icon.UNIT})
+            self.assertEqual(min(y for _, y in svg_stem), 32 / icon.UNIT)          # meets the top only at the V's corner
+            self.assertEqual(sum(y == 32 / icon.UNIT for _, y in svg_stem), 1)
+            self.assertLess(icon.UNDER, icon._CUT - 32)
+
     def test_the_maskable_icon_keeps_its_mark_inside_the_safe_circle(self):
         size = 512
         rows = self.pixels(size, icon.MASKABLE)
@@ -348,7 +357,8 @@ class IconFilesTest(unittest.TestCase):
         text = icon.outline()
         self.assertNotIn("fill=", text)
         self.assertNotIn("<script", text)
-        self.assertEqual(text.count("<polygon"), len(icon.SHAPES))
+        self.assertEqual(text.count("<path"), 1)                                # one outline: no seams inside it
+        self.assertEqual(text.count(" Z"), len(icon.SVG_SHAPES))
 
 
 class WorkerServedTest(RealPanel):
