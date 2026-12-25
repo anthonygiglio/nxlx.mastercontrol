@@ -525,6 +525,22 @@ class RefusalTest(NativeBase):
         self.assertEqual(self.slot(0)["state"], "on")
         self.assertEqual(self.r.pixel(10, 10)[0], 64)
 
+    def test_a_value_set_outside_main_is_refused_and_plays_once_corrected(self):
+        """The file from a Pi 4 (D177): GLSL ES takes only a constant expression as a global's first value. As it came
+        the GPU refuses it; as the upload corrects it, it is taken and draws."""
+        source = ("/*{\"INPUTS\": [{\"NAME\": \"level\", \"TYPE\": \"float\", \"DEFAULT\": 0.25}]}*/\n#define PI 3.14159\n"
+                  "float speed=TIME;\nfloat ground_z=4.0*sin(PI*speed*0.0625);\n"
+                  "void main() {\n    gl_FragColor = vec4(level + ground_z * 0.0, 0.0, 0.0, 1.0);\n}\n")
+        self.carrier()
+        with self.assertRaises(PlayerError) as e:
+            self.r("mctl-shader", "load", 1, 0, self.generator(source))
+        self.assertIn("GPU refused", str(e.exception))
+        self.assertIn("constant", str(e.exception))
+        fixed, said = S.correct(source)
+        self.assertEqual(len(said), 1)
+        self.r("mctl-shader", "load", 1, 0, self.generator(fixed))
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(10, 10)[0] == 64, 3), "the corrected file drew nothing")
+
 
 class StillTest(NativeBase):
     """The panel's screenshots while a program is on: the renderer's own picture, not libmpv's carrier."""

@@ -319,7 +319,7 @@ async function check(o) {
     // -- FX files: an added file removed after a question (faked, an id as the node's), then the node's own routes --
     await until(async () => /\d+ bundled · 0 added/.test(await page.textContent('#nxoutfx [data-key="fx-count"]')) || await page.textContent('#nxoutfx'), 'the FX are counted');
     await page.setInputFiles('#nxoutfxfile', [{ name: 'nxtest-glow.fs', mimeType: 'text/plain', buffer: Buffer.from(FILTER) }]);
-    await says(page, 'nxtest-glow.fs added.');
+    await says(page, 'Added nxtest-glow.');       // (the faked answer says nothing of the file)
     const up = taken();
     assert.strictEqual(up.length, 1);
     assert.deepStrictEqual([up[0][0], up[0][1].action, up[0][1].name, /gl_FragColor/.test(up[0][1].source)], ['/api/effects/library', 'upload', 'nxtest-glow.fs', true]);
@@ -337,7 +337,7 @@ async function check(o) {
     await page.unroute(FX_RE);
     const realFx = async () => ((await get('/api/effects')).effects || []).filter((x) => x.id === 'nxtest-real.fs');
     await page.setInputFiles('#nxoutfxfile', [{ name: 'nxtest-real.fs', mimeType: 'text/plain', buffer: Buffer.from(FILTER) }]);
-    await says(page, 'nxtest-real.fs added.');
+    await says(page, 'Added nxtest-real. No controls. Checked when first played.');
     assert.strictEqual((await realFx()).length, 1, 'the node has the file');
     assert.deepStrictEqual(taken().map((s) => [s[0], s[1].action, s[1].name]), [['/api/effects/library', 'upload', 'nxtest-real.fs']]);
     await until(async () => await page.$('[aria-label="Remove nxtest-real"]') !== null || await page.textContent('#nxoutfx'), 'the node\'s file has a Remove');
@@ -500,7 +500,7 @@ async function check(o) {
     // a shader file through the node's real upload, removed again with its delete
     const realSh = async () => ((await get('/api/shaders')).shaders || []).filter((x) => x.id === 'nxtest-gen.fs');
     await page.setInputFiles('#nxshffile', [{ name: 'nxtest-gen.fs', mimeType: 'text/plain', buffer: Buffer.from(GENERATOR) }]);
-    await says(page, 'nxtest-gen.fs added.');
+    await says(page, 'Added nxtest-gen. No controls. Checked when first played.');
     assert.deepStrictEqual(taken().map((s) => [s[0], s[1].action, s[1].name]), [['/api/shaders', 'upload', 'nxtest-gen.fs']]);
     assert.strictEqual((await realSh()).length, 1, 'the node has the shader');
     assert.strictEqual((await post('/api/shaders', { action: 'delete', id: 'nxtest-gen.fs' })).status, 200, 'the shader is deleted');

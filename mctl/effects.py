@@ -1056,6 +1056,7 @@ class Effects(S.Engine):
             raise ShaderError("it would read the picture about %d times for every pixel (at most %d): too heavy for this node" % (e["reads"], MAX_READS))
         if e["rounds"] > MAX_ROUNDS:
             raise ShaderError("its loops would run about %d rounds for every pixel (at most %d): too heavy for this node" % (e["rounds"], MAX_ROUNDS))
+        return parsed
 
     def speed_max(self, parsed):
         """How fast TIME may run for this filter: null for one that does not move by itself, 1 for one that does or
@@ -2255,13 +2256,14 @@ class Effects(S.Engine):
         {"action": "delete", "id"}."""
         self._need()
         action = body.get("action")
+        uploaded = None
         if action == "upload":
-            self.upload(body.get("name"), body.get("source"), body.get("replace", False))
+            uploaded = self.upload(body.get("name"), body.get("source"), body.get("replace", False))
         elif action == "delete":
             self.delete(body.get("id"))
         else:
             raise ApiError(400, "action must be upload or delete")
-        return self.state()
+        return dict(self.state(), uploaded=uploaded) if uploaded else self.state()
 
     # the generator engine's calls that make no sense for an effect
     def show(self, *args, **kwargs):

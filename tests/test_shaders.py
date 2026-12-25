@@ -2091,5 +2091,163 @@ class RolesTest(Base):
             self.assertEqual(self.call("POST", path, body, token=full)[0], 409, path)
 
 
+# ---- corrections on upload (D177) -------------------------------------------------------------------------------------
+ISF_HEAD = "/*{\"DESCRIPTION\": \"x\", \"INPUTS\": [{\"NAME\": \"zoom\", \"TYPE\": \"float\", \"DEFAULT\": 1.0}]}*/\n"
+# the file from the Pi 4 (New renderer) that the GPU refused at first play, cut down to what matters
+REAL = ISF_HEAD + ("#define PI 3.14159\n"
+               "float speed=TIME;\n"
+               "float ground_z=4.0*sin(PI*speed*0.0625);\n"
+               "void main() {\n"
+               "    gl_FragColor = vec4(vec3(fract(ground_z * zoom)), 1.0);\n"
+               "}\n")
+FIXED = ISF_HEAD + ("#define PI 3.14159\n"
+                "float speed;\n"
+                "float ground_z;\n"
+                "void main() { speed = TIME; ground_z = 4.0*sin(PI*speed*0.0625);\n"
+                "    gl_FragColor = vec4(vec3(fract(ground_z * zoom)), 1.0);\n"
+                "}\n")
+TWO = "2 values set outside main now set at the start of main"
+
+
+def fixed(code):
+    return S.correct(ISF_HEAD + code)[0][len(ISF_HEAD):]
+
+
+class CorrectTest(unittest.TestCase):
+    def test_the_real_case(self):
+        text, said = S.correct(REAL)
+        self.assertEqual(text, FIXED)
+        self.assertEqual(said, [TWO])
+        self.assertEqual(text.count("\n"), REAL.count("\n"))        # the compiler's line numbers stay the file's
+        S.parse(text)
+
+    def test_one_value_is_said_so(self):
+        self.assertEqual(S.correct(ISF_HEAD + "float t = TIME;\nvoid main() { gl_FragColor = vec4(t); }\n")[1],
+                         ["1 value set outside main now set at the start of main"])
+
+    def test_several_declarators_in_one_statement(self):
+        self.assertEqual(fixed("float a = 1.0, b = TIME * a, c, d = zoom;\nvoid main() { gl_FragColor = vec4(b + d); }\n"),
+                         "float a = 1.0, b, c, d;\nvoid main() { b = TIME * a; d = zoom; gl_FragColor = vec4(b + d); }\n")
+
+    def test_const_and_constant_values_are_left_alone(self):
+        for code in ("const float k = 2.0;\nfloat a = k * 3.0;\n", "float a = 1.0;\nvec2 b = vec2(1.0, 2.0) * 0.5;\n",
+                     "mat2 m = mat2(cos(0.5), -sin(0.5), sin(0.5), cos(0.5));\n", "#define PI 3.14159\nfloat a = PI * 2.0;\n",
+                     "#define R(a) mat2(cos(a), sin(a), -sin(a), cos(a))\nmat2 m = R(1.0);\n", "bool on = true;\nint n = 3;\n",
+                     "const float T = 1.0;\nfloat x = T;\n", "float a[2] = float[2](1.0, 2.0);\n", "vec3 c = vec3(1.0).xyz;\n"):
+            source = ISF_HEAD + code + "void main() { gl_FragColor = vec4(1.0); }\n"
+            self.assertEqual(S.correct(source), (source, []), code)
+
+    def test_what_is_not_constant(self):
+        for code, name in (("float a = TIME;\n", "a"), ("vec2 p = RENDERSIZE * 0.5;\n", "p"), ("float z = zoom * 2.0;\n", "z"),
+                           ("float k = 1.0;\nfloat m = k * 2.0;\n", "m"), ("#define T TIME\nfloat a = T;\n", "a"),
+                           ("float f(float x) { return x; }\nfloat a = f(1.0);\n", "a"), ("vec4 c = gl_FragCoord;\n", "c"),
+                           ("vec2 u = isf_FragNormCoord;\n", "u"), ("float d = DATE.w;\n", "d")):
+            out = fixed(code + "void main() { gl_FragColor = vec4(1.0); }\n")
+            self.assertIn("void main() { %s = " % name, out, code)
+            S.parse(ISF_HEAD + out)
+
+    def test_the_order_is_kept(self):
+        out = fixed("float a = TIME;\nfloat b = a * 2.0;\nfloat c = b + a;\nvoid main() { gl_FragColor = vec4(c); }\n")
+        self.assertIn("void main() { a = TIME; b = a * 2.0; c = b + a; gl_FragColor", out)
+
+    def test_main_in_its_forms(self):
+        for head, want in (("void main(void)\n{\n", "void main(void)\n{ a = TIME;\n"), ("void  main ( )   {", "void  main ( )   { a = TIME;"),
+                           ("void main()\n\n  {\n", "void main()\n\n  { a = TIME;\n"), ("void main(void){", "void main(void){ a = TIME;")):
+            out = fixed("float a = TIME;\n" + head + "gl_FragColor = vec4(a); }\n")
+            self.assertIn(want, out, head)
+            S.parse(ISF_HEAD + out)
+
+    def test_comments_and_macros_nearby(self):
+        code = ("// the clock\nfloat a /* slow */ = TIME /* seconds */ * 0.5; // half\n"
+                "#define SPIN(x) (x * 2.0)\nfloat b =\n    SPIN(a);\n/* main */ void main() // here\n{\n    gl_FragColor = vec4(b);\n}\n")
+        out = fixed(code)
+        self.assertEqual(out.count("\n"), code.count("\n"))
+        self.assertIn("float a /* slow */; // half", out)
+        self.assertIn("{ a = TIME * 0.5; b = SPIN(a);\n", out)
+        S.parse(ISF_HEAD + out)
+
+    def test_arrays_and_constructors(self):
+        out = fixed("float a[3] = float[3](TIME, 1.0, 2.0);\nvec3 v = vec3(zoom);\nvoid main() { gl_FragColor = vec4(a[0] + v.x); }\n")
+        self.assertIn("float a[3];\nvec3 v;\nvoid main() { a = float[3](TIME, 1.0, 2.0); v = vec3(zoom);", out)
+
+    def test_a_file_that_needs_nothing_comes_out_as_it_came(self):
+        for source in (GOOD, "﻿" + GOOD.replace("\n", "\r\n"), ISF_HEAD + "precision highp float;\n#define K 2.0\nvoid main() { gl_FragColor = vec4(K); }\n"):
+            self.assertEqual(S.correct(source), (source, []))
+        import glob
+        bundled = glob.glob(os.path.join(REPO, "mctl", "shaders.d", "**", "*.fs"), recursive=True) +             glob.glob(os.path.join(REPO, "mctl", "effects.d", "**", "*.fs"), recursive=True)
+        self.assertGreater(len(bundled), 80)
+        for path in bundled:            # every bundled generator and effect needs nothing
+            with open(path) as f:
+                source = f.read()
+            self.assertEqual(S.correct(source), (source, []), path)
+
+    def test_what_the_rewrite_cannot_be_sure_of_is_left_alone(self):
+        for code in ("#ifdef GL_ES\nfloat a = TIME;\n#endif\n",            # under a condition
+                     "float a = TIME;\n#undef K\n",                         # a macro taken back
+                     "float a[] = float[](TIME, 1.0);\n",                   # no stated size
+                     "struct S { float x; } s = S(TIME);\n",                # a struct made in the same statement
+                     "float a = TIME\n#define K 1.0\n;\n"):                 # a directive inside the statement
+            source = ISF_HEAD + code + "void main() { gl_FragColor = vec4(1.0); }\n"
+            self.assertEqual(S.correct(source), (source, []), code)
+        after = ISF_HEAD + "void main() { gl_FragColor = vec4(a); }\nfloat a = TIME;\n"       # a value set after main
+        self.assertEqual(S.correct(after), (after, []))
+        for broken in ("", "void main() {}", ISF_HEAD + "float a = TIME;\n", 5):
+            self.assertEqual(S.correct(broken)[1], [])
+
+    def test_filters_are_corrected_the_same_way(self):
+        source = ("/*{\"INPUTS\": [{\"NAME\": \"inputImage\", \"TYPE\": \"image\"}]}*/\nfloat t = TIME;\n"
+                  "void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage) * t; }\n")
+        text, said = S.correct(source)
+        self.assertEqual(said, ["1 value set outside main now set at the start of main"])
+        S.parse(text, S.FILTER)
+
+
+class CorrectUploadTest(Base):
+    def folder(self):
+        return sorted(os.listdir(os.path.join(self.tmp, "shaders")))
+
+    def test_the_answer_says_what_happened(self):
+        r = self.engine.api_set({"action": "upload", "name": "VectorFromHell.fs", "source": REAL}, None, "t")
+        self.assertEqual(r["uploaded"], {"name": "VectorFromHell.fs", "size": len(FIXED.encode()), "accepted": True, "corrected": [TWO],
+                                         "controls": 1, "gpu": "first play"})
+        with open(os.path.join(self.tmp, "shaders", "VectorFromHell.fs")) as f:
+            self.assertEqual(f.read(), FIXED)                   # the corrected text is what is stored and played
+        with open(os.path.join(self.tmp, "shaders", ".VectorFromHell.fs.original")) as f:
+            self.assertEqual(f.read(), REAL)                    # and the text as it came is kept beside it
+        self.assertEqual([s["id"] for s in r["shaders"] if s["source"] == "uploaded"], ["VectorFromHell.fs"])     # the copy is not listed
+        self.assertTrue(self.engine.show("VectorFromHell.fs")["ok"])
+        r = self.engine.api_set({"action": "upload", "name": "plain.fs", "source": GOOD}, None, "t")
+        self.assertEqual((r["uploaded"]["corrected"], r["uploaded"]["controls"]), ([], 1))
+        self.assertEqual(self.folder(), [".VectorFromHell.fs.original", "VectorFromHell.fs", "plain.fs"])
+
+    def test_a_replace_that_needs_nothing_and_a_delete_take_the_copy_away(self):
+        self.engine.api_set({"action": "upload", "name": "v.fs", "source": REAL}, None, "t")
+        self.engine.api_set({"action": "upload", "name": "v.fs", "source": GOOD, "replace": True}, None, "t")
+        self.assertEqual(self.folder(), ["v.fs"])
+        self.engine.api_set({"action": "upload", "name": "v.fs", "source": REAL, "replace": True}, None, "t")
+        self.engine.api_set({"action": "delete", "id": "v.fs"}, None, "t")
+        self.assertEqual(self.folder(), [])
+
+    def test_a_refusal_is_as_before_and_stores_nothing(self):
+        with self.assertRaises(ApiError) as c:
+            self.engine.api_set({"action": "upload", "name": "bad.fs", "source": REAL.replace("void main", "void mane")}, None, "t")
+        self.assertEqual(c.exception.status, 422)
+        self.assertTrue(c.exception.message.startswith("bad.fs: "), c.exception.message)
+        self.assertFalse(os.path.isdir(os.path.join(self.tmp, "shaders")) and self.folder())
+
+    def test_a_correction_that_would_be_too_large_keeps_the_file_as_it_came(self):
+        pad = "float a = TIME;\n" + "// " + "x" * (S.MAX_SOURCE - len(ISF_HEAD) - 120) + "\nvoid main() { gl_FragColor = vec4(a); }\n"
+        source = ISF_HEAD + pad
+        self.assertLessEqual(len(source.encode()), S.MAX_SOURCE)
+        real = S.correct
+        try:
+            S.correct = lambda s: (s + " " * S.MAX_SOURCE, ["x"])
+            r = self.engine.api_set({"action": "upload", "name": "big.fs", "source": source}, None, "t")
+        finally:
+            S.correct = real
+        self.assertEqual(r["uploaded"]["corrected"], [])
+        self.assertEqual(self.folder(), ["big.fs"])
+
+
 if __name__ == "__main__":
     unittest.main()
