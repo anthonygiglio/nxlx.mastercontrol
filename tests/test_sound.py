@@ -823,6 +823,7 @@ class ShaderMapTest(unittest.TestCase):
         self.assertEqual(out.map_state["what"], "nxlx-silk is paused; the sound moves it again on Play")
         self.assertLessEqual(len(asked), 8, "asked at the slow gap while it stands, not at every step")
         paused[0] = False
+        t += soundout.PAUSE_EVERY                       # Play: heard within PAUSE_EVERY
         while t < 4.0:
             self.now[0] = t
             out.map_step(m, v, t)
@@ -834,6 +835,24 @@ class ShaderMapTest(unittest.TestCase):
         out.map_step(m, sound.unpack(sound.pack(record(envelope=0.0), 1, 1.0, 1)), 9.0)
         out.map_step(m, sound.unpack(sound.pack(record(envelope=0.0), 1, 1.0, 1)), 10.0)
         self.assertGreater(len(changes), n, "a player that does not answer is taken as playing")
+
+    def test_steady_sound_asks_the_player_about_pause_only_when_a_value_goes_out(self):
+        # D175: the question is asked just before a value is sent, and its answer is kept for PAUSE_EVERY
+        for native in (True, False):
+            out, changes, _on = self.rig()
+            out.api.shaders.playing = {"native": native}
+            asked = []
+            out.api.player = Stub(ipc=Stub(request=lambda *c: asked.append(c) or (False if c == ("get_property", "pause") else None)))
+            m = soundout.map_form({"on": True, "input": "zoom", "source": "level", "rest": 0.25, "depth": 0.5, "smooth": 0.5})
+            v = sound.unpack(sound.pack(record(envelope=0.6), 1, 1.0, 1))
+            t = 0.0
+            while t < 10.0:
+                self.now[0] = t
+                out.map_step(m, v, t)
+                t += 0.01
+            self.assertGreater(len(changes), 0)
+            self.assertLessEqual(len(asked), len(changes), "asked more often than a value went out (native %s)" % native)
+            self.assertLessEqual(len(asked), 10.0 / soundout.PAUSE_EVERY + 1, "asked more often than its gap (native %s)" % native)
 
     def test_the_beat_and_a_band_and_what_is_said_when_it_cannot(self):
         out, changes, on = self.rig()

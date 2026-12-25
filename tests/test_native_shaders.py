@@ -2975,6 +2975,41 @@ class PauseTest(ProgramFadeBase):
         time.sleep(0.8)
         self.assertEqual(self.slot(0)["runs"], runs)
 
+    def test_a_redraw_under_pause_keeps_frameindex_with_no_timedelta_and_play_takes_one_period(self):
+        # red: FRAMEINDEX's last 8 bits; green: 0.5 + 5 x TIMEDELTA (below 128 would be a TIMEDELTA under 0); blue: a value
+        probe = "/*{\"INPUTS\": [{\"NAME\": \"level\", \"TYPE\": \"float\", \"DEFAULT\": 0.2}]}*/\n" \
+                "void main() { gl_FragColor = vec4(float(FRAMEINDEX - (FRAMEINDEX / 256) * 256) / 255.0, 0.5 + 5.0 * TIMEDELTA," \
+                " level, 1.0); }\n"
+        self.on(probe)
+        self.pause()
+        frame = self.r.pixel(W // 2, H // 2)[0]
+        self.r("mctl-shader", "set", 1, 0, {"level": 1.0})
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[2] >= 254, 3))
+        px = self.r.pixel(W // 2, H // 2)
+        self.assertEqual(px[0], frame, "FRAMEINDEX moved on a redraw under Pause")
+        self.assertLessEqual(abs(px[1] - 128), 1, "TIMEDELTA was not 0 on a redraw under Pause: %s" % (px,))
+        period = 1.0 / 30                   # --fx-fps, the most a period can be here
+        top = round((0.5 + 5.0 * period) * 255) + 2
+        self.pause(False)
+        seen = []
+        deadline = time.monotonic() + 0.8
+        while time.monotonic() < deadline:
+            seen.append(self.r.pixel(W // 2, H // 2)[1])
+        self.assertTrue(all(127 <= g <= top for g in seen), "TIMEDELTA after Play out of 0 to one period: %s" % sorted(set(seen)))
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[0] != frame, 3), "FRAMEINDEX did not go on after Play")
+
+    def test_a_wipe_out_of_a_paused_generator_keeps_the_outgoing_side_still(self):
+        self.on()
+        self.pause()
+        self.to_program(self.generator(solid(0, 0, 0.8)), 8.0, "wipe-from-left")
+        self.running(0.05, 0.4)
+        a = self.r.pixel(W - 3, H // 2)
+        time.sleep(0.6)
+        self.assertLess(self.st()["fade-progress"], 0.6)
+        self.assertEqual(self.r.pixel(W - 3, H // 2), a, "the paused outgoing side moved in the wipe")
+        self.settled()
+        self.assertIs(self.r("get_property", "pause"), False)
+
 
 class PauseSourcesTest(SourcesBase):
     """D175: Play/Pause is source 1's alone; a generator on source 2 runs on while source 1 is paused."""

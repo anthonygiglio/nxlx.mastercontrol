@@ -274,6 +274,7 @@ IN_ALL_RATE, IN_ALL_BURST = 160.0, 40.0     # from all senders: at most 200
 # --- the shader input -------------------------------------------------------------------------------------------------------
 MAP_EVERY = 0.5                 # a new value at most twice a second (the classic renderer compiles each one)
 MAP_EVERY_NATIVE = 0.05         # on the New renderer nothing is compiled (D106): at most twenty a second, so a beat shows
+PAUSE_EVERY = 0.5               # the player is asked whether Source 1 is paused at most this often (D175)
 MAP_STEP = 0.02                 # and only when it moved by this share of the input's range
 
 
@@ -623,7 +624,7 @@ class Sound:
         if self._map_at is not None and now - self._map_at < (self.map_gap() if self._map_moving else MAP_EVERY):
             return
         self._map_at = now
-        what, value = self._apply(m, y)
+        what, value = self._apply(m, y, now)
         self._map_moving = value is not None
         with self.lock:
             self.map_state = {"what": what, "value": value, "at": time.time()}
@@ -653,17 +654,23 @@ class Sound:
                 return on, i
         return on, None
 
-    def _paused(self):
-        """Source 1 is paused (the player says so; a player that does not answer is taken as playing)."""
-        player = getattr(self.api, "player", None)
-        if player is None:
-            return False
-        try:
-            return player.ipc.request("get_property", "pause") is True
-        except Exception:
-            return False
+    _pause_seen = None              # (when it was asked, the answer)
 
-    def _apply(self, m, y):
+    def _paused(self, now):
+        """Source 1 is paused (the player says so; a player that does not answer is taken as playing). Asked only when a
+        value is about to be sent, and then at most every PAUSE_EVERY seconds: the answer is kept that long."""
+        seen = self._pause_seen
+        if seen is not None and 0 <= now - seen[0] < PAUSE_EVERY:
+            return seen[1]
+        player = getattr(self.api, "player", None)
+        try:
+            paused = player is not None and player.ipc.request("get_property", "pause") is True
+        except Exception:
+            paused = False
+        self._pause_seen = (now, paused)
+        return paused
+
+    def _apply(self, m, y, now=0.0):
         if not m["input"]:
             return "No shader input is chosen", None
         on, i = self._input_of(m)
@@ -671,15 +678,15 @@ class Sound:
             return "No shader is on the screen", None
         if i is None:
             return "%s has no number input called %s" % (on["id"], m["input"]), None
-        if self._paused():
-            # Pause holds the picture still (D175): the sound moves it again after Play, not while it stands
-            return "%s is paused; the sound moves it again on Play" % on["id"], None
         lo, hi = float(i["min"]), float(i["max"])
         value = lo + (hi - lo) * min(1.0, max(0.0, m["rest"] + m["depth"] * y))
         key = (on["id"], on.get("epoch"), i["name"])
         sent = self._map_sent
         if sent is not None and sent[:3] == key and abs(sent[3] - value) < MAP_STEP * (hi - lo):
             return "Moving %s of %s" % (i["name"], on["id"]), sent[3]
+        if self._paused(now):
+            # Pause holds the picture still (D175): the sound moves it again after Play, not while it stands
+            return "%s is paused; the sound moves it again on Play" % on["id"], None
         try:
             self.api.shaders.change({"id": on["id"], "values": {i["name"]: value}})
         except Exception as e:
