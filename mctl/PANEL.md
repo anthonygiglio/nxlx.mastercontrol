@@ -682,13 +682,17 @@ Setup:
 - **What the node has** (D179): the panel keys on the node's own answers, never on the board's name. The status
   (`GET /api/status`, every second) carries `modules`: `on`, the modules switched on, and `none`, those this node has
   not got (its board does not run them, or they are not built yet; a module carried on from another node's settings
-  is in `none` where this board does not run it). Setup's own list (`GET /api/modules`) is read again when `modules`
+  is in `none` where this board does not run it, and `Registry.enabled` says it is off there). Until the first status
+  the parts that hang on it (`.nx-wait` in `next.html`: the switch, the Shaders and Inputs kinds, Setup's Shaders and
+  Auto row) keep their room and are not shown; the last `modules` this node gave in this tab (`sessionStorage`
+  `mctl.modules`) stand in meanwhile. Setup's own list (`GET /api/modules`) is read again when `modules`
   changes. What is in `none` is not offered at all, not shown as off: without `shaders` Play has no FX (and no
   Strobe) and no Controls (and no Audio-reactive), and with Live alone the switch `#nxmode` is not shown (the banks
   keep the line, so the pads stand where they stand on any node); the Library has no Shaders kind; the pad's selector
   has no Shaders kind (and no Inputs kind without `inputs-ndi`), and opens on Clips for a pad that holds one of them;
   Startup and Schedule offer no Start Vibes (an entry carried from another node keeps its own, said as doing nothing
-  here); Setup has no Shaders and Auto row, Output and effects no FX files, Audio and tempo calls its section
+  here, in Startup's note and on the Schedule entry's line and sheet); Setup has no Shaders and Auto row, Output and
+  effects is called Output and has no FX files, Audio and tempo calls its section
   Listening (the levels still go out over OSC and give the tempo), and Controllers offers no Vibes, shader, effect,
   Strobe or mapping-mode action. Without `inputs-ndi` Inputs has one row "NDI: Not available on this node" and keeps
   the capture devices; without `mapper` Mapping and graphics has one row "Projection mapping: Not available on this
@@ -700,8 +704,10 @@ Setup:
   slot, said as no fault, and the chain (`GET /api/effects/chain`, more slots) is not asked for; the transitions are
   the node's own list (`mix.transitions`). New chosen where classic draws is said once, in plain words, on This node
   ("New is chosen, and classic draws here: ..."); `GET /api/renderer` gives `new_why` where New cannot run (a Pi 3:
-  "mctl-render needs OpenGL ES 3 and this node's graphics chip only has version 2"), and New is offered there as
-  "(not on this node)", not chosen. The status line says nothing of it.
+  "mctl-render needs OpenGL ES 3 and this node's graphics chip only has version 2"), said as "The new renderer cannot
+  run here: ...", and New is offered there as "New (mctl-render, not on this node)", not chosen. Only that reason
+  (`why` equal to `new_why`) reads as plain words: a fallback at run time (mctl-render ending twice in a row, and the
+  like) and the player ending mctl-render are marked as faults (D105). The status line says nothing of it.
 - **Load** (D179): the status is asked for every second, as the classic panel does (`app.js`); the server is threaded
   (`ThreadingHTTPServer`) and a status costs about a dozen calls to the player plus a read of the renderer's report.
   FX, Controls and each page of Setup are read only while they are in view, so a lean node is not asked for what it
@@ -1357,4 +1363,5 @@ picture of a file that is not there until then. `NXLX_THUMBNAILS=off` in `/etc/n
 out of it, no traversal), answers a clip or a still only, and with the key it was given sends `Cache-Control: private,
 max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes none (`made_here`), though it opens
 the new panel too (D179): what making them costs there is not measured (its 1 GB is shared with the graphics chip,
-and the peaks above were measured on x86 only). `NXLX_THUMBNAILS=on` switches them on for a Pi 3, to measure it.
+and the peaks above were measured on x86 only). Nor does a smaller Pi (pi-other) or an ARM board not known by name
+(arm-other). `NXLX_THUMBNAILS=on` switches them on for one of those, to measure it.

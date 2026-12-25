@@ -81,10 +81,14 @@ class Registry:
     def _state(self, m):
         if m["type"] == "core":
             return True
+        # (a stored "on" carried from another node's settings counts for nothing on a board that does not run the
+        # module, or while it is not built: off here, as brief() says, and the stored value is kept, D179)
+        if m["status"] != "ready" or not self._supported(m):
+            return False
         enabled = self.settings.data["modules"]["enabled"]
         if m["id"] in enabled:
             return bool(enabled[m["id"]])
-        return bool(m.get("default_enabled")) and m["status"] == "ready" and self._supported(m)
+        return bool(m.get("default_enabled"))
 
     def _supported(self, m):
         return self.board in m["boards"] or self.board == "arm-other" and "pi4" in m["boards"]
@@ -106,7 +110,8 @@ class Registry:
     def brief(self):
         """For the status (D179): {"on": [...], "none": [...]}, the ids of the modules that are on here, and of those
         this node does not have (not on its board, or not built yet). Every other one is here and off. A module carried
-        on from another node's settings is in "none", not "on", when this board does not run it."""
+        on from another node's settings is in "none", not "on", when this board does not run it, and enabled() says
+        False for it."""
         on, none = [], []
         for m in sorted(self.manifests.values(), key=lambda m: m["id"]):
             if m["type"] != "core" and (m["status"] != "ready" or not self._supported(m)):

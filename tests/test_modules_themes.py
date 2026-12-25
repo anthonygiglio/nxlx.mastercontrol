@@ -102,6 +102,9 @@ class RegistryTest(unittest.TestCase):
         for k in ("shaders", "mapper", "inputs-ndi", "ndi-discovery", "inputs-audio-ip", "layout-import"):
             self.assertIn(k, b["none"], k)
         self.assertNotIn("shaders", b["on"])
+        self.assertFalse(reg.enabled("shaders"), "a carried on counts for nothing where the board does not run it")
+        self.assertFalse({m["id"]: m for m in reg.list()}["shaders"]["enabled"])
+        self.assertIs(s.data["modules"]["enabled"]["shaders"], True, "and the stored value is kept")
         self.assertIn("core", b["on"])
         self.assertFalse(set(b["on"]) & set(b["none"]))
         full = registry("pi5")[0].brief()

@@ -320,6 +320,11 @@ html[data-launcher] .nx-foot { padding-bottom: max(28px, var(--nx-sa-b)); }     
 @media (min-width: 760px) and (min-aspect-ratio: 4/3) and (max-width: 999px) { .nx-capmore { display: none; } }
 #nxm-live, #nxm-live > .nx-hd { display: contents; }
 .nx-hd .nx-cap#nxpadscap { grid-column: 2; grid-row: 2; }
+/* (what hangs on what the node has, before it has said it: its room kept, not shown and not pressed, D179) */
+.nx .nx-wait { visibility: hidden; pointer-events: none; }
+/* (where the node draws no shaders there is no switch of Live, FX and Controls, D179: the caption takes its place, at
+      the pads' left edge, and is shown on every width, as the line has room for it beside the banks) */
+#nxmode[hidden] ~ #nxm-live .nx-cap#nxpadscap { grid-column: 1 / 3; position: static; width: auto; height: auto; overflow: hidden; clip-path: none; }
 .nx-seg#nxbank { grid-column: 3; grid-row: 2; justify-self: end; max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .nx-padbox { position: relative; grid-column: 1 / -1; grid-row: 3; align-self: stretch; min-width: 0; min-height: 0; container-type: size; container-name: pads; }
 /* (pads that could not be read: said in the pads' place, whole, where there are none to cover) */

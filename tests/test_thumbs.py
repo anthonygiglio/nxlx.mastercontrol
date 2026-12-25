@@ -589,9 +589,10 @@ class CacheTest(Base):
 
     def test_a_pi_3_makes_none_unless_its_environment_says_on(self):
         # D179: a Pi 3 opens the new panel, and what making them costs there is not measured; on, it can be measured
-        self.assertFalse(thumbs_mod.made_here("pi3", {}))
-        self.assertFalse(thumbs_mod.made_here("pi3", {"NXLX_THUMBNAILS": "off"}))
-        self.assertTrue(thumbs_mod.made_here("pi3", {"NXLX_THUMBNAILS": " On "}))
+        for kind in ("pi3", "pi-other", "arm-other"):
+            self.assertFalse(thumbs_mod.made_here(kind, {}), kind)
+            self.assertFalse(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": "off"}), kind)
+            self.assertTrue(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": " On "}), kind)
         for kind in ("pi4", "pi5", "x86", "unknown"):
             self.assertTrue(thumbs_mod.made_here(kind, {}), kind)
             self.assertFalse(thumbs_mod.made_here(kind, {"NXLX_THUMBNAILS": "off"}), kind)

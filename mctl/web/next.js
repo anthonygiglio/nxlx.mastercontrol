@@ -264,7 +264,7 @@
   // words. Before the first status everything counts as here. It is the node's word, never the board's name.
   var NOT_HERE = 'Not available on this node';
   function nodeHas(id) {
-    var m = S.status && S.status.modules;
+    var m = S.status ? S.status.modules : HAS.kept;
     return !(m && Array.isArray(m.none) && m.none.indexOf(id) >= 0);
   }
   // Which program draws (the status's renderer, D95): false only where the node says classic mpv draws now. What only
@@ -369,6 +369,10 @@
       // a module switched on or off (here or on another device): Setup's own list is read again (D179)
       if (!first && mods !== S.mods && T.mods) readMods();
       S.mods = mods;
+      if (mods !== HAS.keptJson) {          // (kept for this node's next load, so its first screen is already its own)
+        HAS.keptJson = mods;
+        try { sessionStorage.setItem(HAS_KEY, mods); } catch (x) { /* storage blocked: the next load waits for the status */ }
+      }
       draw();
       release();
       if (first) {
@@ -1051,11 +1055,21 @@
   // have it, Live is all that is left of the switch, and a switch of one is not shown. It shares its line with the
   // banks, so the pads stay where they sit on every other node. The Library's Shaders and the pad's Shaders and Inputs
   // (NDI) follow the same word, and so do the rows of Setup and what their pages offer (drawn with them).
-  var HAS = { key: '' };
+  // Until the node has said what it has, the parts that hang on it (marked nx-wait in next.html) keep their room and
+  // are not shown, so none is offered that the node lacks and nothing moves when they appear. What the node said at
+  // its last load in this tab (sessionStorage, which is this node's own: one per address) is used meanwhile, so a
+  // reload starts on the node's own screen.
+  var HAS_KEY = 'mctl.modules', HAS = { key: '', kept: null, keptJson: null };
+  try {
+    HAS.keptJson = sessionStorage.getItem(HAS_KEY);
+    HAS.kept = HAS.keptJson ? JSON.parse(HAS.keptJson) : null;
+  } catch (x) { HAS.kept = HAS.keptJson = null; }
   function drawHas() {
+    if (!S.status && !HAS.kept) return;
     var sh = nodeHas('shaders'), ndi = nodeHas('inputs-ndi'), key = [sh, ndi, nodeHas('mapper')].join();
     if (HAS.key === key) return;
     HAS.key = key;
+    Array.prototype.forEach.call(document.querySelectorAll('.nx-wait'), function (x) { x.classList.remove('nx-wait'); });
     $('nxmode').hidden = !sh;
     ['fx', 'controls'].forEach(function (m) { $('nxmode').querySelector('[data-m="' + m + '"]').hidden = !sh; });
     if (!sh && (!$('nxm-fx').hidden || !$('nxm-controls').hidden)) modeShow('live');
@@ -1066,6 +1080,10 @@
     $('nxpadkinds').querySelector('[data-k="inputs"]').hidden = !ndi;
     // (the lines of four Setup rows say what their pages hold here)
     setText($('nxsetline-output'), sh ? 'Picture, FX files, output' : 'Picture, output');
+    // (with no effects here the page holds the output only, and is titled for it, in the row and on the page)
+    TITLES.output = sh ? 'Output and effects' : 'Output';
+    setText($('nxsetname-output'), TITLES.output);
+    if (T.page === 'output') setText($('nxpgtitle'), TITLES.output);
     setText($('nxsetline-inputs'), ndi ? 'NDI sources, capture devices' : 'Capture devices');
     setText($('nxsetline-mapping'), nodeHas('mapper') ? 'Surfaces, masks, text and logos' : 'Masks, text and logos');
     setText($('nxsetline-audio'), sh ? 'Sound output, Audio-reactive, Link' : 'Sound output, listening, Link');
@@ -3953,6 +3971,7 @@
   var ST_OPTS = { off: [], file: ['file', 'loop', 'delay'], all: ['shuffle', 'loop', 'delay'], slideshow: ['seconds', 'shuffle', 'loop', 'delay'],
     pad: ['pad', 'delay'], usb: ['shuffle', 'delay'], vibes: ['delay'], preset: ['preset', 'delay'] };
   var SC_OPTS = { play: 'file', vibes: 'set', scene: 'scene', preset: 'preset' };
+  var SC_DEAD = 'This node cannot draw shaders, so this does nothing.';
   var SC_VIBES = $('nxscaction').querySelector('option[value="vibes"]');    // (taken out of the menu where the node draws no shaders, D179)
   var SC_WHAT = { stop: 'Stop', blackout: 'Blackout', show: 'End blackout', projector_on: 'Projectors on', projector_off: 'Projectors off', vibes: 'Start Vibes' };
   var T = { page: null, from: null, ask: null, said: {}, busy: {}, read: {}, asked: {}, again: {}, failed: {}, at: {},
@@ -4609,8 +4628,10 @@
     if (ok) {
       (d.entries || []).slice().sort(function (a, b) { return a.time < b.time ? -1 : a.time > b.time ? 1 : 0; }).forEach(function (e) {
         var ran = (d.last || {})[e.id], key = 'sc-' + e.id;
-        var row = actRow({ key: key, name: e.time + '  ' + scWhat(e), line: daysText(e.days) + (e.label ? ' · ' + e.label : '') + (ran ? ' · last ' + ran : ''),
-          btn: 'Remove', id: 'nxscdel-' + e.id, cls: 'nx-danger', off: !staffHere || !!T.busy.scsave, press: function () { scRemove(e); } });
+        // (an entry carried from another node that starts Vibes where no shader is drawn is said as doing nothing here, D179)
+        var dead = e.action === 'vibes' && !nodeHas('shaders');
+        var row = actRow({ key: key, name: e.time + '  ' + scWhat(e), line: daysText(e.days) + (e.label ? ' · ' + e.label : '') + (ran ? ' · last ' + ran : '') + (dead ? ' · ' + SC_DEAD : ''),
+          lineCls: dead ? 'nx-warn' : '', btn: 'Remove', id: 'nxscdel-' + e.id, cls: 'nx-danger', off: !staffHere || !!T.busy.scsave, press: function () { scRemove(e); } });
         if (!(T.ask && T.ask.q.key === key)) {
           var edit = el('button', 'nx-btn', 'Edit', { type: 'button', id: 'nxscedit-' + e.id, 'aria-label': 'Edit ' + e.time + ' ' + scWhat(e) });
           edit.disabled = !staffHere || !!T.busy.scsave;
@@ -4621,7 +4642,7 @@
       });
       if (!rows.length) rows.push(actRow({ key: 'sc-none', name: 'No entries yet', line: 'Add an entry to start something at a set time.' }));
     }
-    fill($('nxsclist'), rows, JSON.stringify([ok && d.entries, ok && d.last, T.ask && T.ask.q.key, staffHere, !!T.busy.scsave, T.room && T.room.scenes, T.sets]));
+    fill($('nxsclist'), rows, JSON.stringify([ok && d.entries, ok && d.last, T.ask && T.ask.q.key, staffHere, !!T.busy.scsave, T.room && T.room.scenes, T.sets, HAS.key]));
     drawClock();
   }
   function scPost(entries, enabled, busy, said) {
@@ -4804,6 +4825,7 @@
     if (wantVib && !vib) $('nxscaction').insertBefore(SC_VIBES, $('nxscaction').options[1] || null);
     else if (!wantVib && vib) $('nxscaction').removeChild(SC_VIBES);
     if ($('nxscaction').value !== f.action) $('nxscaction').value = f.action;
+    $('nxscvibesoff').hidden = !(f.action === 'vibes' && !nodeHas('shaders'));
     // Each menu keeps the entry's own value as an option, also while its list is not read yet or could not be read,
     // so a change elsewhere in the popup never takes it away; a new entry shows the first of the list, and that is
     // what Save takes.
@@ -7054,18 +7076,20 @@
     if (!rok) rr.push(actRow({ key: 'nd-rnow', name: 'Drawing now', line: r ? r.failed : 'Reading...', lineCls: r ? 'nx-warn' : '' }));
     else {
       var rf = T.rndForm, use = rf.use !== undefined ? rf.use : String(r.use);
-      // (New chosen where classic draws, as on a Pi 3: said here once, in plain words and not as a fault, D179; the
-      // player ending mctl-render is one. Where New cannot run, the node's reason is the line, new_why)
+      // (New chosen where classic draws because the node cannot run it, as on a Pi 3: said here once, in plain words and
+      // not as a fault, D179. A fallback at run time, mctl-render ending twice in a row and the like, and the player
+      // ending mctl-render, are faults, D105. Where New cannot run, the node's reason is the line, new_why)
       var nwhy = r.new_why || (!r.available ? 'mctl-render is not built on this node' : '');
-      var rnote = r.why ? 'New is chosen, and classic draws here: ' + r.why : r.switched ? 'The player ended mctl-render: ' + r.switched : nwhy;
-      rr.push(actRow({ key: 'nd-rnow', name: 'Drawing now', line: (RND_NAMES[r.drawing] || String(r.drawing)) + (rnote ? '. ' + endStop(rnote) : ''), lineCls: (r.switched ? 'nx-warn ' : '') + 'nx-st2' }));
+      var rnote = r.why ? 'New is chosen, and classic draws here: ' + r.why : r.switched ? 'The player ended mctl-render: ' + r.switched : nwhy ? 'The new renderer cannot run here: ' + nwhy : '';
+      var rbad = (r.why && r.why !== r.new_why) || !!r.switched;
+      rr.push(actRow({ key: 'nd-rnow', name: 'Drawing now', line: (RND_NAMES[r.drawing] || String(r.drawing)) + (rnote ? '. ' + endStop(rnote) : ''), lineCls: (rbad ? 'nx-warn ' : '') + 'nx-st2' }));
       if (r.profile) rr.push(actRow({ key: 'nd-tier', name: 'This node', line: String(r.profile.tier_words || r.profile.tier) + (r.profile.model ? ' · ' + r.profile.model : '') + (r.profile_note ? '. ' + r.profile_note : ''), lineCls: (r.profile_note ? 'nx-warn ' : '') + 'nx-st2' }));
       var rb = !!T.busy.rnd, pickF = function (k) { return function (v) { if (!pgNa('nd', ndRemote('the renderer is chosen in the room.'))) T.rndForm[k] = v; drawSetup(); }; };
       var usel = selOf('nxndruse', 'Renderer', (r.uses || []).map(function (u) { return [String(u), RND_NAMES[u] || String(u)]; }), use, pickF('use'), rb);
       Array.prototype.forEach.call(usel.options, function (o) {
         if (o.value !== 'new' || !nwhy || r.use === 'new') return;
         o.disabled = true;
-        o.textContent = o.textContent + ' (not on this node)';
+        o.textContent = 'New (mctl-render, not on this node)';
       });
       if (rWhy) naMark(usel, rWhy);
       rr.push(btnRow({ key: 'nd-ruse', name: 'Renderer', cls: 'nx-advsel', ctl: usel }));
@@ -8312,6 +8336,7 @@
   // Inside the FireTab launcher the foot keeps clear of the launcher's own swipe edge (as the classic panel does).
   if (/NXLXLauncher\//.test(navigator.userAgent)) document.documentElement.setAttribute('data-launcher', '');
   go((location.hash || '').slice(1));
+  drawHas();                               // (from what this node said at its last load in this tab, if it said it)
   poll();
   setInterval(poll, 1000);
   setInterval(askHealth, 10000);

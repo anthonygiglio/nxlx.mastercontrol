@@ -316,7 +316,7 @@ class NextFilesTest(unittest.TestCase):
     def test_setup_has_basics_and_advanced_in_plain_view_and_its_pages(self):
         text = read("next.html")
         setup = text[text.index('id="nx-setup"'):text.index('</main>')]
-        rows = lambda part: re.findall(r'class="nx-row" id="nx(?:set|adv)-(\w+)"[^>]*>\s*<span class="nx-n"><b>([^<]+)</b>',
+        rows = lambda part: re.findall(r'class="nx-row(?: nx-wait)?" id="nx(?:set|adv)-(\w+)"[^>]*>\s*<span class="nx-n"><b(?: id="[\w-]+")?>([^<]+)</b>',
                                        setup[setup.index('id="%s"' % part):])
         basics = rows("nxbasics")[:8]
         self.assertEqual([n for _, n in basics], ["Projectors", "Presets", "Schedule", "Users and access", "Startup", "Network", "Updates", "System"])
@@ -326,7 +326,7 @@ class NextFilesTest(unittest.TestCase):
         self.assertNotIn("<details", setup)            # Advanced is not hidden or folded
         self.assertNotIn("aria-expanded", setup)
         # the pages built here are buttons; every other row is a link to that page of the classic panel, and says so
-        built = re.findall(r'<button type="button" class="nx-row" id="nxset-(\w+)" data-page="(\w+)">', setup)
+        built = re.findall(r'<button type="button" class="nx-row(?: nx-wait)?" id="nxset-(\w+)" data-page="(\w+)">', setup)
         self.assertEqual([b for b, _ in built], ["projectors", "presets", "schedule", "access", "startup", "network", "updates", "system",
                                                  "output", "mapping", "inputs", "controllers", "audio", "shaders", "others", "node"])
         self.assertTrue(all(b == p for b, p in built))

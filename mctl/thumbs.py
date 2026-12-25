@@ -43,11 +43,12 @@ The index is written at most every SAVE_SECONDS or SAVE_EVERY changes, and at `s
 then renamed over the old one. A picture on disk the index does not name (the index was lost or not yet written) is
 kept, taken back when its file is listed, and counts as a picture of a file that is not there until then.
 
-A Pi 3 makes none (`made_here`), though it now opens the new panel too (D179): what making them costs there has not
-been measured. Its 1 GB is shared with the graphics chip, and the one memory bus with the player that is playing, and
-the peaks above were measured on an x86 node only. NXLX_THUMBNAILS=on in the node's environment file
-(/etc/nxlx/nxlx.env) switches them on for a Pi 3, to measure that; NXLX_THUMBNAILS=off switches them off on any node
-(`switched_on`).
+A Pi 3, and the boards that are smaller or not known by name (pi-other: a Pi 1, a Zero, 512 MB; arm-other), make
+none (`made_here`, NOT_MEASURED), though they open the new panel too (D179): what making them costs there has not
+been measured. A Pi 3's 1 GB is shared with the graphics chip, and the one memory bus with the player that is
+playing, and the peaks above were measured on an x86 node only. NXLX_THUMBNAILS=on in the node's environment file
+(/etc/nxlx/nxlx.env) switches them on for one of those, to measure that; NXLX_THUMBNAILS=off switches them off on any
+node (`switched_on`).
 """
 import hashlib
 import json
@@ -101,11 +102,14 @@ def switched_on(env=None):
     return str(env.get("NXLX_THUMBNAILS", "on")).strip().lower() not in OFF_WORDS
 
 
+NOT_MEASURED = ("pi3", "pi-other", "arm-other")
+
+
 def made_here(board_kind, env=None):
-    """Whether this node makes thumbnails: on by default, off where switched off; on a Pi 3 only where the
-    environment says NXLX_THUMBNAILS=on (D179: the cost there is not measured yet)."""
+    """Whether this node makes thumbnails: on by default, off where switched off; on the boards of NOT_MEASURED only
+    where the environment says NXLX_THUMBNAILS=on (D179: the cost there is not measured yet)."""
     env = os.environ if env is None else env
-    if board_kind == "pi3":
+    if board_kind in NOT_MEASURED:
         return str(env.get("NXLX_THUMBNAILS", "")).strip().lower() in ON_WORDS
     return switched_on(env)
 

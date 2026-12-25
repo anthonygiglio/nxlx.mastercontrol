@@ -8,7 +8,7 @@
      its item popup (D159), Control: what needs attention, the presets and the projectors (D161), and Setup: Basics
      and Advanced, with Startup, Schedule, Updates and System built (D162); a row marked Classic opens that page of the
      classic panel for one visit. A device that is not paired gets the Connect screen (D174). The node's address opens this page by default (D178): the
-     classic panel (index.html) goes on to it unless this browser chose the classic panel or the node is a Pi 3. Every
+     classic panel (index.html) goes on to it unless this browser chose the classic panel, on every node (D179). Every
      "Classic panel" link here leads back and keeps that choice. The links work without next.js. -->
 <html lang="en">
 <head>
@@ -104,7 +104,7 @@
           <label class="nx-sl" for="nxvol"><span>Volume</span><span class="nx-range"><input type="range" id="nxvol" min="0" max="100" step="1" value="100" disabled><i class="nx-tick" id="nxvoltick" aria-hidden="true" hidden></i></span><output id="nxvolout" for="nxvol">100</output></label>
         </div>
       </div>
-      <div class="nx-seg nx-wide" id="nxmode" role="group" aria-label="Pages of Play">
+      <div class="nx-seg nx-wide nx-wait" id="nxmode" role="group" aria-label="Pages of Play">
         <button type="button" data-m="live" aria-pressed="true">Live</button>
         <button type="button" data-m="fx" aria-pressed="false">FX</button>
         <button type="button" data-m="controls" aria-pressed="false">Controls</button>
@@ -157,7 +157,7 @@
           <button type="button" data-k="clips" aria-pressed="true">Clips</button>
           <button type="button" data-k="stills" aria-pressed="false">Stills</button>
           <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
-          <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+          <button type="button" class="nx-wait" data-k="shaders" aria-pressed="false">Shaders</button>
         </div>
         <div class="nx-pair" id="nxlibacts">
           <button type="button" class="nx-btn nx-pri" id="nxlibadd">Add clips</button>
@@ -231,7 +231,7 @@
           <h2 class="nx-cap" id="nxadvcap">Advanced</h2>
           <div class="nx-rows" id="nxadvanced" role="group" aria-labelledby="nxadvcap">
             <button type="button" class="nx-row" id="nxset-output" data-page="output">
-              <span class="nx-n"><b>Output and effects</b><i id="nxsetline-output">Picture, FX files, output</i></span><span class="nx-chev">Open</span>
+              <span class="nx-n"><b id="nxsetname-output">Output and effects</b><i id="nxsetline-output">Picture, FX files, output</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-mapping" data-page="mapping">
               <span class="nx-n"><b>Mapping and graphics</b><i id="nxsetline-mapping">Surfaces, masks, text and logos</i></span><span class="nx-chev">Open</span>
@@ -245,7 +245,7 @@
             <button type="button" class="nx-row" id="nxset-audio" data-page="audio">
               <span class="nx-n"><b>Audio and tempo</b><i id="nxsetline-audio">Sound output, Audio-reactive, Link</i></span><span class="nx-chev">Open</span>
             </button>
-            <button type="button" class="nx-row" id="nxset-shaders" data-page="shaders">
+            <button type="button" class="nx-row nx-wait" id="nxset-shaders" data-page="shaders">
               <span class="nx-n"><b>Shaders and Auto</b><i>Shader files, Auto, flash limit</i></span><span class="nx-chev">Open</span>
             </button>
             <button type="button" class="nx-row" id="nxset-others" data-page="others">
@@ -735,8 +735,8 @@
     <div class="nx-seg nx-wide" id="nxpadkinds" role="group" aria-label="What the pad plays">
       <button type="button" data-k="clips" aria-pressed="true">Clips</button>
       <button type="button" data-k="stills" aria-pressed="false">Stills</button>
-      <button type="button" data-k="inputs" aria-pressed="false">Inputs</button>
-      <button type="button" data-k="shaders" aria-pressed="false">Shaders</button>
+      <button type="button" class="nx-wait" data-k="inputs" aria-pressed="false">Inputs</button>
+      <button type="button" class="nx-wait" data-k="shaders" aria-pressed="false">Shaders</button>
     </div>
     <div class="nx-padmsg" id="nxpadmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxpadlist"></div></div>
@@ -870,6 +870,7 @@
         <option value="stop">Stop</option>
         <option value="preset">Old start script</option>
       </select></label>
+      <p class="nx-note nx-warn" id="nxscvibesoff" hidden>This node cannot draw shaders, so this does nothing.</p>
       <div class="nx-opts nx-opts1" id="nxscopts">
         <label class="nx-sl nx-field" id="nxscfilerow" for="nxscfile" hidden><span>Clip</span><select id="nxscfile"></select></label>
         <label class="nx-sl nx-field" id="nxscsetrow" for="nxscset" hidden><span>Shaders</span><select id="nxscset"></select></label>
