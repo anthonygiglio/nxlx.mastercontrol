@@ -133,6 +133,16 @@
     var row = styled(document.createElement('div'), { display: 'flex', flexWrap: 'wrap', gap: '8px' });
     if (lost.length) row.appendChild(button('loadagain', 'Try again', retry));
     if (broken.length) row.appendChild(button('loadreload', 'Reload', function () { location.reload(); }));
+    // On the new panel the "Classic panel" row is in its Setup, which a page without its script never shows: the way
+    // to the classic panel is here too (D178), a plain link.
+    if (location.pathname === '/next.html') {
+      var back = styled(document.createElement('a'), { display: 'inline-flex', alignItems: 'center', minHeight: '44px', boxSizing: 'border-box', padding: '8px 20px',
+        border: '1px solid #fff', borderRadius: '8px', color: '#fff', textDecoration: 'none' });
+      back.id = 'loadclassic';
+      back.href = '/#classic';
+      back.textContent = 'Classic panel';
+      row.appendChild(back);
+    }
     // Hide takes the notice away until there is something new to say; the missing part stays missing.
     row.appendChild(styled(button('loadhide', 'Hide', function () { hidden = true; tell(); }), { background: 'transparent', color: '#fff' }));
     note.appendChild(row);

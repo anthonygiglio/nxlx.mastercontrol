@@ -9,9 +9,9 @@
 // tests/ui/panel.test.js runs check() with its own node, so CI holds it. To run only this file:
 //   node tests/ui/next-frame.js   (needs playwright and a Chromium, as tests/ui/panel.test.js)
 //
-// What is held: the classic panel is what a node opens, with or without this browser having seen the new one; its
-// Setup opens the new panel and the choice is this browser's (localStorage "mctl.panel"); the new panel's Setup
-// leads back and forgets it; four tabs in the order Play, Library, Control, Setup, Play first; the node button says
+// What is held: a browser that chose the classic panel gets it; its Setup opens the new panel and the choice is this
+// browser's (localStorage "mctl.panel"); the new panel's Setup leads back and keeps the classic panel (the default
+// itself is held by tests/ui/next-default.js, D178); four tabs in the order Play, Library, Control, Setup, Play first; the node button says
 // the node and OK or CHECK as the node's health says, and opens the Nodes list over the whole panel from the top;
 // another node is a link to its https address only when its address passes the checks; Stop and Blackout need a
 // hold and say so on a tap; Pause is Play while paused; the fade button follows the node; a device that only
@@ -81,14 +81,14 @@ async function check(o) {
     await page.mouse.up();
   };
   try {
-    // -- the classic panel is what the node opens; its Setup has the switch --
-    await page.goto(base + '/');
+    // -- a browser that chose the classic panel gets it; its Setup has the switch --
+    await page.goto(base + '/#classic');
     await page.waitForSelector('#wstp');
-    assert.strictEqual(new URL(page.url()).pathname, '/', 'a browser that never chose the new panel gets the classic one');
-    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), null);
+    assert.strictEqual(new URL(page.url()).pathname, '/', 'a browser that chose the classic panel gets it');
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), 'classic');
     await page.click('#tab-setup');
     await page.waitForSelector('#newpanel');
-    assert.strictEqual(await page.textContent('#newpanel'), 'New panel (preview)');
+    assert.strictEqual(await page.textContent('#newpanel'), 'New panel');
     await Promise.all([page.waitForURL(onNext), page.click('#newpanel')]);
     await page.waitForFunction(() => window.mctlNext === true && document.getElementById('nxstatus').textContent === 'Ready.', null, { timeout: 8000 });
     assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), 'next', 'the choice is kept in this browser');
@@ -119,16 +119,17 @@ async function check(o) {
     {
       const other = await browser.newContext({ viewport: { width: 390, height: 844 } });
       await other.addCookies(cookies);
+      await other.addInitScript(() => { try { localStorage.setItem('mctl.panel', 'classic'); } catch (e) { /* none */ } });
       const pg = await other.newPage();
       watch(pg, 'another browser');
       await pg.goto(base + '/');
       await pg.waitForSelector('#wstp');
-      assert.strictEqual(new URL(pg.url()).pathname, '/', 'another browser of the same device still gets the classic panel');
+      assert.strictEqual(new URL(pg.url()).pathname, '/', 'another browser of the same device that chose the classic panel still gets it');
       await other.close();
     }
 
     // -- the tabs switch the screen, and nothing else moves --
-    for (const [tab, name, line] of [['library', 'Library', null], ['control', 'Control', null], ['setup', 'Setup', /preview of the new panel/], ['play', 'Play', null]]) {
+    for (const [tab, name, line] of [['library', 'Library', null], ['control', 'Control', null], ['setup', 'Setup', /^A row marked Classic opens that page in the classic panel\.$/], ['play', 'Play', null]]) {
       await page.click('#nxtab-' + tab);
       assert.strictEqual(await page.textContent('#nxname'), name);
       assert.strictEqual(await page.getAttribute('#nx', 'data-area'), tab);
@@ -391,24 +392,24 @@ async function check(o) {
     }
     await page.setViewportSize({ width: 390, height: 844 });
 
-    // -- back to the classic panel, from Setup; the choice is forgotten --
+    // -- back to the classic panel, from Setup; the choice of it is kept --
     await page.click('#nxtab-setup');
     assert.strictEqual((await page.textContent('#nxclassic b')), 'Classic panel');
     await Promise.all([page.waitForURL(onClassic), page.click('#nxclassic')]);
     await page.waitForSelector('#wstp');
-    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), null, 'the choice is forgotten');
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), 'classic', 'the choice of the classic panel is kept');
     assert.strictEqual(new URL(page.url()).hash, '', 'the mark in the address is taken out');
     await page.reload();
     await page.waitForSelector('#wstp');
     assert.strictEqual(new URL(page.url()).pathname, '/', 'the classic panel stays after a reload');
-    // the link alone is enough (a new panel whose script did not start): /#classic forgets a kept choice
+    // the link alone is enough (a new panel whose script did not start): /#classic keeps the classic panel
     await page.evaluate(() => localStorage.setItem('mctl.panel', 'next'));
     await page.goto(base + '/next.html');
     await page.waitForFunction(() => window.mctlNext === true);
     await page.evaluate(() => localStorage.setItem('mctl.panel', 'next'));
     await page.goto(base + '/#classic');
     await page.waitForSelector('#wstp');
-    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), null, '/#classic forgets the choice by itself');
+    assert.strictEqual(await page.evaluate(() => localStorage.getItem('mctl.panel')), 'classic', '/#classic keeps the classic panel by itself');
     // a node without the new page (a release put back) opens the classic panel even with the choice kept
     await page.evaluate(() => localStorage.setItem('mctl.panel', 'next'));
     const gone = (route) => route.fulfill({ status: 404, json: { error: 'not found' } });

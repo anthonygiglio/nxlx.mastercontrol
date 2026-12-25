@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The new panel (D155). It is a preview beside the classic panel (app.js), which stays the default: the frame (the
+// The new panel (D155). The node's address opens it by default, the classic panel (app.js) on a Pi 3 or where a
+// browser chose it (D178): the frame (the
 // place bar with the node button, one status line, four tabs, Play, Library, Control and Setup, and the transport
 // strip), Play's Live page (the Now panel with More, banks of 16 pads, the source selector of a pad; D156, D158),
 // Play's FX page (the slots, their popup and the Strobe; D160), Play's Controls page (the controls of the shader that
@@ -59,7 +60,7 @@
 (function () {
   'use strict';
 
-  var PANEL_KEY = 'mctl.panel';             // this browser's choice of panel: "next" while the new one is wanted (D155)
+  var PANEL_KEY = 'mctl.panel';             // this browser's choice of panel: "classic", "next" or none for the default (D178)
   var NODES_KEY = 'mctl.nodes.opened';      // the nodes this device opened before, shared with the classic panel
   var NODES_KEPT = 32;
   var HOLD_MS = 450;                        // how long Stop and Blackout are held
@@ -144,6 +145,8 @@
   function api(method, path, body, ms, keep) {
     // (on the Connect screen only the way in is asked; the timers of the panel ask nothing until it is paired)
     if (S.connect && path !== '/api/hello' && path !== '/api/pair' && !/^\/api\/access\/ask(\/wait|\/cancel)?$/.test(path)) return Promise.resolve({ ok: false, status: 401, data: {} });
+    // (refused for the secure connection: nothing more is asked until the page is loaded again)
+    if (S.secure) return Promise.resolve({ ok: false, status: 403, data: {} });
     var opts = { method: method, credentials: 'same-origin', headers: {} }, late = null;
     asked++;
     var counted = !(method === 'GET' && path === '/api/status'), done = false;
@@ -169,6 +172,8 @@
         // replaced, and the node button gets its word back
         if (S.away) { S.away = false; S.backAt = ++heard; if (S.msg === AWAY || S.msg === NO_NODE) say('Connected again.'); draw(); }
         if (r.status === 401) notPaired();
+        // owner access only over the secure connection (D79): at the first status or later, when it is switched on
+        if (r.status === 403 && path !== '/api/pair' && data && typeof data === 'object' && 'https' in data) secureOnly(data);
         return { ok: r.ok, status: r.status, data: data || {} };
       });
     }, function () {
@@ -276,7 +281,7 @@
   // is made when that one has answered, so an older answer never lands after a newer one.
   var polling = false, pollAgain = false, pollSaid = '';
   function poll() {
-    if (document.visibilityState === 'hidden' || S.leaving || S.connect) return Promise.resolve();
+    if (document.visibilityState === 'hidden' || S.leaving || S.connect || S.secure) return Promise.resolve();
     if (polling) { pollAgain = true; return Promise.resolve(); }
     polling = true;
     var mine = asked + 1;                  // the number api() gives this request
@@ -467,12 +472,12 @@
   if (railAt) { if (railAt.addEventListener) railAt.addEventListener('change', railPlace); else if (railAt.addListener) railAt.addListener(railPlace); }
 
   // ---- back to the classic panel ----------------------------------------------
-  // Every "Classic panel" control is a link to /#classic: the classic panel forgets the choice when it is opened
-  // that way, so the way back works even if this file did not start. Here the choice is forgotten at the press too.
+  // Every "Classic panel" control is a link to /#classic: the classic panel keeps the choice of itself when it is
+  // opened that way, so the way back works even if this file did not start (D178). Here it is kept at the press too.
   document.addEventListener('click', function (e) {
     var a = e.target.closest ? e.target.closest('[data-classic]') : null;
     if (!a) return;
-    try { localStorage.removeItem(PANEL_KEY); } catch (err) { /* storage blocked: the link's own address does it */ }
+    try { localStorage.setItem(PANEL_KEY, 'classic'); } catch (err) { /* storage blocked: the link's own address does it */ }
   });
 
   // ---- the transport strip ------------------------------------------------------
@@ -7934,7 +7939,30 @@
       else $('nxlockedclose').focus();
     } else $('nxlockedopen').focus();
   }
+  // An Owner device refused while owner access is only over the secure connection (D79: this page is on http://, or the
+  // device was paired over http://): the node's words and a link to its https:// address in the Connect frame, and
+  // nothing of the panel under it. Try again loads the page again (the setting may have been switched off).
+  function secureOnly(d) {
+    if (S.secure || S.leaving) return;
+    S.secure = true;
+    hSheets().forEach(function (s) { s.hidden = true; });
+    root.setAttribute('data-connect', '');
+    root.setAttribute('data-area', 'connect');
+    document.documentElement.setAttribute('data-area', 'connect');
+    setText($('nxname'), 'Secure address');
+    setText($('nxcnode'), hostWord());
+    $('nxcnode').hidden = false;
+    $('nxconnect').hidden = true;
+    $('nxsecure').hidden = false;
+    areaColour();
+    setText($('nxsecuremsg'), sentence(d.error || 'Owner access is only over the secure connection') + '.');
+    var link = httpsOf(d.https), a = $('nxsecurelink');
+    if (link) { a.href = link.href; setText(a, 'Open ' + link.href); a.hidden = false; }
+    else { a.removeAttribute('href'); a.hidden = true; }
+    $('nxsecureagain').onclick = function () { location.reload(); };
+  }
   function showConnect() {
+    if (S.secure) return;
     S.connect = true;
     hSheets().forEach(function (s) { s.hidden = true; });
     root.setAttribute('data-connect', '');

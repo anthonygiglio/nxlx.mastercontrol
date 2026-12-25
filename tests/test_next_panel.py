@@ -6,8 +6,8 @@ The page (mctl/web/next.html) is held to what the classic page is held to (tests
 every other script named with what it leaves, nothing written into the page that its policy would refuse. The script
 never writes markup and asks the node only for routes the node has; the style sheet takes every colour from the
 theme. The node serves the page to anybody, as it serves the classic one, with the look in use and the same policy,
-and the classic page stays what the node's address answers with. The switch between the two is held in a browser
-by tests/ui/next-frame.js."""
+and the classic page stays what the node's address answers with: its script goes on to the new page by default (D178),
+before it draws anything. The switch between the two is held in a browser by tests/ui/next-frame.js."""
 import os
 import re
 import unittest
@@ -53,14 +53,49 @@ class NextFilesTest(unittest.TestCase):
                          [("play", "play", "Play"), ("library", "library", "Library"), ("control", "control", "Control"), ("setup", "setup", "Setup")])
         self.assertEqual(re.findall(r'aria-selected="true"', text), ['aria-selected="true"'])       # one tab is open, the first
         self.assertEqual(re.findall(r'<button type="button" class="nx-hold[^"]*" id="(\w+)"', text), ["nxstop", "nxpause", "nxfade", "nxblack"])
-        # the way back is a link that needs no script: the classic panel forgets the choice at #classic. Setup has it,
-        # and so has every screen that is not built yet (Play is built: D156 to D158; the Library: D159; Control: D161)
+        # the way back is a link that needs no script: the classic panel keeps the choice of itself at #classic (D178).
+        # Setup has it (Play is built: D156 to D158; the Library: D159; Control: D161)
         self.assertEqual(len(re.findall(r'href="/#classic" data-classic', text)), 1)
-        self.assertIn("location.hash === '#classic'", read("app.js"))
+        self.assertIn("var chose = location.hash === '#classic';", read("app.js"))
         # a page of Setup that is not built here opens the classic page for one visit, and keeps the choice (D162)
         self.assertNotRegex(text, r'href="/#classic=[^"]*" data-classic')
         self.assertIn("var visit = /^#classic=([a-z]+(?:\\/[a-z]+)?)$/.exec(location.hash);", read("app.js"))
-        self.assertIn("(visit ? Promise.resolve(false) : nextPanelWanted())", read("app.js"))
+        self.assertIn("(visit || chose ? Promise.resolve(false) : nextPanelWanted('', r.data && r.data.system && r.data.system.board))", read("app.js"))
+
+    def test_the_new_panel_is_the_default_but_on_a_pi_3_and_the_choice_has_two_values(self):
+        app, nxt = read("app.js"), read("next.js")
+        # one stored choice: "classic", "next", or nothing (any other value counts as nothing) for the node's default
+        self.assertIn("return v === 'classic' || v === 'next' ? v : null;", app)
+        self.assertIn("var want = choice === 'next' || (!choice && board !== 'pi3');", app)
+        # /#classic and the new panel's links keep "classic"; the classic Setup card keeps "next"; nothing removes it
+        self.assertIn("localStorage.setItem(PANEL_KEY, 'classic')", app)
+        self.assertIn("localStorage.setItem(PANEL_KEY, 'next')", app)
+        self.assertIn("localStorage.setItem(PANEL_KEY, 'classic')", nxt)
+        self.assertNotIn("removeItem(PANEL_KEY)", app + nxt)
+        # the board comes from the status on a paired device and from hello on one that is not; support through the
+        # tunnel that is not signed in stays here, with its Remote support screen
+        self.assertIn("(S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board))", app)
+        # a node without the new page (an older release after a rollback) answers the HEAD with 404: classic
+        self.assertIn("fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' })", app)
+        self.assertIn("if (!r || !r.ok) return false;", app)
+        # the card in the classic Setup is "New panel", no longer a preview; the new panel's way back stays "Classic panel"
+        self.assertIn("h('h2', { text: 'New panel' })", app)
+        self.assertIn("id: 'newpanel', text: 'New panel',", app)
+        self.assertNotIn("(preview)", app)
+        self.assertIn("<b>Classic panel</b>", read("next.html"))
+        self.assertNotIn("preview of the new panel", read("next.html"))
+
+    def test_an_owner_refused_for_the_secure_connection_gets_its_own_screen(self):
+        page, nxt = read("next.html"), read("next.js")
+        # the 403 of the https-only gate (D79), with its https field, at any time: the screen in the Connect frame
+        self.assertIn('<section class="nx-connect" id="nxsecure" aria-labelledby="nxname" hidden>', page)
+        self.assertIn("if (r.status === 403 && path !== '/api/pair' && data && typeof data === 'object' && 'https' in data) secureOnly(data);", nxt)
+        # a link only for an https:// address
+        self.assertIn("var link = httpsOf(d.https), a = $('nxsecurelink');", nxt)
+        # the classic page says its https notice only once it stays (D178)
+        self.assertIn("if (r.status === 403 && data && data.https && !S.booting) httpsNotice(data);", read("app.js"))
+        # the new panel without its script: load.js's notice has the way to the classic panel
+        self.assertIn("back.href = '/#classic';", read("load.js"))
 
     def test_the_script_never_writes_markup_and_says_it_started_last(self):
         text = code(read("next.js"))
@@ -314,7 +349,7 @@ class NextFilesTest(unittest.TestCase):
         for p in ("startup", "schedule", "updates", "system", "projectors", "presets", "access", "network", "output", "audio", "shaders",
                   "inputs", "controllers", "node", "mapping", "others"):
             self.assertRegex(setup, r'<div class="nx-pg" id="nxpg-%s" hidden>' % p)
-        # the note about the preview stands on the list only, not under a page
+        # the note stands on the list only, not under a page
         self.assertEqual(setup.count('id="nxsetnote"'), 1)
         self.assertLess(setup.index('id="nxsetlist"'), setup.index('id="nxsetnote"'))
         self.assertLess(setup.index('id="nxsetnote"'), setup.index('id="nxsetpage"'))
