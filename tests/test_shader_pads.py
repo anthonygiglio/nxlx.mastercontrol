@@ -358,6 +358,101 @@ class Tapped(PadBase):
             self.assertEqual(levels, sorted(levels), "%s: the picture showed and then dropped: %s" % (how, levels))
             self.assertLess(len(levels), 40, "%s: the Fade in's own steps went on: %s" % (how, levels))
 
+    def slow_loads(self, seconds=0.3):
+        for name in ("play_source", "play"):
+            def slow(*a, real=getattr(self.player, name), **k):
+                time.sleep(seconds)
+                return real(*a, **k)
+            setattr(self.player, name, slow)
+
+    def fresh(self, duration=1.0):
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": duration}
+        self.api.mix.update(blackout=False, opacity=100)
+        self.stopped()
+
+    def test_a_newer_wish_for_the_level_during_a_slow_load_from_stopped_stands(self):
+        # the second review: a Blackout, the Opacity slider, a Stop or a Fade out between the level of 0 and the rise
+        self.slow_loads()
+        for label, wish, level, fade in (("Blackout", lambda: self.api.blackout({"on": True}, None, "t"), 0.0, None),
+                                         ("the Opacity slider", lambda: self.api.control({"action": "opacity", "value": 40}, None, "t"), 40.0, None),
+                                         ("Stop", lambda: self.api.control({"action": "stop"}, None, "t"), 100.0, None),
+                                         ("Fade out", lambda: self.api.fadeout({"seconds": 0.1}, None, "t"), 0.0, "out")):
+            self.fresh()
+            tapped = threading.Thread(target=lambda: self.api.play({"file": "a.mp4"}, None, "t"))
+            tapped.start()
+            time.sleep(0.1)                                             # the level is at 0, the clip is still loading
+            self.assertEqual(self.player.level, 0.0, label)
+            wish()
+            tapped.join(5)
+            time.sleep(0.4)
+            self.assertAlmostEqual(self.player.level, level, delta=0.5, msg=label)
+            self.assertEqual(self.api.fader.label, fade, label)
+
+    def test_stop_and_blackout_during_the_rise(self):
+        self.fresh(2.0)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertTrue(self.wait(lambda: 5 < self.player.level < 60))
+        self.api.blackout({"on": True}, None, "t")
+        time.sleep(0.2)
+        self.assertEqual((self.player.level, self.api.fader.label), (0.0, None), "the rise went on under Blackout")
+        self.api.blackout({"on": False}, None, "t")
+        self.assertEqual(self.player.level, 100.0)
+        self.fresh(2.0)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertTrue(self.wait(lambda: 5 < self.player.level < 60))
+        self.api.control({"action": "stop"}, None, "t")
+        time.sleep(0.2)
+        self.assertEqual((self.player.level, self.api.fader.label, self.player.path), (100.0, None, None))
+
+    def test_two_quick_taps_from_stopped_rise_once_without_a_jump(self):
+        self.fresh()
+        n = len(self.player.calls)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.api.play({"file": "b.mov"}, None, "t")
+        self.assertTrue(self.wait(lambda: self.player.level == 100.0, 4))
+        levels = self.levels_since(n)
+        self.assertEqual(levels[0], 0, levels)
+        self.assertEqual(levels, sorted(levels), levels)
+        self.assertTrue(self.player.path.endswith("b.mov"))
+
+    def test_a_list_and_a_shader_over_the_rise_leave_it_running(self):
+        self.give()
+        self.fresh(2.0)
+        n = len(self.player.calls)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertTrue(self.wait(lambda: 5 < self.player.level < 40))
+        self.api._start_list([os.path.join(self.media, "b.mov")], "loop", False)
+        self.assertLess(self.player.level, 100.0, "the list set the level to full under the rise")
+        self.tap()
+        self.assertLess(self.player.level, 100.0, "the shader set the level to full under the rise")
+        self.assertEqual(self.api.fader.label, "in")
+        self.assertTrue(self.wait(lambda: self.player.level == 100.0, 4))
+        levels = self.levels_since(n)
+        self.assertEqual(levels, sorted(levels), levels)
+
+    def test_a_start_after_the_rise_has_ended_sets_the_level_as_before(self):
+        self.fresh(0.3)
+        self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertTrue(self.wait(lambda: self.player.level == 100.0 and self.api.fader.label is None, 3))
+        self.api.control({"action": "opacity", "value": 60}, None, "t")
+        n = len(self.player.calls)
+        self.settings.data["mix"] = {"transition": "cut", "duration": 0.3}
+        self.api.play({"file": "b.mov"}, None, "t")
+        self.assertEqual(self.levels_since(n), [153])
+
+    def test_a_list_from_stopped_with_a_fade_in_running(self):
+        self.slow_loads(0.25)
+        self.fresh()
+        self.api.fadein({"seconds": 5}, None, "t")
+        self.assertTrue(self.wait(lambda: self.api.fader.label == "in" and self.player.level > 2))
+        n = len(self.player.calls)
+        self.api._start_list([os.path.join(self.media, "a.mp4"), os.path.join(self.media, "b.mov")], "loop", False)
+        self.assertTrue(self.wait(lambda: self.player.level == 100.0, 4))
+        levels = self.levels_since(n)
+        self.assertEqual(levels[0], 0, levels)
+        self.assertEqual(levels, sorted(levels), "the picture showed and then dropped: %s" % levels)
+        self.assertLess(len(levels), 40, levels)
+
     def test_the_fade_button_during_the_rise_turns_round_from_where_the_level_is(self):
         # C of the review: the rise had no label, so the Fade button went down from the Mix opacity (full first)
         self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 2.0}

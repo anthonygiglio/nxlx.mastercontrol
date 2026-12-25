@@ -198,9 +198,18 @@ class Fader:
         with self._lock:
             return token is not None and token == self._token
 
-    def ramp(self, start, end, seconds, then=None, label=None, cancelled=None):
+    def hold(self, token, label, at):
+        """While nobody has taken the fader since `token`: say it is doing `label` at `at` percent, with no ramp of
+        its own. A live source's wait for its first frame is a fade in at 0 this way (D173 addendum), so the one fade
+        button judges it as it judges a rise."""
+        with self._lock:
+            if token is not None and token == self._token:
+                self.label, self.at = label, at
+
+    def ramp(self, start, end, seconds, then=None, label=None, cancelled=None, missed=None):
         """`then` is called when the ramp has run to its end, `cancelled` when something else took the fader first
-        (within a step). A play that dips hangs its clip on both: the clip must load either way (D71). Both are
+        (within a step). A play that dips hangs its clip on both: the clip must load either way (D71). `missed` is
+        called when the ramp ran to its end but its last write did not land (the apply said False). All are
         called with no lock held. Returns the ramp's token (see `current`)."""
         with self._lock:
             self._token += 1
@@ -211,12 +220,13 @@ class Fader:
         began = self._clock()
 
         def run():
+            wrote = None
             for i in range(1, steps + 1):
                 with self.stepping:
                     with self._lock:
                         live = token == self._token
                     if live:
-                        self._apply(start + (end - start) * i / steps)
+                        wrote = self._apply(start + (end - start) * i / steps)
                         with self._lock:
                             if token == self._token:
                                 self.at = start + (end - start) * i / steps
@@ -231,6 +241,8 @@ class Fader:
                     self.label = None
             if over:
                 return cancelled() if cancelled else None
+            if missed and wrote is False:
+                missed()
             if then:
                 then()
         threading.Thread(target=run, daemon=True).start()
@@ -402,9 +414,35 @@ class Api:
         with self._levels():
             if getattr(self.fader, "label", None) == "out" or (mark is not None and not self.fader.current(mark)):
                 return False
-            self.fader.cancel()
-            self._apply_opacity(0 if self.mix["blackout"] else self.mix["opacity"])
-            return True
+            token = self.fader.cancel()
+            landed = self._apply_opacity(0 if self.mix["blackout"] else self.mix["opacity"])
+        if landed is False:
+            self._level_again(token)
+        return True
+
+    LEVEL_RETRY = 0.5               # seconds between tries of a level that did not land
+    LEVEL_RETRY_FOR = 30.0          # and for how long
+
+    def _level_again(self, token):
+        """A level that did not land (the player stalled for one timeout: mctl.player raised and _apply_opacity said
+        False). Since D173 darkens before a start, a lost give-back or a lost last step of a rise would leave the
+        screen at 0 until the next wish for a level. So it is written again every LEVEL_RETRY seconds, for up to
+        LEVEL_RETRY_FOR, on a thread of its own, until it lands or somebody takes the fader since `token` (then that
+        newer wish stands). No lock is held while it waits; each try is one write under `_levels`."""
+        current = getattr(self.fader, "current", None)
+        if current is None or token is None:
+            return
+
+        def again():
+            until = time.monotonic() + self.LEVEL_RETRY_FOR
+            while time.monotonic() < until:
+                time.sleep(self.LEVEL_RETRY)
+                with self._levels():
+                    if not current(token) or getattr(self.fader, "label", None) == "out":
+                        return
+                    if self._apply_opacity(0 if self.mix["blackout"] else self.mix["opacity"]) is not False:
+                        return
+        threading.Thread(target=again, name="level-again", daemon=True).start()
 
     def _stop_screen(self, clear=None):
         """Stop: the newest wish and the clearing of the screen as one step (see _as_newest), with the fader taken
@@ -561,7 +599,9 @@ class Api:
             # the renderer still draws what an earlier process put there (nothing takes the chains off at start). A clip
             # that plays there, or a generator in a source's first slot. Any doubt: not empty (the old cut).
             try:
-                rows = player.sources_state()
+                # asked directly: sources_state() stands in a row of Source 1 alone when the renderer does not answer,
+                # which here would read as "nothing on Source 2"
+                rows = player.ipc.request("get_property", "mctl-sources")
                 shaders = player.ipc.request("get_property", "mctl-shaders")
                 if not isinstance(rows, list) or not isinstance(shaders, list):
                     return False
@@ -618,7 +658,60 @@ class Api:
         """(under `_levels`) The rise of a picture that came onto an empty screen (D173): from 0 to the Mix opacity over
         `seconds`, labelled "in" as a Fade in is, so the one fade button turns round from where the level is."""
         self._apply_opacity(0)
-        self._black_rise = self.fader.ramp(0, self.mix["opacity"], seconds, label="in")
+        rise = [None]
+        self._black_rise = rise[0] = self.fader.ramp(0, self.mix["opacity"], seconds, label="in",
+                                                     missed=lambda: self._level_again(rise[0]))
+
+    FIRST_FRAME_WAIT = transitions_mod.FIRST_FRAME     # seconds a live source's rise from black waits for its first frame at most
+
+    def _drawn(self):
+        """True once the player draws a picture of what it was given (its first frame), or when it cannot say (then the
+        rise is not held back), or when it has gone idle (the source ended: the level comes back). False while it still
+        opens or waits for a pipe (`seeking` true, or `time-pos` unavailable and not idle): the signals D71's still waits on
+        (Transitions._first_frame), read more leniently, since here a wrong "not yet" only holds a level back."""
+        ipc = self.player.ipc
+        try:
+            t = ipc.request("get_property", "time-pos")
+            if isinstance(t, (int, float)) and not isinstance(t, bool):
+                return ipc.request("get_property", "seeking") is not True
+        except PlayerError as e:
+            if "unavailable" not in str(e):
+                return True
+        try:
+            return ipc.request("get_property", "idle-active") is not False
+        except PlayerError:
+            return True
+
+    def _live_rise(self, token, black, mark):
+        """After a live source was loaded (a stream, the capture input, an NDI source): the level as the one rule has
+        it, and onto an empty screen (`token` from `_darken`, D173) the rise from black, begun when the player draws
+        the source's first frame (at most FIRST_FRAME_WAIT seconds later) on a thread of its own, so the call answers
+        at once. A wish for the level made meanwhile (Blackout, the Opacity slider, a fade, a Stop) has taken the
+        fader and stands: the rise is then not begun. While it waits the fader says "in" at 0, so the one fade button
+        reads the screen as coming up from black and turns it into a fade out from 0: the screen stays dark, and the
+        rise is not begun. Whatever goes wrong on the thread, the level is given back (`_level_back`), never left at 0."""
+        if token is None:
+            self._show_level(mark)
+            return
+        hold = getattr(self.fader, "hold", None)
+        if hold is not None:
+            hold(token, "in", 0)
+
+        def later():
+            try:
+                until = time.monotonic() + self.FIRST_FRAME_WAIT
+                while time.monotonic() < until and getattr(self.fader, "current", lambda t: True)(token):
+                    try:
+                        if self._drawn():
+                            break
+                    except Exception:
+                        break
+                    time.sleep(0.05)
+                self._show_level(token, black=black)
+            except BaseException:
+                self._level_back(token)
+                raise
+        threading.Thread(target=later, name="live-rise", daemon=True).start()
 
     def _rising(self):
         """True while the last rise from black runs and nobody has taken the fader since."""
@@ -2622,8 +2715,15 @@ class Api:
         if not match:
             raise ApiError(404, "no such stream")
         mark = self._level_mark()
-        self._as_newest("another play", self.player.play, [match[0]["url"]], False, None, False, self.spawn)
-        self._show_level(mark)
+        black = self._black_start()          # from stopped with a timed transition: it fades in from black (D173 addendum)
+        token = self._darken(mark) if black is not None else None
+        try:
+            self._as_newest("another play", self.player.play, [match[0]["url"]], False, None, False, self.spawn)
+        except BaseException:
+            if token is not None:
+                self._level_back(token)
+            raise
+        self._live_rise(token, black, mark)
         self._started_playing(live=True)
         return {"playing": match[0]["name"]}
 
@@ -5475,14 +5575,18 @@ class Api:
         `again` is the entry being shown when the helper asks for it to be loaded again (a sender changed size):
         it is dropped if something else was played meanwhile.
 
-        A live source is cut to: no crossfade brings it in (as with the capture input and a stream, the player
-        is told to read the pipe and any transition on its way is ended by _as_newest). A clip that follows it
+        Over a picture a live source is cut to: no crossfade brings it in (as with the capture input and a stream, the
+        player is told to read the pipe and any transition on its way is ended by _as_newest). From stopped with a
+        timed transition it comes up from black from its first frame (D173 addendum, `_live_rise`). A clip that follows it
         may crossfade from it: the still is taken of whatever is on the screen (mctl/transitions.py), and where the
         player cannot copy the picture (seen on a Pi 4 with a still NDI source: NDI_NO_SNAPSHOT) the clip is cut to."""
         from . import ndi as ndi_mod
         self._need_ndi()
         sid = body.get("ndi")
         mark = self._level_mark()
+        # From stopped with a timed transition it fades in from black (D173 addendum). Asked of the screen at the tap:
+        # a switch from another source lets go of the pipe below, and that black is not "stopped" (a cut, as before).
+        black = self._black_start() if again is None else None
         with self.ndi.lock:                # open, load and note as one step: a double tap cannot cross two sources
             if again is not None and self.ndi.current is not again:
                 return {"playing": None}
@@ -5555,6 +5659,7 @@ class Api:
             # stands: the source is let go and the screen is not touched. The look at both and the loading are one
             # step under the player's lock (`ready` in _as_newest), the lock every change of what plays takes.
             failed = [None]
+            dark = [None, None]              # (token, seconds) once the level was put to 0 for a rise from black (D173 addendum)
             # Matroska only when the owner wants sound AND the helper says the pipe carries it: what the helper
             # answers never widens, by itself, what the player will parse.
             with_sound = p.get("container") == "matroska" and self.ndi.sound_wanted()
@@ -5569,6 +5674,8 @@ class Api:
                     return False
                 self.ndi.current = {"id": p["id"], "name": p["name"]}
                 self._ndi_loading.on = True      # this load must not cancel its own ticket (_player_call)
+                if black is not None:            # the level to 0 at the load, under the player's lock (D173 addendum)
+                    dark[0], dark[1] = self._darken(mark), black
                 return True
 
             # The owner's delay of the sound against the picture (D87), for the stream with sound only, and only
@@ -5584,8 +5691,14 @@ class Api:
             except ApiError as e:
                 failed[0] = e
                 loaded = False
+            except BaseException:
+                if dark[0] is not None:
+                    self._level_back(dark[0])     # never left dark, whatever ended the load
+                raise
             finally:
                 self._ndi_loading.on = False
+            if dark[0] is not None and (failed[0] is not None or not loaded):
+                self._level_back(dark[0])         # never left dark for a source that did not start
             if failed[0] is not None:
                 # the page keeps why, also when it was the watch that asked, and also for a first press (nothing
                 # was "current" yet for stop to name)
@@ -5598,7 +5711,7 @@ class Api:
                 if again is not None:
                     return {"playing": None}
                 raise ApiError(409, self.NDI_OVERTAKEN)
-        self._show_level(mark)              # connecting took seconds: a Fade out made meanwhile stands
+        self._live_rise(dark[0], dark[1], mark)     # connecting took seconds: a Fade out made meanwhile stands
         self._started_playing(ndi=True)
         return {"playing": "ndi", "name": p["name"], "width": p["width"], "height": p["height"], "fps": p["fps"],
                 "sound": bool(with_sound)}
@@ -6246,21 +6359,28 @@ class Api:
             raise bad("capture must be an object")
         mode = spec.get("mode", "720p30")
         mark = self._level_mark()
+        black = self._black_start()          # from stopped with a timed transition: it fades in from black (D173 addendum)
         with self.capture.lock:            # prepare, load and start as one step: a double tap cannot leak a helper
             try:
                 w, h, fps = self.capture.prepare(spec.get("device"), mode)
             except capture_mod.CaptureError as e:
                 raise bad(str(e))
+            token = self._darken(mark) if black is not None else None
             try:
-                self._as_newest("another play", self.player.play_pipe, self.capture.fifo, w, h, fps)
-            except ApiError:
-                self.capture.stop()
+                try:
+                    self._as_newest("another play", self.player.play_pipe, self.capture.fifo, w, h, fps)
+                except ApiError:
+                    self.capture.stop()
+                    raise
+                try:
+                    self.capture.start(spec["device"], mode)
+                except capture_mod.CaptureError as e:
+                    raise ApiError(409, str(e))
+            except BaseException:
+                if token is not None:
+                    self._level_back(token)     # never left dark for a live input that did not start
                 raise
-            try:
-                self.capture.start(spec["device"], mode)
-            except capture_mod.CaptureError as e:
-                raise ApiError(409, str(e))
-        self._show_level(mark)              # the helper's start takes a second or more: a Fade out made meanwhile stands
+        self._live_rise(token, black, mark)  # the helper's start takes a second or more: a Fade out made meanwhile stands
         self._started_playing(capture=True)
         return {"playing": "capture", "device": spec["device"], "mode": mode}
 

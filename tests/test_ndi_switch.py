@@ -237,6 +237,21 @@ class SwitchApiTest(T.NdiApiTest):
         self.assertEqual(seen, [(True, True)])                       # the new source was waiting, and the old stream was kept for the player
         self.assertEqual(self.api.ndi.current["id"], other)
 
+    def test_a_switch_from_another_source_is_not_taken_for_stopped(self):
+        # D173 addendum: the pipe is let go of on a switch, and that moment of black is not a start from stopped
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        reader = self.playing_a()
+        self.assertTrue(wait(lambda: self.api.fader.label is None))
+        self.player.running = True                     # the pipe plays now (the fake player does not say so by itself)
+        levels = lambda: [c[1] for c in self.player.calls if c[0] == "opacity"]
+        n = len(levels())
+        self.player.release_pipe = lambda path: reader.leave() or True
+        other = ndi.source_id("MAD (Out)", "192.168.0.21")
+        threading.Thread(target=lambda: wait(lambda: self.lib.closed >= 1) and self.lib.frames.put(frame(64, 16)), daemon=True).start()
+        self.assertEqual(self.call("POST", "/api/play", {"ndi": other}, token=self.full)[0], 200)
+        time.sleep(0.2)
+        self.assertNotIn(0, levels()[n:], levels())
+
     def test_a_press_that_fails_to_open_has_the_player_let_go_and_the_page_says_why(self):
         reader = self.playing_a()
         released = []
