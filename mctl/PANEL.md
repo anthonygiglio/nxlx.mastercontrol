@@ -129,7 +129,7 @@ Built once by `render()` and `chrome()` in `app.js`:
   (`#mv`, 0.25x to 2.00x, sent while dragging, at most every 80 ms; "1.00x · live" and held while a live source plays);
   Loop (on or off); Previous and Next (enabled only with a playlist of two or more); back 10 s and forward 10 s; Fade (the
   one fade button of D75: "Fade out", then "Fade in"; flashes while the picture goes down and while it is black from a
-  fade, or stands inverted with a dashed edge for reduced motion); Pause (Play while paused, and while nothing is loaded after a Stop, when it starts the last clip again from its start, read from the status's `loaded` and `replay`; with nothing on the screen and nothing to play again it cannot be pressed; it was Freeze until 2026-11-11). What it plays again is the last play of Source 1, whoever started it (a pad, the schedule, autostart); a clip deleted since is refused again each time until another is played. Stop; Blackout (Show
+  fade, or stands inverted with a dashed edge for reduced motion); Pause (Play while paused, and while nothing is loaded after a Stop, when it starts the last clip again from its start, read from the status's `loaded` and `replay`; with nothing on the screen and nothing to play again it cannot be pressed; it was Freeze until 2026-11-11). Pause holds Source 1 still, a clip and a shader alike: a shader's time stands on the New renderer as on classic, an effect over it stands too, and Play goes on from where it stood (D175). Every new start on Source 1 plays, never paused: a pad, the Shaders page, Auto's next shader, a list, a clip. What it plays again is the last play of Source 1, whoever started it (a pad, the schedule, autostart); a clip deleted since is refused again each time until another is played. Stop; Blackout (Show
   while on, flashing). All go to `POST /api/control` except Fade (`/api/fade`) and Blackout (`/api/blackout`). Enabled
   for Operator and up; a Guest with open controls gets Previous, Next, Stop and Blackout only; a watching device gets
   none. The strip is built once and kept across redraws, so a finger on a slider is never cut off.
@@ -701,8 +701,52 @@ Setup:
   PIN: it is not sent before hello has answered, nor over http:// in that case (the line gives the address). A 6
   digit PIN typed by hand over http:// in that case reaches the node, which refuses it and makes a new one (D79 kept:
   the PIN that crossed the network in the clear is dead); the line says so with the address. After a pairing the
-  typed code and recovery code are cleared. Through the support tunnel the page goes to the classic panel's Remote support. There is no "Ask
-  to join" yet.
+  typed code and recovery code are cleared. Through the support tunnel the page goes to the classic panel's Remote support.
+- **Ask to join** (D176): under Connect and its line, "or" and **Ask to join** (`#nxcaskbox`, `#nxaskgo`), with the
+  Device name above. Its room is kept (`visibility: hidden`, `data-off`) until hello says the node offers it
+  (`ask: true`: the Owner's switch is on, requests are not stopped for a while, and the page is not on the support tunnel), so nothing moves. Tapping it
+  asks the node (POST `/api/access/ask {name, tz}`), which answers with a two digit number and a long request secret.
+  The page keeps the secret in a variable only (never in the address, storage or the page) and, in the place of the
+  form (`#nxcwait`, the Connect screen's own frame), shows "Waiting for an Owner", "An Owner sees this number on
+  their panel. Check that it matches.", the number, the chip WAITING, the name and the time left ("ends in 1:52"), and
+  Cancel (Escape too). Every 1.5 s it waits with the secret (POST `/api/access/ask/wait {secret}`). Let in: the chip
+  says Let in, the line "Connected as Guest. Opening the panel." (Operator, Owner) and the panel opens as after a code.
+  Refused: "An Owner refused."; nobody answered in 2 minutes: "No Owner answered."; let in but removed before it
+  connected, stopped by an Owner, the node reset: said so; each is said in the view and then
+  on the form's line, back on the Connect screen after 1.5 s. Cancel tells the node (POST `/api/access/ask/cancel`)
+  and says "You stopped asking.". A refusal of the node (too many asking, a wait after a refusal, the pause after requests in a row that were not
+  let in) is said on the
+  form's line with how long to wait. The heights of the waiting view's parts are fixed, so nothing in it moves.
+- **A device asks to join** (D176): on an Owner's panel only (the status carries `asks` for an Owner and never through
+  remote support). Nothing opens by itself. A waiting request is a notice in the status line's own room
+  (`#nxasknote`, laid over the line's words, so the line keeps its height and nothing moves): "iPhone asks to join ·
+  Number 47" (or "2 devices ask to join") and **Open**; the node button starts with "Join · ", and the Nodes sheet has
+  an entry at its top for an Owner ("1 device asks to join: Open", "No device asks to join" when none, so nothing
+  moves). The notice takes no focus and no press, so a held Strobe, a pad or a key goes on as it was; it is reached
+  with Tab, and the whole bar is its tap. The line's own words come first: anything new on it (a confirmation, the
+  new release) is read for 4 s before the notice comes back, an error hides the notice for as long as it stands, and
+  while the node does not answer (the away line) its requests are not known, so there is no notice and no word on the
+  node button. When the notice goes while Open has the focus, the focus goes to the node button. A screen reader hears
+  each request once (`#nxasktell`, polite), not at every read. The Setup row says an Owner's stop ("Requests stopped
+  for 15 min") or the node's hold ("Held for 8 min after 3 requests nobody let in"), and On, pressed while on, ends
+  either.
+  **Open** opens the sheet (`#nxasksheet`) from the top over the whole window, with the focus on its heading, a guard
+  of 0.8 s against a tap and the keys still down swallowed until let go (as the pad, FX and shader sheets do): "A
+  device asks to join", "1 of N", Later; the device's name, what the node knows of it (the browser from its user agent,
+  "on this network" or "from another network"), "Number" and the same number; "Check the number on their screen, then
+  pick what they may do."; **Guest** (in the words of the Guests row: "Watch only" while guest controls are locked,
+  "Watch, and presets, pads, projectors" while open), **Operator** (Play, Library and Control), **Owner** (Everything,
+  with Setup), **Refuse** (the danger outline), and **Stop requests**: **15 min** (POST `/api/access/asks/pause`: no
+  new request for 15 minutes, then again by itself) and **Off** (the Setup switch). Owner asks once more in the place
+  of its row ("Let this device in as an Owner?" / "It can do everything, including Setup.", Let in and Keep, the ask
+  pattern). Owner is not offered for a device that asked over http:// while owner access is https-only. The sheet holds
+  the one request it was opened for, the oldest: a new request changes only "1 of N". When that request ends (answered
+  here or by another Owner, cancelled, replaced by a new ask from the same address, run out) the sheet closes and the
+  status line says how ("Owner phone let Phone C in as Operator.", "Owner phone refused Phone B.", "Phone A stopped
+  asking."); another waiting request is the notice again, to be opened afresh. Later, Escape and the back key close
+  it; Escape ends the Owner question first. Answers: POST `/api/access/asks/answer {id, answer}`.
+  Setup > Users and access has the Owner's switch **Ask to join** (Off, On; off unless switched on), POST
+  `/api/access/asks/switch {on}`; switching on also ends a 15 min stop. The classic panel has none of this.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
   and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never
@@ -1182,7 +1226,7 @@ Setup:
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
   a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
-  this panel's `#freeze`), Fade
+  this panel's `#freeze`; what it holds and what clears it: D175), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
   and "ON" while it is on). A tap on a hold button says "Hold Stop to stop." or the like in the status line. Operator
   and up have all four; a Guest with open controls Stop and Blackout; a watching device none.

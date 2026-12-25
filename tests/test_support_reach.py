@@ -30,6 +30,9 @@ REFUSED = {
     # everything under /api/access: codes, links, what is shown on the display, the controller code choice
     ("GET", "/api/access"), ("POST", "/api/access/code"), ("POST", "/api/access/cancel"), ("POST", "/api/access/screen"),
     ("POST", "/api/access/controller"),
+    # Ask to join (D176): asking and answering are for people in the room; a support session can do neither
+    ("POST", "/api/access/ask"), ("POST", "/api/access/ask/wait"), ("POST", "/api/access/ask/cancel"),
+    ("POST", "/api/access/asks/answer"), ("POST", "/api/access/asks/switch"), ("POST", "/api/access/asks/pause"),
     # the PIN and the QR code
     ("POST", "/api/pin/show"), ("POST", "/api/pin/rotate"), ("POST", "/api/pin/unlock"), ("GET", "/api/qr.svg"),
     # the ways back in

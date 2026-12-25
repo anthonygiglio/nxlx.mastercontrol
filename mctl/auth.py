@@ -30,6 +30,9 @@
   field: one lock, one throttle; one scrypt per attempt whether a set exists or not, and the same answer for a wrong
   code as for no set. Burning the code and adding the device is one save, so two devices racing one code get one
   winner. `recovery` is a key an older release keeps and ignores (no schema change).
+* ASK TO JOIN (D176, mctl/asktojoin.py): an Owner lets in a device that asked; add_asked_device makes its record, as
+  a pairing by code does, with `via` "ask" and `by` the answering Owner device's name. A Guest let in so expires as a
+  guest from a code does.
 * The PIN is stored as a salted scrypt hash. Because it is short, guessing is
   throttled per client and globally, and comparisons are constant-time. The PIN in clear is known to the run that
   made it (`current_pin`), and a paired full-access device may read it back (`show_pin`, D77; rate limited, and
@@ -691,7 +694,7 @@ class Auth:
         """Does this device go when it is not used for GUEST_IDLE_DAYS: a guest that joined with a join code, and a
         presenter that joined with a code shown from a controller (anyone at the controller can make those, so
         they must not pile up). A presenter from a join code or a link, and every full-access device, stays."""
-        return ((device.get("via") == "code" and device["role"] == "view")
+        return ((device.get("via") in ("code", "ask") and device["role"] == "view")
                 or (device.get("via") == "controller" and device["role"] != "full"))
 
     def _idle(self, device, now):
@@ -707,10 +710,10 @@ class Auth:
                 self.settings.data["devices"] = keep
                 self.settings.save()
 
-    def _add_device(self, name, role, via=None, chosen=False):
+    def _add_device(self, name, role, via=None, chosen=False, extra=None):
         """`via`: "code" for a device that joined with a join code (kept in its record; a guest that joined so is
         the only kind that expires). `chosen`: an Operator from a controller's code, paired while the owner's
-        setting said that code pairs an Operator (see role_of)."""
+        setting said that code pairs an Operator (see role_of). `extra`: more keys of the record, in the same save."""
         token = secrets.token_urlsafe(24)
         device = {"id": secrets.token_hex(4), "name": clean_name(name), "role": role,
                   "token_hash": _token_hash(token), "created": int(self._now())}
@@ -718,6 +721,8 @@ class Auth:
             device["via"] = via
         if chosen:
             device["join"] = "live"
+        if extra:
+            device.update(extra)
         with self.settings.lock:
             if not self._room_for(role, via):
                 raise TooManyDevices(self.FULL_TEXT)
@@ -728,6 +733,20 @@ class Auth:
                 self.settings.data["devices"] = [d for d in self.settings.data["devices"] if d is not device]
                 raise
         return token, self._public(device)
+
+    def add_asked_device(self, name, role, by, secure=False):
+        """A device an Owner let in after it asked to join (D176, mctl/asktojoin.py): the record of a pairing by code,
+        with `via` "ask", `by` the name of the Owner device that answered, and `secure` when the request was made and
+        its token is handed over on the secure connection (D79). The only caller is AskToJoin.answer, for an Owner's
+        answer; nothing the asker sent decides the role. Returns (token, public record)."""
+        if role not in ROLES:
+            raise AuthError("a device is let in as view, live or full")
+        extra = {"by": clean_name(by)}
+        if secure:
+            extra["secure"] = True
+        with self._pair_lock:
+            self._prune_idle()
+            return self._add_device(name, role, via="ask", extra=extra)
 
     def add_node_device(self, name, role, node_id, device_id, allowed=None, lease=None):
         """A device carried here from another node (D132, design 4): the record of an ordinary device of this node (its own
@@ -996,8 +1015,10 @@ class Auth:
     def _public(device):
         out = {k: device[k] for k in ("id", "name", "role", "created")}
         out["role"] = Auth.role_of(device)
-        if device.get("via"):               # how it came in ("code", "controller", "recovery", "stick"): owners read it on People and codes
+        if device.get("via"):               # how it came in ("code", "controller", "recovery", "stick", "ask"): owners read it on People and codes
             out["via"] = device["via"]
+        if device.get("via") == "ask" and isinstance(device.get("by"), str):     # the Owner device that let it in (D176)
+            out["by"] = device["by"]
         return out
 
     @staticmethod

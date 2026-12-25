@@ -43,6 +43,14 @@ else:
 _mpv = os.path.join(tmp, "no-such-mpv") if os.environ.get("NXLX_HARNESS_NO_PLAYER") else "mpv"
 player = Player(mpv_bin=_mpv, extra_args=["--vo=null", "--ao=null"], rundir=rundir)
 api, auth, _ = server.build(os.environ, player=player)
+# Ask to join (D176): every browser of the test comes from 127.0.0.1, so the limits per address and for all (and the
+# wait after a refusal) would stop the browser test after its first few requests. They are raised here, in the harness
+# only; tests/test_ask_to_join.py holds the node to the real ones. The one waiting request per address is kept.
+from mctl import asktojoin as _asktojoin  # noqa: E402
+_asktojoin.ASK_PER_CLIENT = _asktojoin.ASK_GLOBAL = 1000
+_asktojoin.REFUSED_COOL = 0.0
+_asktojoin.STREAK = 1000
+api.asks.set_enabled(True)        # (off by default on a node: the browser test switches it on, and next-ask.js switches it off and on again)
 
 
 # Text and logos (D129): the player here draws to no screen (--vo=null), so it has no screen size to give and its overlay

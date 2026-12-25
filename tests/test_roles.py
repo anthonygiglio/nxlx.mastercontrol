@@ -213,6 +213,13 @@ ROWS = {
     ("POST", "/api/midi/map"): KINDS["op"],
     ("POST", "/api/midi/lights"): KINDS["op"],
     ("POST", "/api/access/controller"): STUDIO("owner"),
+    # Ask to join (D176): the asker has no login yet; only an Owner answers or switches it. Never through the support tunnel
+    ("POST", "/api/access/ask"): STUDIO("open"),
+    ("POST", "/api/access/ask/wait"): STUDIO("open"),
+    ("POST", "/api/access/ask/cancel"): STUDIO("open"),
+    ("POST", "/api/access/asks/answer"): STUDIO("owner"),
+    ("POST", "/api/access/asks/switch"): STUDIO("owner"),
+    ("POST", "/api/access/asks/pause"): STUDIO("owner"),
     ("POST", "/api/streams"): KINDS["owner"],
     ("POST", "/api/projectors"): KINDS["owner"],
     ("POST", "/api/sync"): KINDS["owner"],

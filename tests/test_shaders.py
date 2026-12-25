@@ -1494,7 +1494,7 @@ class FakeFader:
     def __init__(self, log):
         self.log = log
 
-    def ramp(self, start, end, seconds, then=None):
+    def ramp(self, start, end, seconds, then=None, **more):
         self.log.append(("ramp", start, end, seconds))
 
     def cancel(self):
@@ -1568,8 +1568,8 @@ class VibesTest(Base):
         self.assertEqual(levels[:20], sorted(levels[:20], reverse=True))
         self.assertEqual(levels[20:], sorted(levels[20:]))
         self.assertEqual((levels[0], levels[19], levels[20], levels[39]), (242, 0, 13, 255))
-        self.assertEqual([e for e in self.events if e[0] != "sleep"], [])  # the panel's Fader is never touched (see the review)
-        self.assertAlmostEqual(sum(e[1] for e in self.events), 2.0)
+        self.assertEqual([e for e in self.events if e[0] != "sleep"], [("cancel",)])  # no ramp of the Fader; the dip takes it once
+        self.assertAlmostEqual(sum(e[1] for e in self.events if e[0] == "sleep"), 2.0)
         dark = [c[0] for c in self.player.calls].index("play_source")
         self.assertEqual(self.player.calls[dark - 1], ("opacity", 0))  # the change happens in the dark
         self.assertEqual(self.vibes.status()["rounds"], 2)
@@ -1726,8 +1726,8 @@ class VibesTest(Base):
         self.assertEqual(levels[:20], sorted(levels[:20], reverse=True))
         self.assertEqual(levels[20:], sorted(levels[20:]))
         self.assertEqual((levels[0], levels[19], levels[20], levels[39]), (242, 0, 13, 255))
-        self.assertEqual([e for e in self.events if e[0] != "sleep"], [])  # the panel's Fader is never touched (see the review)
-        self.assertAlmostEqual(sum(e[1] for e in self.events), 2.0)
+        self.assertEqual([e for e in self.events if e[0] != "sleep"], [("cancel",)])  # no ramp of the Fader; the dip takes it once
+        self.assertAlmostEqual(sum(e[1] for e in self.events if e[0] == "sleep"), 2.0)
 
     def test_an_operators_fade_out_is_not_undone_by_the_next_change(self):
         """The change dipped from 100 and faded back up: a picture the operator had faded out flashed up from black."""
@@ -1935,6 +1935,37 @@ class RealFaderTest(Base):
             hook, self.hook = self.hook, None
             hook()
 
+    def test_a_fade_in_that_runs_is_not_cut_short_by_an_auto_change(self):
+        # the review of level-follow: the dip neither takes the fader nor writes under a Fade in that runs
+        import time
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        self.api.fadein({"seconds": 1}, None, "t")
+        token = self.api.fader.mark()
+        before = len(self.player.calls)
+        self.now[0] += 180
+        self.assertTrue(self.vibes.tick())
+        self.assertTrue(self.api.fader.current(token), "the Auto change took the fader from the Fade in")
+        self.assertEqual(self.api.fader.label, "in")
+        levels = [c[1] for c in self.player.calls[before:] if c[0] == "opacity"]
+        self.assertEqual(levels, sorted(levels), "the Auto change wrote a level below the Fade in's: %s" % levels)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and self.api.fader.label is not None:
+            time.sleep(0.02)
+        self.assertEqual([c for c in self.player.calls if c[0] == "opacity"][-1], ("opacity", 255))
+
+    def test_a_dip_that_has_lost_the_screen_takes_nothing(self):
+        # the review of level-follow: the take is made under the player's lock, with a look at the epoch
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        token = self.api.fader.ramp(100, 50, 1)          # somebody's ramp, no label
+        self.vibes.running, self.vibes.epoch = True, self.player.source_epoch - 1
+        self.assertFalse(self.vibes._fade(100, False, 0.3))
+        self.assertTrue(self.api.fader.current(token))
+        self.assertFalse(self.vibes._dipped)
+        self.vibes.running = False
+        self.api.fader.cancel()
+
     def wait_for_clip(self, name):
         import time
         deadline = time.monotonic() + 5
@@ -1991,7 +2022,24 @@ class RealFaderTest(Base):
         self.assertEqual((self.player.path, self.vibes.running), (self.api._pattern_url(), False))
         self.assertTrue(self.api.is_test_pattern(self.player.path))
 
-    def test_vibes_never_calls_the_panels_fader(self):
+    def test_a_blackout_while_the_gpu_takes_the_first_shader_stands(self):
+        # the review of #364: on an idle screen (no dip) the Mix opacity was written after the shader with no second
+        # look, and a Blackout pressed while the GPU took the shader was lit again
+        real = self.engine.show
+
+        def show(*a, **k):
+            out = real(*a, **k)
+            self.api.blackout({"on": True}, None, "t")
+            return out
+        self.engine.show = show
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        self.assertTrue(self.api.mix["blackout"])
+        self.assertEqual([c for c in self.player.calls if c[0] == "opacity"][-1], ("opacity", 0))
+
+    def test_vibes_never_ramps_the_panels_fader_and_takes_it_once_a_dip(self):
+        # its own steps, never a ramp of the Fader; the dip takes the Fader at its start, so the level it leaves is
+        # its own to answer for (seed 4242 round 40 of the stress test)
         used = []
         self.api.fader.ramp = lambda *a, **k: used.append("ramp")
         self.api.fader.cancel = lambda: used.append("cancel")
@@ -2001,7 +2049,7 @@ class RealFaderTest(Base):
             self.assertTrue(self.vibes.tick())
             self.now[0] += 180
         self.vibes.stop()
-        self.assertEqual(used, [])
+        self.assertEqual(used, ["cancel"] * 3)
 
 
 class GpuStepTest(unittest.TestCase):

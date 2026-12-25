@@ -279,17 +279,65 @@ class IconFilesTest(unittest.TestCase):
         return [[raw[y * stride + 1 + 3 * x:y * stride + 4 + 3 * x] for x in range(size)] for y in range(size)]
 
     def test_a_mark_on_a_ground_with_smooth_edges_and_no_other_colour(self):
-        back, mark = bytes(icon.BACK), bytes(icon.MARK)
-        for size in (48, 180, 192, 512):
+        back, mark, lit = bytes(icon.BACK), bytes(icon.MARK), bytes(icon.LIT)
+        for size in (16, 32, 48, 180, 192, 512):
             rows = self.pixels(size, 1.0)
             colours = {p for row in rows for p in row}
-            self.assertIn(back, colours)
-            self.assertIn(mark, colours)
-            for p in colours:                                                   # every colour lies between the two
+            if size >= 48:
+                self.assertLessEqual({back, mark, lit}, colours)
+            for p in colours:                                                   # every colour is a mix of the three
                 for i in range(3):
-                    self.assertTrue(min(back[i], mark[i]) <= p[i] <= max(back[i], mark[i]), (size, p))
-            self.assertGreater(len(colours), 2, "the edges are smoothed")
+                    self.assertTrue(min(back[i], mark[i], lit[i]) <= p[i] <= max(back[i], mark[i], lit[i]), (size, p))
+            self.assertGreater(len(colours), 3, "the edges are smoothed")
             self.assertEqual(rows[0][0], back)                                  # corners are ground: a launcher cuts the corners
+
+    def test_the_stems_are_off_white_and_the_v_is_green_where_the_drawing_puts_them(self):
+        for _, shape in icon.SHAPES + icon.SVG_SHAPES:                          # the fill takes each shape as convex
+            turns = set()
+            for i in range(len(shape)):
+                (ax, ay), (bx, by), (cx, cy) = shape[i], shape[(i + 1) % len(shape)], shape[(i + 2) % len(shape)]
+                turns.add((bx - ax) * (cy - by) - (by - ay) * (cx - bx) > 0)
+            self.assertEqual(len(turns), 1, shape)
+        for size in (180, 512):
+            rows = self.pixels(size, 1.0)
+            at = lambda x, y: rows[int(y / icon.UNIT * size)][int(x / icon.UNIT * size)]   # a point of the 120 picture
+            self.assertEqual(at(37, 70), bytes(icon.MARK), size)                # low in the left stem
+            self.assertEqual(at(82, 70), bytes(icon.MARK), size)                # low in the right stem
+            self.assertEqual(at(60, 66), bytes(icon.LIT), size)                 # the V's point
+            self.assertEqual(at(38, 34), bytes(icon.LIT), size)                 # the V over the top of a stem
+            self.assertEqual(at(60, 40), bytes(icon.BACK), size)                # the notch above the V
+            self.assertEqual(at(60, 86), bytes(icon.BACK), size)                # between the stems, under the V
+            for x, y in ((1, 1), (118, 1), (1, 118), (118, 118)):
+                self.assertEqual(at(x, y), bytes(icon.BACK), (size, x, y))      # the corners are ground
+
+    def test_the_colours_are_the_house_ones(self):
+        self.assertEqual((icon.MARK, icon.LIT, icon.BACK), ((0xf2, 0xef, 0xe8), (0x3d, 0xdc, 0x97), (0x0b, 0x0b, 0x0d)))
+        for colour in ("#f2efe8", "#3ddc97", "#0b0b0d"):
+            self.assertIn('fill="%s"' % colour, icon.drawing())
+
+    def test_the_m_is_mirror_symmetric_with_one_clean_top_edge(self):
+        key = lambda c, s: (c, tuple(sorted((round(x, 9), round(y, 9)) for x, y in s)))
+        drawn = {key(c, s) for c, s in icon.SHAPES}
+        self.assertEqual({key(c, ((1 - x, y) for x, y in s)) for c, s in icon.SHAPES}, drawn)
+        for size in (16, 32, 192, 512):
+            rows = self.pixels(size, 1.0)
+            self.assertEqual(rows, [row[::-1] for row in rows], size)
+        for size in (192, 512):                                                 # the partly covered top row of the M
+            rows = self.pixels(size, 1.0)
+            top = rows[int(32 / icon.UNIT * size)]
+            at = lambda x: top[int(x / icon.UNIT * size)]
+            self.assertNotEqual(at(37), bytes(icon.BACK), size)
+            self.assertEqual(at(37), at(45.5), size)                            # over the left stem, and beside it
+            self.assertEqual(at(83), at(74.5), size)                            # the same on the right
+
+    def test_the_svg_stems_run_under_the_v_but_not_up_to_its_top(self):
+        self.assertEqual(icon.SVG_SHAPES[2:], icon.SHAPES[2:])                  # the V is the same in both
+        for (c, png_stem), (d, svg_stem) in zip(icon.SHAPES[:2], icon.SVG_SHAPES[:2]):
+            self.assertEqual(c, d)
+            self.assertEqual({y for _, y in png_stem} - {y for _, y in svg_stem}, {icon._CUT / icon.UNIT})
+            self.assertEqual(min(y for _, y in svg_stem), 32 / icon.UNIT)          # meets the top only at the V's corner
+            self.assertEqual(sum(y == 32 / icon.UNIT for _, y in svg_stem), 1)
+            self.assertLess(icon.UNDER, icon._CUT - 32)
 
     def test_the_maskable_icon_keeps_its_mark_inside_the_safe_circle(self):
         size = 512
@@ -309,7 +357,8 @@ class IconFilesTest(unittest.TestCase):
         text = icon.outline()
         self.assertNotIn("fill=", text)
         self.assertNotIn("<script", text)
-        self.assertEqual(text.count("<polygon"), len(icon.SHAPES))
+        self.assertEqual(text.count("<path"), 1)                                # one outline: no seams inside it
+        self.assertEqual(text.count(" Z"), len(icon.SVG_SHAPES))
 
 
 class WorkerServedTest(RealPanel):

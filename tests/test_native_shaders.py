@@ -2889,5 +2889,199 @@ class MixCardAfterRestartTest(NativeBase):
         self.assertEqual(asked, [])
 
 
+# TIME, FRAMEINDEX and a moving colour, each in a channel of their own
+TICKING = "/*{}*/\nvoid main() { gl_FragColor = vec4(fract(TIME / 100.0), float(FRAMEINDEX - (FRAMEINDEX / 256) * 256) / 255.0," \
+          " 0.5 + 0.45 * sin(TIME * 6.0), 1.0); }\n"
+TIMED_LEVEL = "/*{\"INPUTS\": [{\"NAME\": \"level\", \"TYPE\": \"float\", \"DEFAULT\": 0.2}]}*/\n" \
+              "void main() { gl_FragColor = vec4(fract(TIME / 100.0), 0.0, level, 1.0); }\n"
+TIMED_EFFECT = INVERT.replace("vec4(1.0 - c.rgb, 1.0)", "vec4(c.r, fract(TIME / 10.0), c.b, 1.0)")
+
+
+class PauseTest(ProgramFadeBase):
+    """D175: Pause holds a generator still on the New renderer, as it did on classic (where the shader ran over a carrier clip
+    whose time stood). While source 1's front layer is paused its generator's TIME and FRAMEINDEX stand and the picture is a
+    still; Play goes on from where it stood. A value that moves draws that frame once more. An effect over a paused generator
+    stands as over a paused clip. A program started into a layer is never paused (the fade command clears its layer's pause,
+    as a crossfade does), and a program loaded into a paused layer still draws its first frame."""
+
+    def on(self, source=TICKING):
+        self.to_program(self.generator(source), 0.0)
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] != "off" and self.slot(0)["time"] > 0.3, 5), self.slot(0))
+
+    def pause(self, on=True):
+        self.r("set_property", "pause", on)
+        self.assertIs(self.r("get_property", "pause"), on)
+        time.sleep(0.3)                 # the render thread hears it with the layer's next event
+
+    def test_a_paused_generator_stands_and_goes_on_from_where_it_stood(self):
+        self.on()
+        self.pause()
+        a, runs, shot = self.slot(0)["time"], self.slot(0)["runs"], self.r.capture()
+        time.sleep(1.5)
+        self.assertEqual((self.slot(0)["time"], self.slot(0)["runs"]), (a, runs), "the generator ran on under Pause")
+        self.assertEqual(self.r.capture()[2], shot[2], "the picture moved under Pause")
+        drops = self.slot(0)["drops"]
+        self.pause(False)
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["time"] > a, 3))
+        self.assertLess(self.slot(0)["time"], a + 0.6, "TIME jumped on Play")
+        self.assertTrue(self.r.wait(lambda: self.r.capture()[2] != shot[2], 3), "the picture did not move after Play")
+        self.assertLessEqual(self.slot(0)["drops"] - drops, 3, "the time it stood was counted as dropped runs")
+
+    def test_a_value_moved_while_paused_draws_the_same_frame_once_with_it(self):
+        self.on(TIMED_LEVEL)
+        self.pause()
+        a, runs = self.slot(0)["time"], self.slot(0)["runs"]
+        self.r("mctl-shader", "set", 1, 0, {"level": 1.0})
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[2] >= 254, 3), self.r.pixel(W // 2, H // 2))
+        time.sleep(0.8)
+        self.assertEqual((self.slot(0)["time"], self.slot(0)["runs"]), (a, runs + 1))
+        self.pause(False)
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["time"] > a, 3))
+
+    def test_an_effect_over_a_paused_generator_stands_as_over_a_paused_clip(self):
+        self.on(MOVER)
+        self.r("mctl-shader", "load", 1, 1, self.effect(TIMED_EFFECT))
+        self.assertTrue(self.r.wait(lambda: self.slot(1)["time"] > 0.2, 3))
+        self.pause()
+        e, g, shot = self.slot(1)["time"], self.slot(0)["time"], self.r.capture()
+        time.sleep(1.2)
+        self.assertEqual((self.slot(1)["time"], self.slot(0)["time"]), (e, g))
+        self.assertEqual(self.r.capture()[2], shot[2])
+        runs = self.slot(1)["runs"]
+        self.r("mctl-shader", "set", 1, 1, {"@amount": 0.5})                # a value of the effect still draws
+        self.assertTrue(self.r.wait(lambda: self.slot(1)["runs"] > runs, 3))
+        self.assertEqual(self.slot(1)["time"], e)
+        self.pause(False)
+        self.assertTrue(self.r.wait(lambda: self.slot(1)["time"] > e and self.slot(0)["time"] > g, 3))
+        self.assertLess(self.slot(1)["time"], e + 0.6)
+
+    def test_a_program_started_into_a_paused_layer_plays(self):
+        self.SECONDS = 0.3
+        self.on()                                       # layer 0
+        self.to_program(self.generator(MOVER))          # layer 1, a fade
+        self.settled()
+        self.pause()                                    # layer 1 paused
+        self.to_program(self.generator(solid(0.8, 0, 0)))      # layer 0, out of the paused generator: the fade runs to its end
+        self.settled()
+        self.assertIs(self.r("get_property", "pause"), False)
+        self.to_program(self.generator(TICKING))        # layer 1 again, which was left paused
+        self.settled()
+        self.assertIs(self.r("get_property", "pause"), False, "the program came up paused")
+        a = self.slot(0)["time"]
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["time"] > a + 0.3, 3))
+        # with nothing on the screen (a Stop, then Pause): the cut from black plays too
+        self.r("mctl-shader", "clear", 1, 0)
+        self.r("stop")
+        self.assertTrue(self.r.wait(lambda: self.slot(0)["state"] == "off", 5))
+        self.pause()
+        self.on()
+        self.assertIs(self.r("get_property", "pause"), False)
+        # and a crossfade to a clip out of a paused generator ends and plays
+        self.pause()
+        self.to_clip(self.pic("blue", BLUE))
+        self.settled()
+        self.assertIs(self.r("get_property", "pause"), False)
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[2] > 240, 3))
+
+    def test_a_program_loaded_into_a_paused_layer_draws_its_first_frame(self):
+        self.pause()
+        self.r("mctl-shader", "load", 1, 0, self.generator(solid(0, 0.8, 0)))
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[1] > FULL - 8, 5), "black under Pause, never a first frame")
+        runs = self.slot(0)["runs"]
+        time.sleep(0.8)
+        self.assertEqual(self.slot(0)["runs"], runs)
+
+    def test_a_redraw_under_pause_keeps_frameindex_with_no_timedelta_and_play_takes_one_period(self):
+        # red: FRAMEINDEX's last 8 bits; green: 0.5 + 5 x TIMEDELTA (below 128 would be a TIMEDELTA under 0); blue: a value
+        probe = "/*{\"INPUTS\": [{\"NAME\": \"level\", \"TYPE\": \"float\", \"DEFAULT\": 0.2}]}*/\n" \
+                "void main() { gl_FragColor = vec4(float(FRAMEINDEX - (FRAMEINDEX / 256) * 256) / 255.0, 0.5 + 5.0 * TIMEDELTA," \
+                " level, 1.0); }\n"
+        self.on(probe)
+        self.pause()
+        frame = self.r.pixel(W // 2, H // 2)[0]
+        self.r("mctl-shader", "set", 1, 0, {"level": 1.0})
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[2] >= 254, 3))
+        px = self.r.pixel(W // 2, H // 2)
+        self.assertEqual(px[0], frame, "FRAMEINDEX moved on a redraw under Pause")
+        self.assertLessEqual(abs(px[1] - 128), 1, "TIMEDELTA was not 0 on a redraw under Pause: %s" % (px,))
+        period = 1.0 / 30                   # --fx-fps, the most a period can be here
+        top = round((0.5 + 5.0 * period) * 255) + 2
+        self.pause(False)
+        seen = []
+        deadline = time.monotonic() + 0.8
+        while time.monotonic() < deadline:
+            seen.append(self.r.pixel(W // 2, H // 2)[1])
+        self.assertTrue(all(127 <= g <= top for g in seen), "TIMEDELTA after Play out of 0 to one period: %s" % sorted(set(seen)))
+        self.assertTrue(self.r.wait(lambda: self.r.pixel(W // 2, H // 2)[0] != frame, 3), "FRAMEINDEX did not go on after Play")
+
+    def test_a_wipe_out_of_a_paused_generator_keeps_the_outgoing_side_still(self):
+        self.on()
+        self.pause()
+        self.to_program(self.generator(solid(0, 0, 0.8)), 8.0, "wipe-from-left")
+        self.running(0.05, 0.4)
+        a = self.r.pixel(W - 3, H // 2)
+        time.sleep(0.6)
+        self.assertLess(self.st()["fade-progress"], 0.6)
+        self.assertEqual(self.r.pixel(W - 3, H // 2), a, "the paused outgoing side moved in the wipe")
+        self.settled()
+        self.assertIs(self.r("get_property", "pause"), False)
+
+
+class PauseSourcesTest(SourcesBase):
+    """D175: Play/Pause is source 1's alone; a generator on source 2 runs on while source 1 is paused."""
+
+    def setUp(self):
+        super().setUp()
+        self.n = 0
+
+    write = NativeBase.write
+
+    def test_a_generator_on_source_2_runs_while_source_1_is_paused(self):
+        r = self.r
+        r.load(self.green)
+        r("mctl-shader", "load", 2, 0, self.write(S.translate_native(S.parse(CLOCK, passes=True), (W, H))))
+        two = lambda: [x for x in r("get_property", "mctl-shaders") if x["source"] == 2 and x["slot"] == 0][0]
+        self.assertTrue(r.wait(lambda: two()["time"] > 0.2, 5))
+        r("set_property", "pause", True)
+        time.sleep(0.3)
+        a = two()["time"]
+        self.assertTrue(r.wait(lambda: two()["time"] > a + 0.5, 3), "source 2's generator stood with source 1's pause")
+        self.assertIs(self.source(2)["pause"], False)
+
+
+class PauseEngineTest(NativeBase):
+    """D175 through the panel: the Play/Pause button holds a shader still on the New renderer, and the next shader, by a cut
+    or by the Mix's crossfade, comes up playing."""
+
+    def setUp(self):
+        EngineTest.setUp(self)
+        self.T = __import__("mctl.transitions", fromlist=["stored"])
+
+    def gen(self):
+        return [x for x in self.r("get_property", "mctl-shaders") if x["source"] == 1 and x["slot"] == 0][0]
+
+    def test_pause_holds_a_shader_and_the_next_one_plays(self):
+        for mix in ({"transition": "cut", "duration": 0.2}, self.T.stored("crossfade", 0.3)):
+            self.api.settings.data["mix"] = mix
+            self.assertTrue(self.api.shaders.play("nxlx-silk.fs")["ok"])
+            self.assertTrue(self.r.wait(lambda: self.r("get_property", "mctl-render")["fade"] == "off" and self.gen()["time"] > 0.3, 10))
+            self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": True})
+            time.sleep(0.3)
+            a, shot = self.gen()["time"], self.r.capture()
+            time.sleep(1.0)
+            self.assertEqual(self.gen()["time"], a, mix)
+            self.assertEqual(self.r.capture()[2], shot[2], mix)
+            self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": False})
+            self.assertTrue(self.r.wait(lambda: self.gen()["time"] > a, 3))
+            self.assertLess(self.gen()["time"], a + 0.6)
+            self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": True})
+            self.assertTrue(self.api.shaders.play("nxlx-aurora.fs")["ok"])
+            self.assertTrue(self.r.wait(lambda: self.r("get_property", "mctl-render")["fade"] == "off", 10))
+            self.assertIs(self.player.status()["paused"], False, mix)
+            b = self.gen()["time"]
+            self.assertTrue(self.r.wait(lambda: self.gen()["time"] > b + 0.3, 3), mix)
+            self.api.control({"action": "stop"}, None, "t")
+
+
 if __name__ == "__main__":
     unittest.main()

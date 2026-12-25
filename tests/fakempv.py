@@ -59,6 +59,9 @@ class FakeMpv:
         #                             mpv, "property not found" for `mctl-render` and "invalid parameter" for the command
         self.fades = []             # the seconds of every crossfade asked
         self.moves = False          # True, with `layers`: it says it draws the wipes and slides too (D111)
+        self.generators = False     # True, with `layers`: it runs programs of its own, one generator in each layer, and
+        #                             fades into one (D106, D130); `mctl-shader` is taken and `mctl-fade-to-program` is
+        #                             written down as ("fade", "program", name), with no clip playing under it
         self.fade_styles = []       # the fifth word of every `mctl-crossfade` (None: a crossfade)
         self.counts = {"scaled": 0, "video stills": 0}     # overlays drawn at a size of their own, stills of the clip alone
         self._reset()
@@ -192,6 +195,16 @@ class FakeMpv:
             self._now_plays(args[0])
             self.log.append(("fade", self.kind(args[0]), os.path.basename(args[0])))
             return None
+        if name == "mctl-fade-to-program":
+            if not (self.layers and self.generators):
+                raise ValueError("not one of mpv's commands")
+            self._wait("play")
+            self.fades.append(float(args[1]))
+            self.playlist, self.pos = [], -1
+            self.props["pause"] = False         # the program starts playing, in whichever layer it went to (D175)
+            self._now_plays(None)
+            self.log.append(("fade", "program", os.path.basename(args[0])))
+            return None
         if name == "stop":
             self.playlist, self.pos = [], -1
             self._now_plays(None)
@@ -250,7 +263,8 @@ class FakeMpv:
         if prop == "mctl-render":
             if not self.layers:
                 raise NotFound()
-            return dict({"version": "0.2.0", "layers": 2, "fade": "off"}, **({"moves": True} if self.moves else {}))
+            return dict({"version": "0.2.0", "layers": 2, "fade": "off"}, **({"moves": True} if self.moves else {}),
+                        **({"shaders": 2, "layer-generators": True, "program-fades": 0} if self.generators else {}))
         if prop == "path":
             path = self._path_before if time.monotonic() < self._path_at else self.path
             if path is None:

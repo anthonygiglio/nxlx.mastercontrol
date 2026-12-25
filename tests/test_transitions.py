@@ -1343,6 +1343,109 @@ class LiveFromStopped(Base):
         self.assertEqual(self.levels(), [255])
 
 
+class RampThatDies(unittest.TestCase):
+    """A ramp whose thread dies from an error that is not the player's own: its end is written and its label "in"
+    cleared (the review of level-follow)."""
+
+    def test_the_end_is_written_and_the_label_cleared(self):
+        import time
+        from mctl.api import Fader
+        written = []
+
+        def apply(level):
+            if len(written) == 2 and not hasattr(apply, "done"):
+                apply.done = True
+                raise RuntimeError("something broke")
+            written.append(level)
+            return True
+        fader = Fader(apply, clock=lambda: 0.0, sleep=lambda s: None)
+        token = fader.ramp(0, 100, 1, label="in")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and fader.label is not None:
+            time.sleep(0.01)
+        self.assertEqual((fader.label, written[-1]), (None, 100))
+        self.assertTrue(fader.current(token))
+
+    def test_a_lost_end_goes_to_missed(self):
+        import time
+        from mctl.api import Fader
+        missed = []
+
+        def apply(level):
+            raise RuntimeError("something broke")
+        fader = Fader(apply, clock=lambda: 0.0, sleep=lambda s: None)
+        token = fader.ramp(0, 100, 1, label="in", missed=missed.append)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not missed:
+            time.sleep(0.01)
+        self.assertEqual((missed, fader.label), ([token], None))
+
+
+class LostLastStep(Base):
+    """A ramp up whose last write does not land (the player stalled for one timeout) is written again (_level_again):
+    a Fade in, the one fade button's way in, the rise after a Fade out (a shader, a dip)."""
+
+    def setUp(self):
+        super().setUp()
+        self.api.LEVEL_RETRY = 0.02
+        self.fails = [1]
+
+        def once(value):
+            if value == 255 and self.fails[0]:
+                self.fails[0] -= 1
+                return True
+            return False
+        self.player.opacity_fails = once
+
+    def ends_lit(self, what):
+        import time as clock
+        deadline = clock.monotonic() + 5
+        levels = lambda: [c[1] for c in self.player.calls if c[0] == "opacity"]
+        while clock.monotonic() < deadline and not (self.fails == [0] and levels()[-1:] == [255]):
+            clock.sleep(0.01)
+        clock.sleep(0.05)
+        self.assertEqual(self.fails, [0], "%s: the last step was never lost" % what)
+        self.assertEqual(levels()[-1], 255, "%s: the level stayed short: %s" % (what, levels()))
+
+    def faded_out(self):
+        self.player.opacity_fails = None
+        self.api.fadeout({"seconds": 0.1}, None, "t")
+        import time as clock
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and self.player.calls[-1:] != [("opacity", 0)]:
+            clock.sleep(0.01)
+        self.fails = [1]
+        self.setUp_fails()
+
+    def setUp_fails(self):
+        def once(value):
+            if value == 255 and self.fails[0]:
+                self.fails[0] -= 1
+                return True
+            return False
+        self.player.opacity_fails = once
+
+    def test_a_fade_in(self):
+        self.api.fadein({"seconds": 0.3}, None, "t")
+        self.ends_lit("Fade in")
+
+    def test_the_fade_buttons_way_in(self):
+        self.faded_out()
+        self.assertEqual(self.api.fade({"seconds": 0.3}, None, "t")["fade"], "in")
+        self.ends_lit("the fade button")
+
+    def test_the_rise_after_a_fade_out(self):
+        self.faded_out()
+        self.api._show_level(None, rise=True)
+        self.ends_lit("a shader after a Fade out")
+
+    def test_a_dip_after_a_fade_out(self):
+        self.settings.data["mix"] = T.stored("dip", 0.3)
+        self.faded_out()
+        self.play("b.mov")
+        self.ends_lit("a dip after a Fade out")
+
+
 class Moves(Base):
     """The wipes and the slides: the same still, of which a part is drawn."""
 
@@ -3842,6 +3945,60 @@ class Stress(ServerBase):
         self.assertLessEqual(self.helper.most, 1, "two helpers of a live input at once\n" + said)
         self.assertEqual(self.helper.running, 1 if piped else 0, "the live input's helper and what mpv plays disagree\n" + said)
         self.assertEqual(player.pipe_playing, piped, "the player's word for whether the pipe plays is not what mpv plays\n" + said)
+
+    def settled(self, seconds=2.0):
+        """Wait until the fader's ramps have ended (its label clears) and a little more."""
+        deadline = self.time.monotonic() + seconds
+        while self.time.monotonic() < deadline and self.api.fader.label is not None:
+            self.time.sleep(0.01)
+        self.time.sleep(0.05)
+
+    def test_seed_4242_round_40_a_vibes_dip_over_a_finished_fade_in_and_a_stream_that_took_the_screen(self):
+        # The order that left the level at two thirds with no label (CI, Python 3.9), made by hand and without
+        # timing: a stream is tapped (its level's mark), a Fade in runs to its end, Vibes' own dip writes its steps
+        # (it did so without the fader), the stream loads and leaves the level alone (the Fade in took the fader
+        # since its mark), and Vibes' way up finds the screen gone and did not put the level back (not its carrier).
+        api, vibes = self.api, self.api.vibes
+        self.settings.data["mix"] = T.stored("cut", 0.3)
+        api.play({"file": "a.mp4"}, None, "stress")
+        api.shaders.show(self.sid)                                  # a generator, as while Vibes rotates
+        self.settled()
+        mark = api._level_mark()                                    # the stream's tap
+        api.fadein({"seconds": 0.3}, None, "stress")
+        self.settled()
+        self.assertEqual(self.brightness(), 0)
+        vibes.running, vibes.epoch = True, self.player.source_epoch
+        self.assertTrue(vibes._fade(vibes._level(), False, 0.3))   # Vibes' way down, to black
+        with api._player_lock():                                    # the stream loads: the screen is no longer Vibes'
+            self.player.play(["rtsp://192.168.1.60/live"], False, None, False, False)
+        api._show_level(mark)                                       # its own level: a newer wish took the fader since
+        if not vibes._fade(0, True, 0.3):                           # the way up: the screen is gone
+            vibes._undip()
+        vibes.running = False
+        self.settled()
+        self.assertEqual(self.brightness(), 0, "the level was left where Vibes' dip had it: brightness %s" % self.brightness())
+
+    def test_a_vibes_dip_gives_way_to_a_newer_wish_for_the_level(self):
+        # whoever takes the fader after the dip did has the last word: the dip's later steps do not land over it
+        api, vibes = self.api, self.api.vibes
+        self.settings.data["mix"] = T.stored("cut", 0.3)
+        api.play({"file": "a.mp4"}, None, "stress")
+        api.shaders.show(self.sid)
+        self.settled()
+        vibes.running, vibes.epoch = True, self.player.source_epoch
+        written, real = [], self.player.opacity
+        self.player.opacity = lambda value: written.append(value) or real(value)
+        down = self.threading.Thread(target=lambda: vibes._fade(vibes._level(), False, 0.6))
+        down.start()
+        self.time.sleep(0.02)
+        api.control({"action": "opacity", "value": 40}, None, "stress")
+        n = written.index(102)
+        down.join(5)
+        self.assertTrue(vibes._fade(0, True, 0.3))
+        vibes.running = False
+        self.settled()
+        self.assertEqual(written[n:], [102], "the dip wrote over the newer wish: %s" % written)
+        self.assertEqual(self.brightness(), int(round(-100 * (1 - 102 / 255.0))))
 
     def replay(self, seed, number, times=20):
         """Run one round again, `times` times: its actions and delays are the same, the interleaving is not."""
