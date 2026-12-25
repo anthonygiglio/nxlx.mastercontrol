@@ -103,6 +103,18 @@ class Registry:
         m = self.manifests.get(module_id)
         return bool(m) and self._state(m)
 
+    def brief(self):
+        """For the status (D179): {"on": [...], "none": [...]}, the ids of the modules that are on here, and of those
+        this node does not have (not on its board, or not built yet). Every other one is here and off. A module carried
+        on from another node's settings is in "none", not "on", when this board does not run it."""
+        on, none = [], []
+        for m in sorted(self.manifests.values(), key=lambda m: m["id"]):
+            if m["type"] != "core" and (m["status"] != "ready" or not self._supported(m)):
+                none.append(m["id"])
+            elif self._state(m):
+                on.append(m["id"])
+        return {"on": on, "none": none}
+
     def set_enabled(self, module_id, value):
         m = self.manifests.get(module_id)
         if m is None:

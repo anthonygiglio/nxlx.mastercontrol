@@ -43,8 +43,11 @@ The index is written at most every SAVE_SECONDS or SAVE_EVERY changes, and at `s
 then renamed over the old one. A picture on disk the index does not name (the index was lost or not yet written) is
 kept, taken back when its file is listed, and counts as a picture of a file that is not there until then.
 
-The Pi 3 stays on the classic panel, which shows no thumbnails, so it makes none (`enabled` is False there), and
-NXLX_THUMBNAILS=off in the node's environment file (/etc/nxlx/nxlx.env) switches them off on any node (`switched_on`).
+A Pi 3 makes none (`made_here`), though it now opens the new panel too (D179): what making them costs there has not
+been measured. Its 1 GB is shared with the graphics chip, and the one memory bus with the player that is playing, and
+the peaks above were measured on an x86 node only. NXLX_THUMBNAILS=on in the node's environment file
+(/etc/nxlx/nxlx.env) switches them on for a Pi 3, to measure that; NXLX_THUMBNAILS=off switches them off on any node
+(`switched_on`).
 """
 import hashlib
 import json
@@ -89,12 +92,22 @@ INDEX = "index.json"
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mpg", ".mpeg", ".ts", ".wmv")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".gif")
 OFF_WORDS = ("0", "off", "no", "false")
+ON_WORDS = ("1", "on", "yes", "true")
 
 
 def switched_on(env=None):
     """False when the node's environment says NXLX_THUMBNAILS=off (or 0, no, false); on by default."""
     env = os.environ if env is None else env
     return str(env.get("NXLX_THUMBNAILS", "on")).strip().lower() not in OFF_WORDS
+
+
+def made_here(board_kind, env=None):
+    """Whether this node makes thumbnails: on by default, off where switched off; on a Pi 3 only where the
+    environment says NXLX_THUMBNAILS=on (D179: the cost there is not measured yet)."""
+    env = os.environ if env is None else env
+    if board_kind == "pi3":
+        return str(env.get("NXLX_THUMBNAILS", "")).strip().lower() in ON_WORDS
+    return switched_on(env)
 
 
 def wanted(name):

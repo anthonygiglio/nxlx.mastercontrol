@@ -657,7 +657,7 @@ and the Owner's (`tests/test_roles.py`); `GET /api/status` gives every role `gra
 and `/mctl/graphic/hide` (mctl/OSC.md). The browser test is `tests/ui/panel.test.js` (the Graphics step, the row, the menus) and the
 page is in the list of `tests/ui/signal-pages.js`.
 
-## 18. The new panel (D155, D178)
+## 18. The new panel (D155, D178, D179)
 
 A second page of the node, `/next.html` (`mctl/web/next.html`, `next.js`, `next.css`), built beside this panel piece by
 piece (the panel reset). The node's address opens it by default (D178): the server answers `/` with this panel's page,
@@ -665,8 +665,6 @@ and its script, before it draws anything, goes on to `/next.html` (`location.rep
 
 - this browser chose the classic panel: `localStorage` `mctl.panel` is `classic`, kept by every "Classic panel" link of
   the new panel (`/#classic`, which also stays here for that visit where storage is blocked);
-- the node is a Pi 3 (`system.board` of `GET /api/status`, or `board` of `GET /api/hello` on a device that is not
-  paired, is `pi3`) and this browser has not stored the choice of the new panel (`mctl.panel` is not `next`);
 - the address is a visit from the new panel (`/#classic=<page>`), which has Back to the new panel (D163);
 - the device is not paired and comes through the remote support tunnel (hello's `remote`): the Remote support screen;
 - the node does not have the page: a `HEAD /next.html` that is not answered 2xx within 2.5 seconds (an older release
@@ -676,9 +674,38 @@ and its script, before it draws anything, goes on to `/next.html` (`location.rep
 is not paired goes to the new panel's Connect screen (D174) with a scanned `#code=` or `#pin=` carried in the address.
 The page is blank until the decision (`#app` stays empty and nothing is polled before it), so a browser that
 goes on to the new panel is never shown this one. The index of Setup ends with the card `#newpanelcard`, whose button
-`#newpanel` "New panel" keeps `next` in this browser and opens the page; every role has it, a Pi 3 too. What the new
-panel has so far is the frame, Play's Live, FX and Controls pages, the Library, Control and
+`#newpanel` "New panel" keeps `next` in this browser and opens the page; every role has it. Every board opens the
+new panel with no choice kept, a Pi 3 too (D179); the card's line says "This node opens the new panel by default".
+What the new panel has so far is the frame, Play's Live, FX and Controls pages, the Library, Control and
 Setup:
+
+- **What the node has** (D179): the panel keys on the node's own answers, never on the board's name. The status
+  (`GET /api/status`, every second) carries `modules`: `on`, the modules switched on, and `none`, those this node has
+  not got (its board does not run them, or they are not built yet; a module carried on from another node's settings
+  is in `none` where this board does not run it). Setup's own list (`GET /api/modules`) is read again when `modules`
+  changes. What is in `none` is not offered at all, not shown as off: without `shaders` Play has no FX (and no
+  Strobe) and no Controls (and no Audio-reactive), and with Live alone the switch `#nxmode` is not shown (the banks
+  keep the line, so the pads stand where they stand on any node); the Library has no Shaders kind; the pad's selector
+  has no Shaders kind (and no Inputs kind without `inputs-ndi`), and opens on Clips for a pad that holds one of them;
+  Startup and Schedule offer no Start Vibes (an entry carried from another node keeps its own, said as doing nothing
+  here); Setup has no Shaders and Auto row, Output and effects no FX files, Audio and tempo calls its section
+  Listening (the levels still go out over OSC and give the tempo), and Controllers offers no Vibes, shader, effect,
+  Strobe or mapping-mode action. Without `inputs-ndi` Inputs has one row "NDI: Not available on this node" and keeps
+  the capture devices; without `mapper` Mapping and graphics has one row "Projection mapping: Not available on this
+  node" and keeps the masks and the graphics. A pad carried from another node whose shader or NDI source this node
+  cannot play is greyed and not sent; a tap says why ("Pad A1 holds a shader, and this node cannot draw shaders.").
+  A module that is there and switched off keeps its "off" words. The routes of what is not there are not asked for
+  (`/api/shaders`, `/api/effects`, `/api/strobe`, `/api/ndi`, `/api/mapper`).
+- **The renderer** (D179): `status.renderer.drawing` says which program draws. Where classic mpv draws, FX has its one
+  slot, said as no fault, and the chain (`GET /api/effects/chain`, more slots) is not asked for; the transitions are
+  the node's own list (`mix.transitions`). New chosen where classic draws is said once, in plain words, on This node
+  ("New is chosen, and classic draws here: ..."); `GET /api/renderer` gives `new_why` where New cannot run (a Pi 3:
+  "mctl-render needs OpenGL ES 3 and this node's graphics chip only has version 2"), and New is offered there as
+  "(not on this node)", not chosen. The status line says nothing of it.
+- **Load** (D179): the status is asked for every second, as the classic panel does (`app.js`); the server is threaded
+  (`ThreadingHTTPServer`) and a status costs about a dozen calls to the player plus a read of the renderer's report.
+  FX, Controls and each page of Setup are read only while they are in view, so a lean node is not asked for what it
+  does not show. Not measured on a Pi 3.
 
 - **Place bar** (`#nxplace`): the open screen's name (`#nxname`) on the area's colour (Play: clips, Library: mix,
   Control: room, Setup: system; the accent in a look without a colour per area), and the node button (`#nxnode`): the
@@ -799,6 +826,7 @@ Setup:
   are greyed for a Guest. Where the box reaches a row of pads in part (an upright tablet under 760 px has tall pads),
   it is made as tall as the foot of that row, so no name shows under its edge (D166); the pads still do not move.
 - **Play, its pages** (`#nxmode`): Live, FX and Controls (D167). Playlist and Auto are not in the page until they are built.
+  On a node without shaders only Live is left, and the switch is not shown (D179).
 - **Play, Live** (`#nxm-live`, D156, D158): the node's banks (`#nxbank`, A, B, C; `GET /api/pads`, asked again every
   five seconds) and the open bank's 16 pads in four rows of four (`#nxpads`, each `#nxpad-N`), all in view on a phone.
   A pad shows its number (A1 to C16) and the kind of what it holds (Clip, Still, Shader, NDI, Cue) on its top line,
@@ -1319,4 +1347,6 @@ picture of a file that is not there until then. `NXLX_THUMBNAILS=off` in `/etc/n
 (the route then answers 404, and the lists carry no keys). `GET
 /api/media/thumb?name=&v=` resolves the name as a play does (`resolve_media`: only a file of the media folder, no link
 out of it, no traversal), answers a clip or a still only, and with the key it was given sends `Cache-Control: private,
-max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes none: it stays on the classic panel.
+max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes none (`made_here`), though it opens
+the new panel too (D179): what making them costs there is not measured (its 1 GB is shared with the graphics chip,
+and the peaks above were measured on x86 only). `NXLX_THUMBNAILS=on` switches them on for a Pi 3, to measure it.

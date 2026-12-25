@@ -890,6 +890,22 @@ class PanelTest(CareBase):
         self.assertEqual(screenmode.read_json(self.api.renderer.wanted_file), renderer.DEFAULT)
         self.assertEqual(len(self.quits), 2)
 
+    def test_the_reason_new_cannot_run_is_said_and_the_status_names_the_modules(self):
+        # D179: on a Pi 3 /api/renderer says why New cannot run there, and the status carries the modules the panel
+        # keys on, beside the renderer (classic draws, and that is no fault)
+        self.api.board = {"kind": "pi3", "model": "Raspberry Pi 3 Model B Rev 1.2", "arch": "aarch64"}
+        st, body = self.r("GET", "/api/renderer")
+        self.assertEqual(st, 200, body)
+        self.assertEqual(body["new_why"], renderer.GLES2_WHY)
+        st, status = self.r("GET", "/api/status")
+        self.assertEqual(st, 200, status)
+        self.assertEqual(sorted(status["modules"]), ["none", "on"])
+        self.assertEqual(status["modules"], self.api.registry.brief())
+        self.assertEqual(status["renderer"]["drawing"], "classic")
+        self.api.board = {"kind": "pi4", "model": "Raspberry Pi 4 Model B Rev 1.4", "arch": "aarch64"}
+        st, body = self.r("GET", "/api/renderer")
+        self.assertEqual(body.get("new_why", ""), "" if body["available"] else "mctl-render is not built on this node")
+
     def test_new_is_refused_on_a_gles2_node_and_not_restarted_for_it(self):
         self.api.board = {"kind": "pi3", "model": "Raspberry Pi 3 Model B Rev 1.2", "arch": "aarch64"}
         st, body = self.r("POST", "/api/renderer", {"use": "new"})

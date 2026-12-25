@@ -93,6 +93,23 @@ class RegistryTest(unittest.TestCase):
         reg.set_enabled("mapper", False)
         self.assertFalse(reg.enabled("mapper"))
 
+    def test_the_brief_for_the_status_names_what_is_on_and_what_the_node_has_not_got(self):
+        # D179: the panel leaves out what is in "none"; a module carried on from another node's settings is in "none"
+        # where this board does not run it, never in "on"
+        reg, s = registry("pi3")
+        s.data["modules"]["enabled"]["shaders"] = True
+        b = reg.brief()
+        for k in ("shaders", "mapper", "inputs-ndi", "ndi-discovery", "inputs-audio-ip", "layout-import"):
+            self.assertIn(k, b["none"], k)
+        self.assertNotIn("shaders", b["on"])
+        self.assertIn("core", b["on"])
+        self.assertFalse(set(b["on"]) & set(b["none"]))
+        full = registry("pi5")[0].brief()
+        for k in ("shaders", "mapper", "inputs-ndi"):
+            self.assertNotIn(k, full["none"], k)
+        self.assertIn("inputs-audio-ip", full["none"], "not built yet: on no board")
+        self.assertEqual(json.loads(json.dumps(b)), b)
+
     def test_switches_persist_and_unknown_or_bad_values_rejected(self):
         manifests = modules.load_manifests()
         manifests["presenter"] = dict(manifests["presenter"], status="ready")

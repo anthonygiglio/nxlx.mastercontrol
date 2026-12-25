@@ -11,8 +11,8 @@
 // box on the way (the same watch sees the classic panel drawn where it stays, so it is not blind); a reload of / does
 // the same; the old value "next" lands there too, and a value that is neither "classic" nor "next" counts as none; a
 // browser that chose the classic panel (/#classic) keeps it on later visits, and its Setup card "New panel" goes back
-// and keeps "next"; a Pi 3 stays on the classic panel, paired or not, and a Pi 3 browser that chose the new panel gets
-// it; a node without the new page (404) opens the classic panel; a device that is not paired gets the new panel's
+// and keeps "next"; a Pi 3 opens the new panel too (D179), paired or not, its classic Setup card says the same as
+// any node's, and a Pi 3 browser that chose the classic panel keeps it; a node without the new page (404) opens the classic panel; a device that is not paired gets the new panel's
 // Connect screen, with a scanned #code= or #pin= in its boxes, or the classic pairing page with the code when it chose
 // the classic panel; support through the tunnel that is not signed in gets the classic Remote support screen; a visit
 // from the new panel (/#classic=<page>) has its Back to the new panel and leaves the default as it was.
@@ -147,28 +147,33 @@ async function check(o) {
       await pg.goto(base + '/');
       await staysClassic(pg, '#wstp', 'kept by the link alone');
     }
-    // -- a Pi 3 stays on the classic panel, paired or not; a Pi 3 browser that chose the new panel gets it --
+    // -- a Pi 3 opens the new panel too (D179), paired or not; its classic card says so; a choice of classic is kept --
     {
       const { pg } = await fresh({ paired: true, who: 'a Pi 3' });
       await pg.route('**/api/status', pi3Status);
-      await pg.goto(base + '/');
-      await staysClassic(pg, '#wstp', 'a Pi 3: the classic panel');
-      assert.strictEqual(await choice(pg), null, 'and no choice is kept for it');
-      await pg.click('#tab-setup');
-      await pg.waitForSelector('#newpanel');
-      assert(/not yet made for a Pi 3, so this node opens the classic panel/.test(await pg.textContent('#newpanelcard .hint')), await pg.textContent('#newpanelcard .hint'));
-      await Promise.all([onNext(pg), pg.click('#newpanel')]);
-      await pg.waitForFunction(() => window.mctlNext === true, null, { timeout: 10000 });
+      await pg.route('**/api/hello', pi3Hello);
       await pg.goto(base + '/');
       await onNext(pg);
-      assert.strictEqual(await choice(pg), 'next', 'chosen on purpose on a Pi 3: the new panel');
+      await ready(pg);
+      assert.deepStrictEqual(await seen(pg), ['1', null], 'a Pi 3: nothing of the classic panel on the way');
+      assert.strictEqual(await choice(pg), null, 'and no choice is kept for it');
+      await pg.click('#nxtab-setup');
+      await Promise.all([pg.waitForURL((u) => u.pathname === '/'), pg.click('#nxclassic')]);
+      await pg.waitForSelector('#wstp');
+      await pg.click('#tab-setup');
+      await pg.waitForSelector('#newpanel');
+      const hint = await pg.textContent('#newpanelcard .hint');
+      assert(/opens the new panel by default/.test(hint) && !/Pi 3/.test(hint), hint);
+      await pg.goto(base + '/');
+      await staysClassic(pg, '#wstp', 'a Pi 3 browser that chose the classic panel keeps it');
     }
     {
       const { pg } = await fresh({ who: 'a Pi 3, not paired' });
       await pg.route('**/api/hello', pi3Hello);
       await pg.goto(base + '/#code=314159');
-      await staysClassic(pg, '#joincode', 'a Pi 3, not paired: the classic pairing page');
-      assert.strictEqual(await pg.inputValue('#joincode'), '314159', 'with the scanned code in its field');
+      await onNext(pg);
+      await pg.waitForSelector('#nxconnect:not([hidden])', { timeout: 10000 });
+      assert.strictEqual(await codeOf(pg), '314159', 'a Pi 3, not paired: the new Connect screen, with the scanned code');
     }
     // -- a node without the new page (an older release after a rollback): the classic panel --
     {

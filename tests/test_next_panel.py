@@ -60,21 +60,23 @@ class NextFilesTest(unittest.TestCase):
         # a page of Setup that is not built here opens the classic page for one visit, and keeps the choice (D162)
         self.assertNotRegex(text, r'href="/#classic=[^"]*" data-classic')
         self.assertIn("var visit = /^#classic=([a-z]+(?:\\/[a-z]+)?)$/.exec(location.hash);", read("app.js"))
-        self.assertIn("(visit || chose ? Promise.resolve(false) : nextPanelWanted('', r.data && r.data.system && r.data.system.board))", read("app.js"))
+        self.assertIn("(visit || chose ? Promise.resolve(false) : nextPanelWanted(''))", read("app.js"))
 
-    def test_the_new_panel_is_the_default_but_on_a_pi_3_and_the_choice_has_two_values(self):
+    def test_the_new_panel_is_the_default_on_every_board_and_the_choice_has_two_values(self):
         app, nxt = read("app.js"), read("next.js")
         # one stored choice: "classic", "next", or nothing (any other value counts as nothing) for the node's default
         self.assertIn("return v === 'classic' || v === 'next' ? v : null;", app)
-        self.assertIn("var want = choice === 'next' || (!choice && board !== 'pi3');", app)
+        # every board opens it with no choice kept, a Pi 3 too (D179): the board is no longer asked for
+        self.assertIn("if (panelChoice() === 'classic') return Promise.resolve(false);", app)
+        self.assertNotIn("board !== 'pi3'", app)
+        self.assertNotIn("not yet made for a Pi 3", app)
         # /#classic and the new panel's links keep "classic"; the classic Setup card keeps "next"; nothing removes it
         self.assertIn("localStorage.setItem(PANEL_KEY, 'classic')", app)
         self.assertIn("localStorage.setItem(PANEL_KEY, 'next')", app)
         self.assertIn("localStorage.setItem(PANEL_KEY, 'classic')", nxt)
         self.assertNotIn("removeItem(PANEL_KEY)", app + nxt)
-        # the board comes from the status on a paired device and from hello on one that is not; support through the
-        # tunnel that is not signed in stays here, with its Remote support screen
-        self.assertIn("(S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board))", app)
+        # support through the tunnel that is not signed in stays here, with its Remote support screen
+        self.assertIn("(S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep))", app)
         # a node without the new page (an older release after a rollback) answers the HEAD with 404: classic
         self.assertIn("fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' })", app)
         self.assertIn("if (!r || !r.ok) return false;", app)
@@ -462,7 +464,7 @@ class SetupBasicsTwoTest(unittest.TestCase):
     def test_each_page_has_its_add_at_the_top(self):
         text = read("next.html")
         for page, first in (("projectors", "nxpjadd"), ("presets", "nxpsadd"), ("access", "nxactop"), ("network", "nxnettop"),
-                            ("mapping", "nxmpname"), ("others", "nxotadd")):      # (Save and Add a mask, Add a node: D172)
+                            ("mapping", "nxmpnamebox"), ("others", "nxotadd")):      # (Save and Add a mask, Add a node: D172)
             pg = text[text.index('id="nxpg-%s"' % page):]
             pg = pg[:pg.index('<div class="nx-pg"') if '<div class="nx-pg"' in pg[1:] else len(pg)]
             ids = re.findall(r' id="(\w+)"', pg)

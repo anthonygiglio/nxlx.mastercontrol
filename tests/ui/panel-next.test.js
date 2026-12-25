@@ -13,7 +13,7 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 // [file, what it covers]: in the order panel.test.js ran them before (D163)
 const CHECKS = [
   ['next-frame', 'new panel frame: the switch, the tabs, the node button, the strip'],
-  ['next-default', 'new panel by default (D178): no classic paint on the way, the classic choice kept, a Pi 3, a rollback, pairing, remote support, a visit'],
+  ['next-default', 'new panel by default (D178, D179): no classic paint on the way, the classic choice kept, a Pi 3 too, a rollback, pairing, remote support, a visit'],
   ['next-live', 'new panel Play: the Now panel, 16 pads a bank, tap and hold, the source selector, a Guest'],
   ['next-fx', 'new panel Play, FX: the slots, the popup, Mix, Clear slot, the chain, the Strobe, a Guest'],
   ['next-controls', 'new panel Play, Controls: each kind of control, the throttle, Save, presets, Reset, Audio-reactive, a Guest'],
@@ -29,6 +29,7 @@ const CHECKS = [
   ['next-thumbs', 'new panel pictures of clips and stills (D166): pads, the Library, the selector, late and missing ones, every width and look; the Volume thumb; More on an upright tablet'],
   ['next-connect', 'new panel Connect (D174): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
   ['next-ask', 'new panel Ask to join (D176): asking, waiting, let in as each role, refused, run out, cancel, several requests, the Owner question, another Owner first, the switch, every width'],
+  ['next-lean', 'new panel on a lean node (D179): a Pi 3 on the classic renderer, nothing it does not have offered, no request it would refuse; a standard node on the classic renderer'],
   ['next-home-screen', 'new panel saved to the Home Screen of an iPhone: the status bar style, the sticky place bar on a phone, and short windows on a phone on its side'],
 ];
 

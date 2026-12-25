@@ -1285,6 +1285,9 @@ class Api:
         if last:
             mix["last"] = dict(last)
         out = self._status_out(player, mix, temps, device)
+        # Which modules are on, and which this node does not have (D179): the new panel leaves out what the node cannot
+        # do, from the first answer, and follows a module switched on or off without asking GET /api/modules.
+        out["modules"] = self.registry.brief()
         # Ask to join (D176): the requests that wait and how the recent ones ended, for an Owner's panel only, and never
         # through remote support. (An Owner over plain http while owner access is https-only never gets here: D79's gate.)
         if Auth.allows(device, "full") and not self.through_support(device, client):

@@ -3216,8 +3216,8 @@
       fold('notonboard', 'Not on this board', optional.filter(function (m) { return m.status === 'ready' && !m.supported; })),
       newPanelCard());
   }
-  // The new panel (D155, D178): a second page of this node (next.html). The node's address opens it by default, on
-  // every node but a Pi 3, whose default is this panel. The choice is this browser's own (localStorage "mctl.panel"),
+  // The new panel (D155, D178, D179): a second page of this node (next.html). The node's address opens it by default
+  // on every node, a Pi 3 too. The choice is this browser's own (localStorage "mctl.panel"),
   // so no node and no other device is moved by it: "classic" (the new panel's "Classic panel", /#classic), "next"
   // (this card), nothing for the node's default. Any other value counts as nothing.
   var PANEL_KEY = 'mctl.panel';
@@ -3227,10 +3227,8 @@
     return v === 'classic' || v === 'next' ? v : null;
   }
   function newPanelCard() {
-    var pi3 = !!(S.status && S.status.system && S.status.system.board === 'pi3');
     return h('div', { class: 'card', id: 'newpanelcard' }, h('h2', { text: 'New panel' }),
-      h('div', { class: 'hint', text: (pi3 ? 'The new panel is not yet made for a Pi 3, so this node opens the classic panel.'
-        : S.visit ? 'This node opens the new panel by default.' : 'This node opens the new panel by default; this browser chose the classic panel.') +
+      h('div', { class: 'hint', text: (S.visit ? 'This node opens the new panel by default.' : 'This node opens the new panel by default; this browser chose the classic panel.') +
         ' New panel opens it in this browser every time; its Setup has Classic panel to come back here.' }),
       h('div', { class: 'row' }, h('button', { class: 'btn grow', id: 'newpanel', text: 'New panel', onclick: function () {
         try { localStorage.setItem(PANEL_KEY, 'next'); } catch (e) { /* storage blocked: opened for this visit only */ }
@@ -3240,12 +3238,10 @@
   // Does this browser get the new panel, and does this node have it? Resolves true when the page is on its way
   // there. Asked once, when the panel starts and before anything of this panel is drawn, on a paired device and on
   // one that is not paired (the new panel has its own Connect screen, D174; `hash` carries a scanned code there).
-  // `board` is the node's (the status's system.board, or hello's): with no choice kept, a Pi 3 stays here. A node
-  // whose release has no such page (one put back to an older release) answers 404, and the classic panel opens.
-  function nextPanelWanted(hash, board) {
-    var choice = panelChoice();
-    var want = choice === 'next' || (!choice && board !== 'pi3');
-    if (!want) return Promise.resolve(false);
+  // With no choice kept every board goes on, a Pi 3 too (D179: the new panel leaves out what the node does not have).
+  // A node whose release has no such page (one put back to an older release) answers 404, and the classic panel opens.
+  function nextPanelWanted(hash) {
+    if (panelChoice() === 'classic') return Promise.resolve(false);
     // (the question has 2.5 seconds: a request that hangs must not leave this panel undrawn)
     var late = new Promise(function (resolve) { setTimeout(function () { resolve(null); }, 2500); });
     var asked = fetch('/next.html', { method: 'HEAD', credentials: 'same-origin' }).then(function (r) { return r; }, function () { return null; });
@@ -9572,7 +9568,7 @@
     var first = m ? api('POST', '/api/session', { token: m[1] }).then(function () { history.replaceState(null, '', location.pathname); }) : Promise.resolve();
     first.then(function () { return api('GET', '/api/status', undefined, 8000); }).then(function (r) {
       if (r.ok) {
-        return (visit || chose ? Promise.resolve(false) : nextPanelWanted('', r.data && r.data.system && r.data.system.board)).then(function (gone) {
+        return (visit || chose ? Promise.resolve(false) : nextPanelWanted('')).then(function (gone) {
           if (gone) return undefined;
           S.booting = false;
           S.device = r.data.device; S.status = r.data;
@@ -9584,7 +9580,7 @@
         // not paired, on the new panel by default or by choice: its Connect screen, with a scanned code (D174, D178).
         // Support through the tunnel signs in here.
         var keep = S.scanned ? '#' + S.scanned.kind + '=' + S.scanned.value : '';
-        return (S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep, S.hello && S.hello.board)).then(function (gone) {
+        return (S.remote || visit || chose ? Promise.resolve(false) : nextPanelWanted(keep)).then(function (gone) {
           if (gone) return;
           S.booting = false;
           if (r.status === 403 && r.data && r.data.https) httpsNotice(r.data);       // (said once this panel stays, D178)
