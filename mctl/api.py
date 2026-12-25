@@ -210,8 +210,8 @@ class Fader:
     def ramp(self, start, end, seconds, then=None, label=None, cancelled=None, missed=None):
         """`then` is called when the ramp has run to its end, `cancelled` when something else took the fader first
         (within a step). A play that dips hangs its clip on both: the clip must load either way (D71). `missed` is
-        called when the ramp ran to its end but its last write did not land (the apply said False). All are
-        called with no lock held. Returns the ramp's token (see `current`)."""
+        called with the ramp's token when the ramp ran to its end but its last write did not land (the apply said
+        False). All are called with no lock held. Returns the ramp's token (see `current`)."""
         with self._lock:
             self._token += 1
             token = self._token
@@ -222,20 +222,42 @@ class Fader:
 
         def run():
             wrote = None
-            for i in range(1, steps + 1):
+            try:
+                for i in range(1, steps + 1):
+                    with self.stepping:
+                        with self._lock:
+                            live = token == self._token
+                        if live:
+                            wrote = self._apply(start + (end - start) * i / steps)
+                            with self._lock:
+                                if token == self._token:
+                                    self.at = start + (end - start) * i / steps
+                    if not live:
+                        return cancelled() if cancelled else None
+                    wait = began + seconds * i / steps - self._clock()      # what is left of this step, if anything
+                    if wait > 0:
+                        self._sleep(wait)
+            except BaseException:
+                # The thread dies (an error other than the player's own, which the apply turns into False). While
+                # nobody has taken the fader since, the ramp's end is written as one step and a label "in" it still
+                # holds is cleared: a label left "in" for good would keep Auto from dipping or writing, and the
+                # level short of where the ramp was going. A write that does not land goes to `missed`.
                 with self.stepping:
                     with self._lock:
                         live = token == self._token
                     if live:
-                        wrote = self._apply(start + (end - start) * i / steps)
+                        try:
+                            wrote = self._apply(end)
+                        except Exception:
+                            wrote = False
                         with self._lock:
                             if token == self._token:
-                                self.at = start + (end - start) * i / steps
-                if not live:
-                    return cancelled() if cancelled else None
-                wait = began + seconds * i / steps - self._clock()      # what is left of this step, if anything
-                if wait > 0:
-                    self._sleep(wait)
+                                self.at = end
+                                if self.label == "in":
+                                    self.label = None
+                if live and missed and wrote is False:
+                    missed(token)
+                raise
             with self._lock:
                 over = token != self._token
                 if not over and self.label == "in":
@@ -243,7 +265,7 @@ class Fader:
             if over:
                 return cancelled() if cancelled else None
             if missed and wrote is False:
-                missed()
+                missed(token)
             if then:
                 then()
         threading.Thread(target=run, daemon=True).start()
@@ -503,7 +525,7 @@ class Api:
             faded_out = getattr(self.fader, "label", None) == "out"
             if rise and faded_out and not self.mix["blackout"] and getattr(self.fader, "ramp", None) is not None:
                 self._apply_opacity(0)
-                self.fader.ramp(0, self.mix["opacity"], self.settings.data["mix"]["duration"] / 2)
+                self._ramp_up(0, self.settings.data["mix"]["duration"] / 2)
                 return True
             if not self.mix["blackout"] and self._rising():
                 return True             # a rise from black that runs goes on: the level never jumps to full under it (D173)
@@ -662,9 +684,13 @@ class Api:
         """(under `_levels`) The rise of a picture that came onto an empty screen (D173): from 0 to the Mix opacity over
         `seconds`, labelled "in" as a Fade in is, so the one fade button turns round from where the level is."""
         self._apply_opacity(0)
-        rise = [None]
-        self._black_rise = rise[0] = self.fader.ramp(0, self.mix["opacity"], seconds, label="in",
-                                                     missed=lambda: self._level_again(rise[0]))
+        self._black_rise = self._ramp_up(0, seconds, label="in")
+
+    def _ramp_up(self, start, seconds, label=None):
+        """(under `_levels`) A ramp of the level up to the Mix opacity whose last step, if it does not land (the player
+        stalled for one timeout), is written again by `_level_again`: the level never stays short of what the mix
+        says with nothing raising it. Returns the ramp's token."""
+        return self.fader.ramp(start, self.mix["opacity"], seconds, label=label, missed=self._level_again)
 
     FIRST_FRAME_WAIT = transitions_mod.FIRST_FRAME     # seconds a live source's rise from black waits for its first frame at most
 
@@ -2769,7 +2795,7 @@ class Api:
                             self._rise_from_black(black)
                         elif rise and not self.mix["blackout"]:
                             self._apply_opacity(0)
-                            self.fader.ramp(0, self.mix["opacity"], transition["duration"] / 2)
+                            self._ramp_up(0, transition["duration"] / 2)
                         elif not self.mix["blackout"] and self._rising():
                             pass                # a rise from black runs (D173): it goes on, the level does not jump to full
                         else:
@@ -3084,7 +3110,7 @@ class Api:
         with self._levels():                    # the switch, the level and the ramp as one step, as in blackout()
             self.mix["blackout"] = False
             self._apply_opacity(0)
-            self.fader.ramp(0, self.mix["opacity"], seconds, label="in")
+            self._ramp_up(0, seconds, label="in")
         return {"ok": True}
 
     def shader_play(self, body, device, client):
@@ -3122,7 +3148,7 @@ class Api:
                 self.mix["blackout"] = False
                 if start == 0:
                     self._apply_opacity(0)
-                self.fader.ramp(min(start, self.mix["opacity"]), self.mix["opacity"], seconds, label="in")
+                self._ramp_up(min(start, self.mix["opacity"]), seconds, label="in")
             else:
                 start = at if was == "in" and at is not None else self.mix["opacity"]
                 self.fader.ramp(min(start, self.mix["opacity"]), 0, seconds, label="out")

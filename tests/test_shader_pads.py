@@ -1838,5 +1838,91 @@ class Mixed(ServerBase):
             self.assertEqual(self.mpv.levels[-1], 0, how)
 
 
+class StartedWhilePaused(ServerBase):
+    """D175: Pause holds what is on Source 1, and any new start there plays. A shader pad, the Shaders page, Auto's next round
+    and a list, each started while the picture before was paused, come up playing (the button reads Pause), on classic mpv
+    (`NEW` False) and on the New renderer (True), each through the real player over the stand-in for mpv. Before this, a
+    shader started by a cut on the New renderer kept the front layer's pause (the fault of J-206)."""
+    NEW = False
+
+    def setUp(self):
+        super().setUp()
+        from mctl.player import Player
+        from tests.fakempv import FakeMpv
+        self.mpv = FakeMpv(os.path.join(self.rundir, "player.sock"))
+        self.mpv.layers = self.mpv.generators = self.NEW
+        self.addCleanup(self.mpv.stop)
+        self.player = self.api.player = Player(rundir=self.rundir)
+        self.api.log = self.api.transitions.log = lambda line: None
+        self.api.registry.set_enabled("shaders", True)
+        self.api.shaders.log = lambda *_: None
+        self.settings.data["mix"] = {"transition": "cut", "duration": 0.2}
+        self.api.set_pad({"bank": 0, "index": 0, "shader": ONE}, None, "t")
+        self.api.set_pad({"bank": 0, "index": 1, "shader": TWO}, None, "t")
+
+    def paused(self, what="a shader"):
+        """`what` on the screen (a shader pad, or a clip), then the panel's Play/Pause: it is paused."""
+        if what == "a shader":
+            self.api.play({"pad": [0, 0]}, None, "t")
+            self.assertEqual(self.api.shaders.on_screen()["id"], ONE)
+            self.assertEqual(self.player.native_shaders(), self.NEW)
+        else:
+            self.api.play({"file": "a.mp4"}, None, "t")
+        self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": True})
+        self.assertIs(self.player.status()["paused"], True)
+
+    def assertPlays(self, what):
+        what = "%s (%s)" % (what, "New renderer" if self.NEW else "classic")
+        self.assertIs(self.mpv.props["pause"], False, what)
+        self.assertIs(self.player.status()["paused"], False, what)
+
+    def test_a_shader_pad_started_while_paused_plays(self):
+        for before in ("a shader", "a clip"):
+            self.paused(before)
+            self.api.play({"pad": [0, 1]}, None, "t")
+            self.assertEqual(self.api.shaders.on_screen()["id"], TWO)
+            self.assertPlays("a shader pad after %s" % before)
+            # and the button's next press pauses it, as it says (not a press that only clears what was left over)
+            self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": True})
+
+    def test_the_same_shader_pad_again_plays(self):
+        self.paused()
+        self.api.play({"pad": [0, 0]}, None, "t")
+        self.assertPlays("the same shader pad again")
+
+    def test_a_shader_from_the_shaders_page_started_while_paused_plays(self):
+        self.paused()
+        self.api.shaders.api_play({"id": TWO}, None, "t")
+        self.assertEqual(self.api.shaders.on_screen()["id"], TWO)
+        self.assertPlays("the Shaders page")
+
+    def test_autos_next_round_while_paused_plays(self):
+        now = [1000.0]
+        vibes = self.api.vibes = V.Vibes(self.api, self.api.shaders, clock=lambda: now[0], sleep=lambda s: None,
+                                         rng=random.Random(4), thread=False, log=lambda *_: None)
+        vibes.start()
+        self.assertTrue(vibes.tick())
+        first = vibes.current
+        self.assertEqual(self.api.control({"action": "pause"}, None, "t"), {"paused": True})
+        now[0] += self.api.shaders.config()["dwell"]
+        self.assertTrue(vibes.tick())
+        self.assertNotEqual(vibes.current, first)
+        self.assertPlays("Auto's next round")
+        vibes.stop()
+
+    def test_a_list_and_a_clip_started_while_paused_play(self):
+        for start in ("list", "clip"):
+            self.paused()
+            if start == "list":
+                self.player.play([os.path.join(self.api.media_dir, "a.mp4")] * 2, loop=True)
+            else:
+                self.api.play({"file": "a.mp4"}, None, "t")
+            self.assertPlays("a %s after a paused shader" % start)
+
+
+class StartedWhilePausedNew(StartedWhilePaused):
+    NEW = True
+
+
 if __name__ == "__main__":
     unittest.main()
