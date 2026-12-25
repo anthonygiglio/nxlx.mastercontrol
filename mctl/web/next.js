@@ -162,6 +162,28 @@
       (up && up.not_corrected ? ' Not corrected: ' + up.not_corrected + '.' : '') +
       (up && up.gpu === 'first play' ? ' Checked when first played.' : ''), false];
   }
+  // ---- a clip upload: what the Library takes, and how each clip will play on this node (D180) ----
+  // What Add takes, from the node's own lists and limit (GET /api/media, limits): '' until the node has said.
+  function mediaNote(d, kind) {
+    var lim = d && d.limits, exts = lim && (kind === 'stills' ? lim.stills : lim.clips);
+    if (!lim || !lim.max_upload || !Array.isArray(exts) || !exts.length) return '';
+    var shown = exts.slice(0, 3).map(function (x) { return String(x).replace(/^\./, '').toUpperCase(); }).join(', ');
+    var sounds = kind !== 'stills' && Array.isArray(lim.sounds) && lim.sounds.length > 0;
+    return (kind === 'stills' ? 'Stills: ' : sounds ? 'Clips and sounds: ' : 'Clips: ') + shown + (exts.length > 3 ? ' and more' : '') +
+      ', up to ' + megabytes(lim.max_upload).replace(/\.0 /, ' ') + '.';
+  }
+  // The first sentence of each of the node's notes (the clip's Info has them whole).
+  function shortNotes(notes) {
+    return (Array.isArray(notes) ? notes : []).map(function (n) { var t = String(n), i = t.indexOf('. '); return i > 0 ? t.slice(0, i + 1) : t; }).join(' ');
+  }
+  // One file's result: [text, refused]. A clip says how it will play here; a still or a sound only that it was added.
+  function clipResult(name, up, why) {
+    if (why) return [name + ': ' + why, true];
+    var v = up && up.verdict, n = shortNotes(up && up.notes);
+    return [name + ' added.' + (v === 'fine' ? ' Plays well on this node.' : v === 'note' ? ' Note: ' + n
+      : v === 'heavy' ? ' Heavy for this node. ' + n : v === 'unreadable' ? ' The node could not read it as a clip.'
+      : v === 'pending' ? ' Not checked yet; open it to see how it plays.' : ''), false];
+  }
   // The answer of one upload of several files, one after another: the count first, then every file's result.
   function isfWords(results) {
     var bad = results.filter(function (r) { return r[1]; }).length, list = results.map(function (r) { return r[0]; });
@@ -2906,7 +2928,8 @@
   function libWords() {
     var w = L.said, line = $('nxlibmsg');
     if (w) { putLine(line, 'nx-padmsg', saidText(w), saidBad(w), w); return; }
-    var note = L.kind === 'shaders' && !L.adding ? isfNote(L.shaders && L.shaders.ok ? L.shaders.data : null, 'generator') : '';
+    var note = L.adding ? '' : L.kind === 'shaders' ? isfNote(L.shaders && L.shaders.ok ? L.shaders.data : null, 'generator')
+      : L.kind === 'clips' || L.kind === 'stills' ? mediaNote(L.media && L.media.ok ? L.media.data : null, L.kind) : '';
     // the note stands only where nothing else is said: a word of an Add stays until the next Add
     if (line.textContent && line.textContent !== line.__note) return;
     line.__note = note;
@@ -3074,6 +3097,7 @@
         var reply = {};
         try { reply = JSON.parse(xhr.responseText); } catch (e) { /* no words from the node */ }
         if (xhr.status === 401) notPaired();
+        if (xhr.status === 200) L.up = reply.uploaded || null;
         resolve(xhr.status === 200 ? null : String(reply.error || 'refused (' + xhr.status + ')'));
       };
       xhr.onerror = function () { resolve('the connection was lost'); };
@@ -3102,29 +3126,19 @@
   function libAdd(files, kind) {
     L.adding = true;
     drawLib();
-    var added = 0, failed = [], results = [];
+    var results = [];
     L.said = null;
     files.reduce(function (chain, file) {
       return chain.then(function () { L.up = null; return kind === 'shaders' ? addShader(file) : addFile(file); }).then(function (why) {
-        if (why) failed.push(file.name + ': ' + why); else added++;
-        results.push(isfResult(file.name, L.up, why));
+        results.push(kind === 'shaders' ? isfResult(file.name, L.up, why) : clipResult(file.name, L.up, why));
       });
     }, Promise.resolve()).then(function () {
       L.adding = false;
       libBar(0);
-      if (kind === 'shaders') {         // each file's result, as Setup > Shaders and Auto says it (D177)
-        var words = L.said = isfWords(results);
-        libWords();
-        say(words.list.join(' '), words[1]);
-        drawLib();
-        libLoad();
-        return;
-      }
-      // several files: how many were added and how many failed, with the first reason, on the one kept line
-      var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.')
-        : added + ' of ' + files.length + ' added' + (failed.length ? ', ' + failed.length + ' failed. ' + failed[0] : '.');
-      libSay(text, failed.length > 0);
-      say(text, failed.length > 0);
+      // each file's result, as Setup > Shaders and Auto says it (D177); a clip's says how it will play here (D180)
+      var words = L.said = isfWords(results);
+      libWords();
+      say(words.list.join(' '), words[1]);
       drawLib();
       libLoad();
     });

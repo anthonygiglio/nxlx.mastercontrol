@@ -246,4 +246,5 @@ try:
     httpd.serve_forever()
 finally:
     api.thumbs.stop()           # the thumbnails' worker and the mpv it may be running (D166)
+    api.clipcheck.stop()        # the look at an uploaded clip, and its mpv (D180)
     player.stop()

@@ -131,6 +131,8 @@ What plays smoothly depends on the board. What this project has measured, and wh
 
 Play > Library > **Info** on a clip shows its format and, when it may not play smoothly on this box, says why.
 
+When you add a clip in the Library, the node looks at it once it is stored and says, on the line under Add, how it will play here: "Plays well on this node.", a note (for example a 24 fps clip on a 60 Hz screen, which judders), "Heavy for this node." (an editing format such as ProRes, or H.264 above 1080p on a Pi 3 or 4), or "The node could not read it as a clip." A file the node cannot read is still kept; delete it in the Library if you do not need it. The look runs at the lowest priority and never starts during a transition; if it cannot be done within about two seconds the line says "Not checked yet", and the clip's Info says it when you open it. Nothing is converted. A copy from a USB drive gets the same check. Before you choose files, the same line says what the Library takes and the largest file. The verdict is what the node knows from the clip's format, not a test of how it plays: what is not tested on a board stays a note.
+
 A safe recipe (HandBrake, free, for Mac, Windows and Linux):
 - Format **MP4**; video **H.264** (or **H.265/HEVC** for 4K on a Pi 4 or 5), profile Main or High, **8-bit**;
 - **Constant frame rate**, "Same as source" (phone footage is often variable: switch to constant); 25, 30, 50 or 60 fps;

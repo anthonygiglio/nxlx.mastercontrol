@@ -1219,6 +1219,10 @@ def build(env=None, player=None):
     api.thumbs = thumbs_mod.Thumbs(os.path.join(state, "thumbs"), getattr(player, "mpv_bin", "mpv"),
                                    enabled=board["kind"] != "pi3" and thumbs_mod.switched_on(),
                                    busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr))
+    # The look at a clip after its upload (D180): the same priority and the same pause for transitions as the pictures
+    from . import clipcheck as clipcheck_mod
+    api.clipcheck = clipcheck_mod.ClipCheck(getattr(player, "mpv_bin", "mpv"), busy=lambda: api.transitions.busy(),
+                                            log=lambda m: print(m, file=sys.stderr))
     api.sysd = sysd_mod.SysdClient(paths.sysd_socket())
     from . import events as events_mod, screenmode
     api.events = events_mod.EventLog(os.path.join(state, events_mod.FILE), boot_id=screenmode.boot_id, log=lambda m: print(m, file=sys.stderr))
@@ -1407,6 +1411,8 @@ def main(argv=None):
             api.capture.stop()
         if api.thumbs is not None:
             api.thumbs.stop()       # the mpv making a picture, then the index (D166)
+        if api.clipcheck is not None:
+            api.clipcheck.stop()    # the mpv looking at a clip (D180)
         ndi_stop.set()
         api.sound.stop()
         if api.ndi:

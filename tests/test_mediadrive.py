@@ -854,7 +854,8 @@ class ApiClipStickTest(ServerBase):
     def test_writes_on_a_filesystem_without_hard_links_rename_and_never_overwrite(self):
         a, b = self.exfat_like()
         with a, b:
-            self.assertEqual(self.api.upload("up1.mp4", 5, io.BytesIO(b"hello").read), {"name": "up1.mp4", "size": 5})
+            self.assertEqual(self.api.upload("up1.mp4", 5, io.BytesIO(b"hello").read),
+                             {"name": "up1.mp4", "size": 5, "uploaded": {"name": "up1.mp4", "size": 5, "kind": "clip"}})
             with open(os.path.join(self.media, "up1.mp4"), "rb") as f:
                 self.assertEqual(f.read(), b"hello")
             from mctl.api import ApiError
