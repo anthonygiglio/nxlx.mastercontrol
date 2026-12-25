@@ -10,13 +10,18 @@ clip on a Pi 4. Results are kept per file (path, size, modification time), so as
 import math
 import os
 import re
+import secrets
+import signal
+import stat
 import subprocess
 import threading
+import time
 
 MARK = "MCTLINFO|"
 FIELDS = ("codec", "width", "height", "fps", "duration", "audio", "container")
-_TEMPLATE = MARK + "|".join(("${video-format}", "${width}", "${height}", "${=container-fps}", "${=duration}",
+_FIELDS = "|" + "|".join(("${video-format}", "${width}", "${height}", "${=container-fps}", "${=duration}",
                               "${audio-codec-name}", "${file-format}"))
+_TEMPLATE = MARK + _FIELDS[1:]
 _cache = {}
 _lock = threading.Lock()
 
@@ -25,17 +30,32 @@ class ProbeError(Exception):
     pass
 
 
+class ProbeLater(ProbeError):
+    """The look could not be finished now (out of time, stopped for a transition, mpv could not start or was killed
+    from outside): it says nothing of the file."""
+
+
+class ProbeStopped(ProbeLater):
+    """Stopped because a transition began, or the panel stops."""
+
+
 def _number(text, kind):
     try:
         v = kind(text)
     except (TypeError, ValueError):
         return None
-    return v if v == v and v >= 0 else None
+    return v if math.isfinite(v) and v >= 0 else None
 
 
-def parse(line):
+def _mark():
+    """The mark of one run's answer line: random, so a file's own tags (which mpv prints before it) cannot pass for
+    the answer (review of D180)."""
+    return "MCTLINFO-%s|" % secrets.token_hex(8)
+
+
+def parse(line, mark=MARK):
     """The fields of one MCTLINFO line; missing values become None."""
-    parts = line[len(MARK):].split("|")
+    parts = line[len(mark):].split("|")
     if len(parts) != len(FIELDS):
         raise ProbeError("unexpected answer from the player")
     raw = dict(zip(FIELDS, [None if p in ("", "(unavailable)") else p for p in parts]))
@@ -55,21 +75,103 @@ def probe(path, mpv_bin="mpv", timeout=20):
     with _lock:
         if key in _cache:
             return dict(_cache[key])
+    mark = _mark()
     args = [mpv_bin, "--no-config", "--vo=null", "--ao=null", "--frames=1", "--load-unsafe-playlists=no",
-            "--access-references=no", "--ytdl=no", "--load-scripts=no", "--term-playing-msg=" + _TEMPLATE, "--", path]
+            "--access-references=no", "--ytdl=no", "--load-scripts=no", "--display-tags=",
+            "--term-playing-msg=" + mark + _FIELDS[1:], "--", path]
     try:
-        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, HOME="/nonexistent"))
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                           timeout=timeout, env=dict(os.environ, HOME="/nonexistent"))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ProbeError("could not read the file: %s" % e)
-    lines = [l for l in r.stdout.splitlines() if l.startswith(MARK)]
+    lines = [l for l in r.stdout.splitlines() if l.startswith(mark)]
     if not lines:
         raise ProbeError("the player could not open this file")
-    info = parse(lines[0])
+    info = parse(lines[-1], mark)
+    _keep(key, info)
+    return dict(info)
+
+
+def _keep(key, info):
     with _lock:
         if len(_cache) > 500:
             _cache.clear()
         _cache[key] = info
+
+
+POLL_SECONDS = 0.1
+
+
+def probe_low(path, mpv_bin="mpv", timeout=20, stop=None):
+    """`probe` at the lowest priority, for the check after an upload (D180): the same answer and the same cache, so the
+    clip's Info reads it at once. mpv runs as the thumbnails' does (thumbs._child_setup: nice 19, SCHED_IDLE, first for
+    the out-of-memory killer, killed if the panel goes), with one decoding thread and software decoding, in a process
+    group of its own. `stop()` is asked every POLL_SECONDS: True kills mpv (ProbeStopped). Past `timeout` seconds mpv is
+    killed (ProbeLater). Every way out leaves no mpv behind. A file of no bytes is never given to mpv."""
+    from .thumbs import _child_setup
+    try:
+        st = os.stat(path)
+    except OSError:
+        raise ProbeLater("file not found")
+    if st.st_size == 0:
+        raise ProbeError("the file is empty")
+    key = (path, st.st_size, int(st.st_mtime))
+    with _lock:
+        if key in _cache:
+            return dict(_cache[key])
+    if not stat.S_ISREG(st.st_mode):
+        raise ProbeError("not a plain file")
+    mark = _mark()
+    args = [mpv_bin, "--no-config", "--vo=null", "--ao=null", "--frames=1", "--hwdec=no", "--vd-lavc-threads=1",
+            "--load-unsafe-playlists=no", "--access-references=no", "--ytdl=no", "--load-scripts=no", "--display-tags=",
+            "--term-playing-msg=" + mark + _FIELDS[1:], "--", path]
+    try:
+        child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                 text=True, errors="replace", preexec_fn=_child_setup, start_new_session=True, close_fds=True,
+                                 env=dict(os.environ, HOME="/nonexistent", MALLOC_ARENA_MAX="2"))
+    except OSError as e:
+        raise ProbeLater("could not start the player: %s" % e)
+    end = time.monotonic() + timeout
+    out, why = [], None
+    try:
+        while True:
+            try:
+                got, _ = child.communicate(timeout=POLL_SECONDS)
+                out.append(got or "")
+                break
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                if stop is not None and stop():
+                    why = ProbeStopped("stopped for a transition")
+            except Exception:
+                why = ProbeStopped("could not tell whether a transition runs")
+            if why is None and time.monotonic() > end:
+                why = ProbeLater("the look took longer than %g s" % timeout)
+            if why is not None:
+                break
+    finally:
+        if child.poll() is None:                # killed by its own id (its group is its own), never by a name
+            try:
+                os.killpg(child.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    child.kill()
+                except OSError:
+                    pass
+            try:
+                child.communicate(timeout=2)
+            except (subprocess.TimeoutExpired, OSError, ValueError):
+                pass
+    if why is not None:
+        raise why
+    if child.returncode is not None and child.returncode < 0:
+        raise ProbeLater("the player was stopped from outside")
+    lines = [l for l in "".join(out).splitlines() if l.startswith(mark)]
+    if not lines:
+        raise ProbeError("the player could not open this file")
+    info = parse(lines[-1], mark)
+    _keep(key, info)
     return dict(info)
 
 
@@ -197,3 +299,21 @@ def advice(info, board, hz=None):
         out += pacing_advice(fps, hz)
     return out
 
+
+
+FINE, NOTE, HEAVY_WORD, UNREADABLE, PENDING = "fine", "note", "heavy", "unreadable", "pending"
+
+
+def verdict(info, board, hz=None):
+    """(word, notes) for a clip: "fine" with no notes; "note" with the advice's lines; "heavy" when the advice says it
+    is an editing format or (Pi 3 and 4) H.264 above 1080p, which will very likely stutter; "unreadable" when mpv
+    found no picture in it. The notes are `advice`'s own sentences, so the Library's Info and the upload say the same."""
+    codec = (info.get("codec") or "").lower()
+    if not codec:
+        return UNREADABLE, []
+    notes = advice(info, board, hz)
+    pixels = (info.get("width") or 0) * (info.get("height") or 0)
+    heavy = any(k in codec for k in HEAVY) or (board in ("pi3", "pi4") and "h264" in codec and pixels > 1920 * 1088)
+    if heavy:
+        return HEAVY_WORD, notes
+    return (NOTE if notes else FINE), notes

@@ -96,7 +96,7 @@ async function check(o) {
     await until(async () => (await page.evaluate(line, 'nxlibmsg'))[0] === NOTE('generator', lim, n0) || await page.evaluate(line, 'nxlibmsg'), 'the note under Add');
     assert.strictEqual((await page.evaluate(line, 'nxlibmsg'))[2], false, 'the note fits its line');
     await page.click('#nxlibkinds button[data-k="clips"]');
-    await until(async () => (await page.evaluate(line, 'nxlibmsg'))[0] === '' || await page.evaluate(line, 'nxlibmsg'), 'no note under clips');
+    await until(async () => /^Clips/.test((await page.evaluate(line, 'nxlibmsg'))[0]) || await page.evaluate(line, 'nxlibmsg'), 'the clips\' own note under clips (D180)');
     await page.click('#nxlibkinds button[data-k="shaders"]');
     await until(async () => (await page.evaluate(line, 'nxlibmsg'))[0] !== '' || 'empty', 'the note again');
     const before = await page.evaluate(boxes, LIB);

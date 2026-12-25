@@ -339,6 +339,7 @@ class Api:
         self._last_play = None    # the body of the last play of Source 1 (a clip, a pad, a list...), in memory only, never saved: Play after Stop
         self.capture = None       # Capture or None (live input from a USB capture device)
         self.thumbs = None        # thumbs.Thumbs or None (D166): the pictures of clips and stills; set in server.build
+        self.clipcheck = None     # clipcheck.ClipCheck or None (D180): the look at a clip after its upload; set in server.build
         self.ndi = None           # ndi.Input or None (the NDI helper's client; D62)
         self.ndisc = None         # ndiscovery.Manager or None (the NDI discovery server's supervisor; D85)
         self._ndi_loading = threading.local()     # .on while this thread loads the NDI pipe itself
@@ -1607,7 +1608,10 @@ class Api:
                         f["thumb"] = made[f["name"]]
         out = {"files": [d["name"] for d in details], "details": details, "free": self._free_at(root),
                "max_upload": MAX_UPLOAD_BYTES, "usb": self.usb_drives(), "media_drive": media_drive,
-               "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb"}
+               "autostart_usb": self.settings.data.get("autostart", {}).get("mode") == "usb",
+               # what the Library takes, for its note before anything is chosen (D180)
+               "limits": {"max_upload": MAX_UPLOAD_BYTES, "clips": list(VIDEO_EXTENSIONS),
+                          "stills": list(IMAGE_EXTENSIONS), "sounds": list(AUDIO_EXTENSIONS)}}
         if groups is not None:          # a media drive is in: its folders are the library's groups (D152)
             out["groups"] = groups
         # the key before D152, for clients that still read it, with its own word for the state (it said no-clips)
@@ -1739,7 +1743,7 @@ class Api:
                         os.unlink(tmp)
                 tmp = None
             self._fsync_dir(root)
-            return {"name": folder + "/" + name if folder else name, "size": length}
+            stored = folder + "/" + name if folder else name
         except (TimeoutError, ConnectionError):
             raise ApiError(400, "upload interrupted")
         except OSError as e:
@@ -1751,6 +1755,38 @@ class Api:
                 except OSError:
                     pass
             self._upload_lock.release()
+        # The file is stored and named, and the lock is free: only now is it looked at (D180)
+        return {"name": stored, "size": length, "uploaded": self._uploaded(stored, length, final)}
+
+    @staticmethod
+    def _upload_kind(name):
+        lower = name.lower()
+        for kind, ext in (("clip", VIDEO_EXTENSIONS), ("still", IMAGE_EXTENSIONS), ("sound", AUDIO_EXTENSIONS),
+                          ("shader", (".fs",)), ("logo", (".svg",))):
+            if lower.endswith(ext):
+                return kind
+        return "other"
+
+    def _output_hz(self):
+        """The output's real refresh rate, when the player has said it, else None."""
+        from . import probe
+        try:
+            return probe.mode_hz(self.screen.brief().get("used"))
+        except Exception:
+            return None
+
+    def _uploaded(self, name, size, path):
+        """What an upload's answer says of the file (D180): {name, size, kind} and, for a clip on a node that checks
+        clips, {verdict, notes, info}. Never raises: the file is stored whatever the look finds."""
+        out = {"name": name, "size": size, "kind": self._upload_kind(name)}
+        if out["kind"] != "clip" or self.clipcheck is None:
+            return out
+        try:
+            out.update(self.clipcheck.check(path, self.board.get("kind"), self._output_hz()))
+        except Exception as e:
+            print("nxlx-web: the clip check failed: %s" % e)
+            out.update(verdict="pending", notes=[])
+        return out
 
     # --- logos and other pictures (D129): received here, decoded only by nxlx-raster ---------------------------------
     def graphics_upload(self, name, length, read, replace=False, check=None, clock=time.monotonic):
@@ -3169,11 +3205,7 @@ class Api:
             info = probe.probe(path, getattr(self.player, "mpv_bin", "mpv"))
         except probe.ProbeError as e:
             raise ApiError(422, str(e))
-        hz = None
-        try:
-            hz = probe.mode_hz(self.screen.brief().get("used"))       # the output's real rate, when the player has said it
-        except Exception:
-            pass
+        hz = self._output_hz()
         info["advice"] = probe.advice(info, self.board["kind"], hz)
         info["output_hz"] = hz
         return info

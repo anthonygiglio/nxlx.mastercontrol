@@ -666,7 +666,8 @@ class MediaTest(MediaBase):
         token, _ = self.pair()
         data = os.urandom(3 * 1024 * 1024 + 17)  # more than one copy chunk
         st, body, _ = self.upload("new clip.mp4", data, token)
-        self.assertEqual((st, body), (200, {"name": "new clip.mp4", "size": len(data)}))
+        self.assertEqual((st, body), (200, {"name": "new clip.mp4", "size": len(data),       # (no clip check here: D180's own tests)
+                                            "uploaded": {"name": "new clip.mp4", "size": len(data), "kind": "clip"}}))
         with open(os.path.join(self.media, "new clip.mp4"), "rb") as f:
             self.assertEqual(f.read(), data)
         self.assertEqual(oct(os.stat(os.path.join(self.media, "new clip.mp4")).st_mode & 0o777), "0o664")

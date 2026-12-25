@@ -19,7 +19,7 @@
 // where the opening Delete was, and the confirming Delete takes no tap for 500 ms); a refusal (403) of a delete is said
 // at the control, ends the question and gives the cursor back; Escape closes the item wherever the cursor is; a
 // Refresh asked while the lists are read is made after, and a read that never answers is given up; several files
-// added say how many failed; with the page's clock, the question ends at 20 s even with another request out; a Guest
+// added say how many were refused; with the page's clock, the question ends at 20 s even with another request out; a Guest
 // (a real one) plays a clip and is offered no Add, no pad, no Rename and no Delete, and the node refuses the Guest's
 // delete; at 820 and 1440 nothing is wider than the window; and none of it breaks the page's policy, nor prints a
 // refusal that its step does not expect.
@@ -242,8 +242,11 @@ async function check(o) {
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#nxlibadd')]);
     assert.strictEqual(chooser.isMultiple(), true);
     await chooser.setFiles({ name: MINE, mimeType: 'video/x-matroska', buffer: Buffer.from('not a real clip, only for the Library test') });
-    await says(MINE + ' added.');
-    assert.strictEqual(await page.textContent('#nxlibmsg'), MINE + ' added.', 'the line under Add says it too');
+    // the made-up clip is stored, and the node says it could not read it (or, on a busy node, that it is not checked yet)
+    const said = [MINE + ' added. The node could not read it as a clip.', MINE + ' added. Not checked yet; open it to see how it plays.'];
+    await page.waitForFunction((t) => t.includes(document.getElementById('nxstatus').textContent), said, { timeout: 8000 })
+      .catch(async () => { throw new Error('the status line should say ' + JSON.stringify(said) + ', it says ' + JSON.stringify(await page.textContent('#nxstatus'))); });
+    assert(said.includes(await page.textContent('#nxlibmsg')), 'the line under Add says it too: ' + await page.textContent('#nxlibmsg'));
     assert.deepStrictEqual(sent.map((s) => s[0]), ['/api/media/upload?name=' + MINE], 'one upload, by the server\'s own route');
     await listHas('nxlib-test', true);
     assert((await files()).includes(MINE), 'the node has the file');
@@ -392,7 +395,7 @@ async function check(o) {
     await page.unroute('**/api/media', slowList);
     await listHas(LONG.slice(0, -4), false);
 
-    // -- Add of several files: how many were added and how many failed, with the first reason, on the kept line --
+    // -- Add of several files: how many were added and how many were refused, on the kept line (each file at a tap) --
     expecting('409 /api/media/upload');       // the test refuses two of the three, and answers the third itself
     const ups = [];
     const upload = (route) => {
@@ -403,8 +406,9 @@ async function check(o) {
     await page.route('**/api/media/upload*', upload);
     const [many] = await Promise.all([page.waitForEvent('filechooser'), page.click('#nxlibadd')]);
     await many.setFiles(['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv'].map((name) => ({ name, mimeType: 'video/x-matroska', buffer: Buffer.from('x') })));
-    const manyWords = '1 of 3 added, 2 failed. nxlib-b.mkv: a file with that name already exists';
-    await says(manyWords);
+    const manyWords = '1 of 3 added, 2 refused. Tap here to read each.';
+    // the status line says every result at once, as for shaders (D177); the kept line starts with the count
+    await says([manyWords, 'nxlib-a.mkv added.', 'nxlib-b.mkv: a file with that name already exists', 'nxlib-c.mkv: a file with that name already exists'].join(' '));
     assert.strictEqual(await page.textContent('#nxlibmsg'), manyWords, 'the line under Add says it too');
     assert.deepStrictEqual(ups, ['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv']);
     assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'the words take no more room');

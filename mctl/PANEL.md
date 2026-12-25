@@ -929,6 +929,14 @@ Setup:
   main now set at the start of main."), or the file's name and the reason it was refused. Several files: the count
   first ("2 of 3 added, 1 refused. Tap here to read each."), then the line's text is a button (in the same room) and a tap, Enter or Space shows each file in turn; the line's
   title holds them all, and a long one is laid whole over what is under it for a while, as an error is. Nothing moves.
+  Clips and stills say it the same way (D180). Before anything is chosen, under Clips and under Stills, the line says
+  what is taken, from `limits` of `GET /api/media` (the node's own lists of types and its size limit): "Clips and
+  sounds: MP4, MOV, MKV and more, up to 8 GB.", "Stills: PNG, JPG, JPEG and more, up to 8 GB.". After an upload each
+  file's result comes from the answer's `uploaded` (`verdict` and `notes`): "NAME added. Plays well on this node.",
+  "NAME added. Note: " and the first sentence of each of the node's notes, "NAME added. Heavy for this node. " and the
+  same, "NAME added. The node could not read it as a clip." (the file is kept), or "NAME added. Not checked yet; open it
+  to see how it plays." when the node could not look within about two seconds (its Info looks when it is opened). A
+  still or a sound says "NAME added." only. The notes are the same sentences as Note on the clip's Info.
 - **An item of the Library** (`#nxitem`, a dialog over the whole panel from the top; Close, Escape): the name and its
   kind, then Play now (`#nxitemplay`; `POST /api/play {file}`, `{ndi}` or `{capture: {device, mode}}` with the picture
   size from `#nxitemmode`, or `POST /api/shaders/play {id}`), Add to a pad (`#nxitembank`, `#nxitempad`, a menu each, the
