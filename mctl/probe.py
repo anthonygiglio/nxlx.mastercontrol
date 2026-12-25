@@ -10,15 +10,18 @@ clip on a Pi 4. Results are kept per file (path, size, modification time), so as
 import math
 import os
 import re
+import secrets
 import signal
+import stat
 import subprocess
 import threading
 import time
 
 MARK = "MCTLINFO|"
 FIELDS = ("codec", "width", "height", "fps", "duration", "audio", "container")
-_TEMPLATE = MARK + "|".join(("${video-format}", "${width}", "${height}", "${=container-fps}", "${=duration}",
+_FIELDS = "|" + "|".join(("${video-format}", "${width}", "${height}", "${=container-fps}", "${=duration}",
                               "${audio-codec-name}", "${file-format}"))
+_TEMPLATE = MARK + _FIELDS[1:]
 _cache = {}
 _lock = threading.Lock()
 
@@ -41,12 +44,18 @@ def _number(text, kind):
         v = kind(text)
     except (TypeError, ValueError):
         return None
-    return v if v == v and v >= 0 else None
+    return v if math.isfinite(v) and v >= 0 else None
 
 
-def parse(line):
+def _mark():
+    """The mark of one run's answer line: random, so a file's own tags (which mpv prints before it) cannot pass for
+    the answer (review of D180)."""
+    return "MCTLINFO-%s|" % secrets.token_hex(8)
+
+
+def parse(line, mark=MARK):
     """The fields of one MCTLINFO line; missing values become None."""
-    parts = line[len(MARK):].split("|")
+    parts = line[len(mark):].split("|")
     if len(parts) != len(FIELDS):
         raise ProbeError("unexpected answer from the player")
     raw = dict(zip(FIELDS, [None if p in ("", "(unavailable)") else p for p in parts]))
@@ -66,17 +75,19 @@ def probe(path, mpv_bin="mpv", timeout=20):
     with _lock:
         if key in _cache:
             return dict(_cache[key])
+    mark = _mark()
     args = [mpv_bin, "--no-config", "--vo=null", "--ao=null", "--frames=1", "--load-unsafe-playlists=no",
-            "--access-references=no", "--ytdl=no", "--load-scripts=no", "--term-playing-msg=" + _TEMPLATE, "--", path]
+            "--access-references=no", "--ytdl=no", "--load-scripts=no", "--display-tags=",
+            "--term-playing-msg=" + mark + _FIELDS[1:], "--", path]
     try:
-        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout,
-                           env=dict(os.environ, HOME="/nonexistent"))
+        r = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace",
+                           timeout=timeout, env=dict(os.environ, HOME="/nonexistent"))
     except (OSError, subprocess.TimeoutExpired) as e:
         raise ProbeError("could not read the file: %s" % e)
-    lines = [l for l in r.stdout.splitlines() if l.startswith(MARK)]
+    lines = [l for l in r.stdout.splitlines() if l.startswith(mark)]
     if not lines:
         raise ProbeError("the player could not open this file")
-    info = parse(lines[0])
+    info = parse(lines[-1], mark)
     _keep(key, info)
     return dict(info)
 
@@ -108,12 +119,15 @@ def probe_low(path, mpv_bin="mpv", timeout=20, stop=None):
     with _lock:
         if key in _cache:
             return dict(_cache[key])
+    if not stat.S_ISREG(st.st_mode):
+        raise ProbeError("not a plain file")
+    mark = _mark()
     args = [mpv_bin, "--no-config", "--vo=null", "--ao=null", "--frames=1", "--hwdec=no", "--vd-lavc-threads=1",
-            "--load-unsafe-playlists=no", "--access-references=no", "--ytdl=no", "--load-scripts=no",
-            "--term-playing-msg=" + _TEMPLATE, "--", path]
+            "--load-unsafe-playlists=no", "--access-references=no", "--ytdl=no", "--load-scripts=no", "--display-tags=",
+            "--term-playing-msg=" + mark + _FIELDS[1:], "--", path]
     try:
         child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                 text=True, preexec_fn=_child_setup, start_new_session=True, close_fds=True,
+                                 text=True, errors="replace", preexec_fn=_child_setup, start_new_session=True, close_fds=True,
                                  env=dict(os.environ, HOME="/nonexistent", MALLOC_ARENA_MAX="2"))
     except OSError as e:
         raise ProbeLater("could not start the player: %s" % e)
@@ -153,10 +167,10 @@ def probe_low(path, mpv_bin="mpv", timeout=20, stop=None):
         raise why
     if child.returncode is not None and child.returncode < 0:
         raise ProbeLater("the player was stopped from outside")
-    lines = [l for l in "".join(out).splitlines() if l.startswith(MARK)]
+    lines = [l for l in "".join(out).splitlines() if l.startswith(mark)]
     if not lines:
         raise ProbeError("the player could not open this file")
-    info = parse(lines[0])
+    info = parse(lines[-1], mark)
     _keep(key, info)
     return dict(info)
 

@@ -23,10 +23,11 @@ FILM = dict(FULL_HD, width=1280, height=720, fps=24.0)
 
 
 def fake_mpv(folder, script):
-    """An "mpv" that runs `script` (sh)."""
+    """An "mpv" that runs `script` (sh); $M is the mark of this run's answer line, as mpv was told it."""
     path = os.path.join(folder, "mpv")
     with open(path, "w") as f:
-        f.write("#!/bin/sh\n" + script + "\n")
+        f.write('#!/bin/sh\nfor a in "$@"; do case "$a" in --term-playing-msg=*) M="${a#--term-playing-msg=}"; M="${M%%|*}";; esac; done\n'
+                + script + "\n")
     os.chmod(path, 0o755)
     return path
 
@@ -237,15 +238,41 @@ class ClipCheckTest(unittest.TestCase):
             self.assertEqual(c.check(self.file("q%d.mp4" % i), "x86")["verdict"], "pending")
         self.assertLessEqual(len(c._queue), clipcheck.MAX_QUEUE)
 
-    def test_stop_ends_the_waits(self):
-        gate = threading.Event()
-        c = clipcheck.ClipCheck(run=lambda p, s: gate.wait(10) and dict(FULL_HD), wait=5.0, quiet=0.0)
-        self.addCleanup(gate.set)
+    def test_stop_stops_the_look_that_runs_and_ends_the_waits(self):
+        def run(path, stop):                 # a look that ends only when it is told to stop, as probe_low does
+            end = time.monotonic() + 10
+            while not stop() and time.monotonic() < end:
+                time.sleep(0.02)
+            raise probe.ProbeStopped("stopped")
+        c = clipcheck.ClipCheck(run=run, wait=5.0, quiet=0.0)
         threading.Timer(0.3, c.stop).start()
         started = time.monotonic()
-        c.check(self.file("a.mp4"), "x86")
+        self.assertEqual(c.check(self.file("a.mp4"), "x86")["verdict"], "pending")
+        self.assertLess(time.monotonic() - started, 2.0, "the wait ends with the stop, not at its 5 s")
         self.assertEqual(c.check(self.file("b.mp4"), "x86")["verdict"], "pending", "nothing is queued after stop")
-        self.assertLess(time.monotonic() - started, 6)
+
+    def test_a_transition_during_a_real_look_kills_it_and_it_is_tried_again(self):
+        d = self.d
+        mpv = fake_mpv(d, 'n=$(cat "%s/n" 2>/dev/null || echo 0); echo $((n+1)) > "%s/n"\n'
+                          'if [ "$n" = 0 ]; then exec sleep 30; fi\necho "$M|h264|1920|1080|30|2|aac|mp4"' % (d, d))
+        busy = {"at": time.monotonic() + 0.4}
+        c = clipcheck.ClipCheck(mpv, busy=lambda: time.monotonic() > busy["at"] and time.monotonic() < busy["at"] + 0.3,
+                                wait=8.0, quiet=0.2)
+        self.addCleanup(c.stop)
+        self.assertEqual(c.check(self.file("t.mp4", b"x" * 50), "x86")["verdict"], "fine")
+        with open(os.path.join(d, "n")) as f:
+            self.assertEqual(f.read().strip(), "2", "the first look was stopped by the transition, the second was made after it")
+
+    def test_a_look_stopped_three_times_is_given_up(self):
+        calls = []
+
+        def run(path, stop):
+            calls.append(path)
+            raise probe.ProbeStopped("stopped")
+        c = clipcheck.ClipCheck(run=run, quiet=0.0)
+        self.addCleanup(c.stop)
+        self.assertEqual(c.check(self.file("s.mp4"), "x86")["verdict"], "pending")
+        self.assertEqual(len(calls), clipcheck.STOPS)
 
 
 class ProbeLowTest(unittest.TestCase):
@@ -266,7 +293,7 @@ class ProbeLowTest(unittest.TestCase):
         return False
 
     def test_the_answer_is_the_probe_line_and_is_cached_for_info(self):
-        mpv = fake_mpv(self.d, 'echo "MCTLINFO|h264|1920|1080|25.000|10.0|aac|mov,mp4"')
+        mpv = fake_mpv(self.d, 'echo "$M|h264|1920|1080|25.000|10.0|aac|mov,mp4"')
         info = probe.probe_low(self.clip, mpv, timeout=5)
         self.assertEqual((info["codec"], info["width"], info["fps"]), ("h264", 1920, 25.0))
         with mock.patch("mctl.probe.subprocess.run", side_effect=AssertionError("must come from the cache")):
@@ -274,14 +301,36 @@ class ProbeLowTest(unittest.TestCase):
 
     def test_mpv_runs_at_the_lowest_priority_with_one_decoding_thread(self):
         said = os.path.join(self.d, "said")
-        mpv = fake_mpv(self.d, 'echo "$(cut -d" " -f19 /proc/self/stat) $*" > "%s"\necho "MCTLINFO|h264|2|2|25|1|aac|mp4"' % said)
+        mpv = fake_mpv(self.d, 'echo "$(cut -d" " -f19,41 /proc/self/stat) $(cat /proc/self/oom_score_adj) $*" > "%s"\necho "$M|h264|2|2|25|1|aac|mp4"' % said)
         probe.probe_low(self.clip, mpv, timeout=5)
         with open(said) as f:
-            nice, args = f.read().split(" ", 1)
+            nice, policy, oom, args = f.read().split(" ", 3)
         self.assertEqual(nice, "19")
+        self.assertEqual(policy, "5", "SCHED_IDLE")
+        self.assertEqual(oom, "1000", "first for the out-of-memory killer")
         self.assertIn("--vd-lavc-threads=1", args)
         self.assertIn("--hwdec=no", args)
         self.assertTrue(args.rstrip().endswith("-- " + self.clip))
+
+    def test_a_file_cannot_forge_the_answer_line(self):
+        # a file's tags are printed before the answer: a tag that holds the old fixed mark is not taken for it
+        mpv = fake_mpv(self.d, 'echo "MCTLINFO|forged|1|1|1|1|x|y"\necho "MCTLINFO-0000000000000000|forged|1|1|1|1|x|y"\necho "$M|prores|1920|1080|25|4|aac|mov"')
+        self.assertEqual(probe.probe_low(self.clip, mpv, timeout=5)["codec"], "prores")
+        other = os.path.join(self.d, "o.mp4")
+        with open(other, "wb") as f:
+            f.write(b"y" * 10)
+        with self.assertRaises(probe.ProbeError):
+            probe.probe_low(other, fake_mpv(self.d, 'echo "MCTLINFO|h264|1|1|1|1|x|y"'), timeout=5)
+
+    def test_a_look_past_its_time_kills_the_whole_group(self):
+        pidfile = os.path.join(self.d, "kid")
+        mpv = fake_mpv(self.d, 'sleep 30 &\necho $! > "%s"\nwait' % pidfile)
+        with self.assertRaises(probe.ProbeLater):
+            probe.probe_low(self.clip, mpv, timeout=0.5)
+        end = time.monotonic() + 3
+        while not self.gone(pidfile) and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertTrue(self.gone(pidfile), "a child of mpv is not left behind either")
 
     def test_a_file_mpv_cannot_open_is_a_probe_error(self):
         mpv = fake_mpv(self.d, 'echo "[ffmpeg] not a file it knows" >&2\nexit 2')

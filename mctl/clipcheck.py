@@ -139,9 +139,11 @@ class ClipCheck:
                 job.info = self._run(job.path, self._halt)
             except probe.ProbeStopped:
                 job.stops += 1
-                if job.stops < STOPS and not self._stop:
-                    with self._lock:
+                with self._lock:
+                    again = job.stops < STOPS and not self._stop
+                    if again:
                         self._queue.append(job)     # after the transition, at the back
+                if again:
                     continue
             except probe.ProbeLater:
                 pass                                # says nothing of the file: pending

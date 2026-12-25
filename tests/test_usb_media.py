@@ -201,7 +201,8 @@ class UsbImportTest(ServerBase):
         st, body, _ = self.call("POST", "/api/media/import", {"usb": "SHOW/film.mp4"}, token=self.full)
         self.assertEqual(st, 200, body)
         done = self.wait()
-        self.assertEqual(done["result"], {"name": "film.mp4", "size": len(self.data)})
+        self.assertEqual(done["result"], {"name": "film.mp4", "size": len(self.data),        # (D180: no clip check here)
+                                          "uploaded": {"name": "film.mp4", "size": len(self.data), "kind": "clip"}})
         with open(os.path.join(self.media, "film.mp4"), "rb") as f:
             self.assertEqual(f.read(), self.data)
         self.assertFalse([n for n in os.listdir(self.media) if n.startswith(".upload-")])      # no temporary file left

@@ -407,7 +407,8 @@ async function check(o) {
     const [many] = await Promise.all([page.waitForEvent('filechooser'), page.click('#nxlibadd')]);
     await many.setFiles(['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv'].map((name) => ({ name, mimeType: 'video/x-matroska', buffer: Buffer.from('x') })));
     const manyWords = '1 of 3 added, 2 refused. Tap here to read each.';
-    await says(manyWords);
+    // the status line says every result at once, as for shaders (D177); the kept line starts with the count
+    await says([manyWords, 'nxlib-a.mkv added.', 'nxlib-b.mkv: a file with that name already exists', 'nxlib-c.mkv: a file with that name already exists'].join(' '));
     assert.strictEqual(await page.textContent('#nxlibmsg'), manyWords, 'the line under Add says it too');
     assert.deepStrictEqual(ups, ['nxlib-a.mkv', 'nxlib-b.mkv', 'nxlib-c.mkv']);
     assert.deepStrictEqual(await page.evaluate(libPlaces), first, 'the words take no more room');
