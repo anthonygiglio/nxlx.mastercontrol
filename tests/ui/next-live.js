@@ -82,9 +82,15 @@ async function check(o) {
   const sent = [];
   const track = (pg, into) => pg.on('request', (q) => { if (q.method() === 'POST' && /\/api\/(play|pads|mix|control)$/.test(q.url())) into.push([new URL(q.url()).pathname, q.postDataJSON()]); });
   track(page, sent);
-  // a press of the mouse that lasts: down, wait, up, on the middle of the control
+  // a press of the mouse that lasts: down, wait, up, on the middle of the control. A read of the pads that changed them
+  // draws the grid again; a pad taken off in that moment has no box, so it is looked for again (at most 2 s)
   const press = async (sel, ms, pg) => {
-    const b = await (pg || page).locator(sel).boundingBox();
+    let b = null;
+    for (let i = 0; i < 40 && !b; i++) {
+      b = await (pg || page).locator(sel).boundingBox();
+      if (!b) await pause(50);
+    }
+    assert(b, sel + ' is on the page to be pressed');
     await (pg || page).mouse.move(b.x + b.width / 2, b.y + b.height / 2);
     await (pg || page).mouse.down();
     await pause(ms);

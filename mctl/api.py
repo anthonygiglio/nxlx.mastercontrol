@@ -1612,6 +1612,8 @@ class Api:
                 t = self.thumb_token(d["name"], root)
                 if t:
                     d["thumb"] = made[d["name"]] = t
+                elif self._thumb_gave_up(d["name"], root):
+                    d["thumb_failed"] = True    # none comes soon: the panel stops looking for it
             for g in groups or ():
                 for f in g["files"]:
                     if f["name"] in made:
@@ -1941,6 +1943,14 @@ class Api:
             return self.thumbs.token(os.path.realpath(self.resolve_media(name, os.path.realpath(root) if root else None)))
         except ApiError:
             return None
+
+    def _thumb_gave_up(self, name, root=None):
+        if not self._thumb_kind(name):
+            return False
+        try:
+            return self.thumbs.gave_up(os.path.realpath(self.resolve_media(name, os.path.realpath(root) if root else None)))
+        except ApiError:
+            return False
 
     @staticmethod
     def _thumb_kind(name):

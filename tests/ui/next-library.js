@@ -383,6 +383,13 @@ async function check(o) {
 
     // -- a Refresh asked for while the lists are being read is not lost: the lists are read again after --
     expecting();
+    // the reads that follow an Add while its picture is made (D181: every 2 s, until the row has it or none comes)
+    // end first, so only the Refreshes' reads are counted
+    let lastRead = Date.now();
+    const seen = (q) => { if (q.method() === 'GET' && new URL(q.url()).pathname === '/api/media') lastRead = Date.now(); };
+    page.on('request', seen);
+    await until('the reads after the Add end', () => Date.now() - lastRead > 2600, 25000);
+    page.off('request', seen);
     let reads = 0;
     const slowList = async (route) => { reads++; await pause(800); return route.continue(); };
     await page.route('**/api/media', slowList);

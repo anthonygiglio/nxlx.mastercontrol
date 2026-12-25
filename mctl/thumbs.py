@@ -783,6 +783,19 @@ class Thumbs:
         _unlink(gone)
         return answer
 
+    def gave_up(self, path):
+        """True when no picture of the file at `path` comes soon: it failed for good, or it waits for a later try
+        (D181). A list says so (`thumb_failed`), so the panel stops looking for it."""
+        try:
+            key = self._key_now(path, os.stat(path))
+        except Exception:
+            return False
+        with self._lock:
+            if key in self._failed:
+                return True
+            retry = self._retry.get(key)
+            return retry is not None and key not in self._queued and key != self._working
+
     def _mark_upload(self, key):
         """(under the lock) The picture of an upload: its shader needs no quiet time."""
         if len(self._uploads) >= MAX_SHADER_QUEUE:

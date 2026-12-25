@@ -2286,11 +2286,14 @@ class Engine:
             if r.get("error") or r.get("refused"):
                 continue
             try:
-                key = thumbs.token(os.path.realpath(self._path(r["id"])[0]))
+                path = os.path.realpath(self._path(r["id"])[0])
             except (ApiError, KeyError):
                 continue
+            key = thumbs.token(path)
             if key:
                 r["thumb"] = key
+            elif thumbs.gave_up(path):
+                r["thumb_failed"] = True        # none comes soon: the panel stops looking for it
 
     def _need(self):
         if not self.enabled():

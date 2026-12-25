@@ -1405,7 +1405,10 @@ uploaded shader needs no quiet time, only an empty screen, no transition and the
 stopped or has waited for the screen (then the 10 s rule holds for it too); the stop on play holds. A look at the
 screen older than 2 s (`LOOK_GAP`) counts for nothing: the quiet time starts again. After making stops (3 shaders in
 a row), shaders already queued are not started. The Library's look is one chain at a time (a new Add moves its end)
-and reads only while the Library is shown and the page is not hidden.
+and reads only while the Library is shown and the page is not hidden. It ends for an upload as soon as its row has
+the key, its row is gone, or the list says `thumb_failed: true` (GET /api/media `details`, GET /api/shaders: no
+picture comes soon, failed for good or waiting for a later try, `Thumbs.gave_up`); a `made` or `pending` answer
+starts none.
 The answer's `thumb` is `made`, `making` (it starts once the job running now ends), or for a shader that cannot start
 now `pending` with `thumb_when: "not playing"`; no `thumb` when no picture is made of it (a sound, a failed file). A
 clip's is `making` (clips are made during playback, between transitions). The Library's Add reads the lists again

@@ -948,6 +948,25 @@ class RouteTest(ServerBase):
         self.assertTrue(until(lambda: self.keys()["glow.fs"] is not None, 5))
         self.assertEqual(self.upload("glow.fs", replace=True)["uploaded"]["thumb"], "made")    # the same bytes
 
+    def test_a_list_says_when_no_picture_comes_soon(self):
+        self.render.ok = ("failed", "the GPU refused the shader: 0:1: error")
+        self.upload("bad.fs", BROKEN)
+        self.assertTrue(until(self.api.thumbs.idle))
+        st, body, _ = self.call("GET", "/api/shaders", token=self.full)
+        row = [s for s in body["shaders"] if s["id"] == "bad.fs"][0]
+        self.assertIs(row.get("thumb_failed"), True, row)
+        self.render.ok = "error"                              # passing: none comes soon either, until its next try
+        self.upload("later.fs", CLOCK)
+        self.assertTrue(until(self.api.thumbs.idle))
+        st, body, _ = self.call("GET", "/api/shaders", token=self.full)
+        row = [s for s in body["shaders"] if s["id"] == "later.fs"][0]
+        self.assertIs(row.get("thumb_failed"), True, row)
+        self.render.ok = "ok"
+        self.upload("good.fs", INPUTS)
+        self.assertTrue(until(lambda: self.keys()["good.fs"] is not None, 5))
+        st, body, _ = self.call("GET", "/api/shaders", token=self.full)
+        self.assertNotIn("thumb_failed", [s for s in body["shaders"] if s["id"] == "good.fs"][0])
+
     def test_with_the_opt_in_the_upload_does_not_say_when(self):
         self.shows = True
         self.api.thumbs.always = True

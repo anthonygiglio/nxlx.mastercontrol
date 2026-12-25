@@ -1104,6 +1104,19 @@ class RouteTest(ServerBase):
         st, _b, r = self.call("GET", "/api/media/thumb?name=a.mp4", token=guest, headers={"If-None-Match": '"%s"' % key})
         self.assertEqual(st, 304)
 
+    def test_a_list_says_when_no_picture_comes_soon(self):
+        self.mpv.ok = False                                   # mpv cannot read it: no picture for good
+        self.api.thumb_token("a.mp4")
+        self.assertTrue(until(self.api.thumbs.idle))
+        st, body, _ = self.call("GET", "/api/media", token=self.full)
+        self.assertEqual(st, 200, body)
+        rows = {d["name"]: d for d in body["details"]}
+        self.assertIs(rows["a.mp4"].get("thumb_failed"), True, rows["a.mp4"])
+        self.assertNotIn("thumb", rows["a.mp4"])
+        self.assertNotIn("thumb_failed", rows["song.mp3"], "a sound has no picture to fail")
+        self.mpv.ok = True
+        self.assertNotIn("thumb_failed", rows.get("s.png", {}), "one that is made or waiting says nothing")
+
     def test_an_upload_asks_for_its_picture_at_the_front(self):
         self.mpv.gate = threading.Event()
         self.addCleanup(self.mpv.gate.set)
