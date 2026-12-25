@@ -81,11 +81,11 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
    middle of a wider panel (a percentage in a padding is of the panel, the box every bar spans). The widths, at the
    lines of the classic panel (600 and 1200), are asked of the window, which the panel spans: an engine without
    container queries (Safari before 16, an Android WebView before 105) lays the panel out the same (D164). */
-.nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet {
+.nx-place, .nx-status, .nx-askbar, .nx-main, .nx-strip, .nx-tabs, .nx-sheet {
   padding-left: max(var(--nx-gl), calc(50% - var(--nx-cap) / 2)); padding-right: max(var(--nx-gr), calc(50% - var(--nx-cap) / 2));
 }
-@media (min-width: 600px) { .nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 720px; } }
-@media (min-width: 1200px) { .nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 960px; } }
+@media (min-width: 600px) { .nx-place, .nx-status, .nx-askbar, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 720px; } }
+@media (min-width: 1200px) { .nx-place, .nx-status, .nx-askbar, .nx-main, .nx-strip, .nx-tabs, .nx-sheet { --nx-cap: 960px; } }
 /* (a popup on a tablet or a laptop keeps a column of 640, the width of a Setup page, so a form keeps its line length) */
 @media (min-width: 760px) { .nx-sheet { --nx-cap: 640px; } }
 
@@ -689,7 +689,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
       the pads. Library and Control keep a line length that reads -- */
 @media (min-width: 760px) and (min-aspect-ratio: 4/3) {
   .nx { --nx-gl: max(24px, var(--nx-sa-l)); --nx-gr: max(24px, var(--nx-sa-r)); }
-  .nx-place, .nx-status, .nx-main, .nx-strip, .nx-tabs { --nx-cap: 100000px; }
+  .nx-place, .nx-status, .nx-askbar, .nx-main, .nx-strip, .nx-tabs { --nx-cap: 100000px; }
   .nx-foot { display: flex; align-items: stretch; }
   .nx-foot > .nx-tabs { order: -1; flex: 0 0 384px; min-width: 0; border-top: 0; border-right: 1px solid var(--nx-line); padding-right: 0; }
   .nx-strip { flex: 1 1 auto; min-width: 0; padding-left: 12px; }
@@ -715,6 +715,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   .nx { display: grid; grid-template-columns: 88px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) auto; }
   .nx > .nx-place { grid-column: 2; grid-row: 1; }
   .nx > .nx-status { grid-column: 2; grid-row: 2; }
+  .nx > .nx-askbar { grid-column: 2; grid-row: 2; align-self: end; }
   .nx > .nx-main { grid-column: 2; grid-row: 3; }
   .nx > .nx-foot { grid-column: 2; grid-row: 4; }
   .nx > .nx-tabs {
@@ -829,7 +830,7 @@ html[data-home="phone"] .nx-sbar { display: none; }
 .nx[data-area="connect"] { --nx-area: var(--nx-setup); --nx-area-on: var(--nx-setup-on); }
 html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background: var(--ar-system, var(--ac)); }
 .nx[data-connect] { display: flex; }
-.nx[data-connect] > .nx-status, .nx[data-connect] > .nx-main, .nx[data-connect] > .nx-foot, .nx[data-connect] > .nx-tabs, .nx[data-connect] #nxnode { display: none; }
+.nx[data-connect] > .nx-status, .nx[data-connect] > .nx-askbar, .nx[data-connect] > .nx-main, .nx[data-connect] > .nx-foot, .nx[data-connect] > .nx-tabs, .nx[data-connect] #nxnode { display: none; }
 .nx[data-connect] > .nx-place { grid-column: auto; grid-row: auto; }
 .nx .nx-node.nx-cnode { display: inline-flex; align-items: center; padding: 0; border-color: transparent; cursor: default; }   /* (a name, not a button) */
 .nx-connect {
@@ -873,8 +874,9 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 
 /* -- Ask to join (D175). Under Connect: "or" and a secondary button, their room kept while the node does not offer it
       (hidden, not gone, so nothing moves when hello answers). Waiting: in the form's place, every line of a fixed height.
-      On an Owner's panel: a popup from the top with who asks, the number, the three roles and Refuse; Owner's second
-      question stands in the place of its row, of the same height -- */
+      On an Owner's panel: a notice in the status line's own room (laid over its words, the line keeps its height) and
+      a mark on the node button; the sheet from the top opens from the notice only, with who asks, the number, the three
+      roles, Refuse and Stop requests; Owner's second question stands in the place of its row, of the same height -- */
 .nx-caskbox { flex: none; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .nx-caskbox[data-off] { visibility: hidden; }
 .nx-cor { flex: none; display: flex; align-items: center; gap: 12px; height: 16px; font: 600 12px/16px var(--nx-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--nx-text-3); }
@@ -890,7 +892,22 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 .nx-askwho b, .nx-askwho i { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx-askwho b { font: 600 16px/22px var(--nx-sans); }
 .nx-askwho i { font: 500 14px/20px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
+.nx-asknumbox { flex: none; display: flex; flex-direction: column; align-items: flex-end; }
+.nx-asknumbox > .nx-cap { padding: 0; }
 .nx-asknum { flex: none; font: 500 44px/48px var(--nx-mono); letter-spacing: .04em; color: var(--nx-text); }
+/* (the notice's bar is a box of no height right under the status line, outside its words (so they and what is read
+   out stay as they are); the notice is laid from it over the line, above the line's border, and takes the line's
+   height, so nothing moves) */
+.nx-askbar { flex: none; position: relative; z-index: 2; height: 0; padding-top: 0; padding-bottom: 0; }
+.nx-asknote { position: absolute; right: 0; bottom: 1px; left: 0; height: 32px; display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding-left: inherit; padding-right: inherit; background: var(--nx-raised); color: var(--nx-text); font: 500 12px/16px var(--nx-mono); }
+@media (max-height: 439.98px) { .nx-asknote { height: 24px; } }      /* (the short window's status line, 25 px) */
+.nx-asknote[hidden] { display: none; }
+.nx-asknotew { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-btn.nx-asknoteopen { flex: none; min-height: 0; height: 22px; padding: 0 12px; font: 600 12px/16px var(--nx-sans); }
+.nx-askstop { flex: none; display: flex; align-items: center; gap: 8px; height: 44px; min-width: 0; }
+.nx-askstop > .nx-cap { flex: 1 1 auto; min-width: 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx .nx-askstop > .nx-btn { flex: none; min-height: 44px; }
 #nxaskhint { flex: none; height: 40px; overflow: hidden; }
 .nx-askroles { flex: none; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .nx-askroles > * { flex: none; height: 64px; min-width: 0; }

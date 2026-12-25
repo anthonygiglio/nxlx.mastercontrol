@@ -936,7 +936,7 @@ class Api:
         the https address, so the pairing page does not send an owner code over plain http (D81; review of #122, M2)."""
         out = {"name": "nxlx.mastercontrol", "paired": bool(device), "board": self.board["kind"],
                "remote": self.support.is_remote(client)}
-        out["ask"] = self.asks.enabled() and not out["remote"]       # Ask to join is offered (D175): an Owner's switch
+        out["ask"] = self.asks.offered() and not out["remote"]       # Ask to join is offered (D175): an Owner's switch, not stopped for a while
         box = getattr(self, "https", None)
         if box is not None and box.effective():
             out["owner_https_only"] = True
@@ -999,7 +999,7 @@ class Api:
         try:
             secret, view = self.asks.ask(name, getattr(self.request, "agent", ""), client, self._ask_secure(), body.get("tz"))
         except asktojoin_mod.AskOff as e:
-            raise ApiError(403, str(e))
+            raise ApiError(403, str(e), e.retry_after)
         except asktojoin_mod.AskLimit as e:
             self.event("signin", "A request to join was refused: %s." % e, who=client)
             raise ApiError(429, str(e), e.retry_after)
@@ -1077,7 +1077,7 @@ class Api:
         return {"done": done, "asks": self.asks.for_owners()}
 
     def ask_switch(self, body, device, client):
-        """POST /api/access/asks/switch {"on": true | false}: the Owner's switch for Ask to join (on unless switched off)."""
+        """POST /api/access/asks/switch {"on": true | false}: the Owner's switch for Ask to join (off unless switched on)."""
         if self.through_support(device, client):
             raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
         if set(body) != {"on"} or not isinstance(body.get("on"), bool):
@@ -1087,7 +1087,19 @@ class Api:
         except OSError as e:
             raise ApiError(500, "could not save: %s" % (e.strerror or e))
         self.log("nxlx-web: ask to join switched %s by device %s (from %s)" % ("on" if on else "off", device.get("id"), client))
-        return self._access_state(device)
+        return dict(self._access_state(device), asks=self.asks.for_owners())
+
+    def ask_pause(self, body, device, client):
+        """POST /api/access/asks/pause {}: an Owner's "Stop requests: 15 min". The waiting requests end, and the node
+        takes no new one for asktojoin.PAUSE_SECONDS; then it takes them again by itself."""
+        if self.through_support(device, client):
+            raise ApiError(403, "this cannot be done through remote support; ask someone at the studio")
+        if body:
+            raise bad("send nothing")
+        left = self.asks.pause(by=(device or {}).get("name"))
+        self.event("signin", "%s stopped requests to join for %d minutes." % (device.get("name") or "An Owner", left // 60))
+        self.log("nxlx-web: ask to join stopped for %d s by device %s (from %s)" % (left, device.get("id"), client))
+        return {"paused": left, "asks": self.asks.for_owners()}
 
     # --- the time zone (J-129) ----------------------------------------------------------------
     _zones = None            # the list the Owner's picker shows: read once from the zoneinfo folder
@@ -6644,7 +6656,7 @@ class Api:
         out = {"codes": codes, "screen": screen, "screen_available": self.pinscreen is not None}
         if Auth.allows(device, "full"):       # the code a MIDI controller can put on the display (D61): never its digits
             out["controller"] = self.controller_codes.state()
-            out["ask"] = {"enabled": self.asks.enabled()}       # the switch for Ask to join (D175)
+            out["ask"] = {"enabled": self.asks.enabled(), "paused": self.asks.paused_for()}       # the switch for Ask to join (D175)
         return out
 
     def set_controller_code(self, body, device, client):
@@ -7208,6 +7220,7 @@ class Api:
             ("POST", "/api/access/ask/cancel"): (None, self.ask_cancel),
             ("POST", "/api/access/asks/answer"): ("full", self.ask_answer),
             ("POST", "/api/access/asks/switch"): ("full", self.ask_switch),
+            ("POST", "/api/access/asks/pause"): ("full", self.ask_pause),
             ("GET", "/api/inputs"): ("view", self.get_inputs),
             ("GET", "/api/overlay"): ("view", self.get_overlay),
             ("POST", "/api/overlay"): ("live", self.set_overlay),

@@ -69,6 +69,7 @@
     </div>
   </section>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
+  <div class="nx-askbar"><div class="nx-asknote" id="nxasknote" hidden><span class="nx-asknotew" id="nxasknotew"></span><button type="button" class="nx-btn nx-asknoteopen" id="nxasknoteopen" aria-controls="nxasksheet">Open</button></div></div>
   <main class="nx-main" id="nxmain">
     <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
       <div class="nx-now" id="nxnow">
@@ -956,22 +957,28 @@
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
     </div>
   </div>
-  <!-- A device asks to join (D175): on an Owner's panel only, one request at a time. What it shows of the device comes
-       from the node. Owner asks once more, in the place of its row, so nothing moves. -->
+  <!-- A device asks to join (D175): on an Owner's panel only, opened from the notice in the status line (never by
+       itself), one request at a time. What it shows of the device comes from the node. Owner asks once more, in the
+       place of its row, so nothing moves. -->
   <div class="nx-sheet" id="nxasksheet" role="dialog" aria-modal="true" aria-labelledby="nxaskhead" hidden>
     <div class="nx-hd">
-      <h2 class="nx-et nx-grow" id="nxaskhead">A device asks to join</h2>
+      <h2 class="nx-et nx-grow" id="nxaskhead" tabindex="-1">A device asks to join</h2>
       <span class="nx-chip" id="nxaskof">1 of 1</span>
       <button type="button" class="nx-btn" id="nxasklater">Later</button>
     </div>
     <div class="nx-scroll">
       <div class="nx-askwho">
         <span class="nx-n"><b id="nxaskname"></b><i id="nxaskwhat"></i></span>
-        <span class="nx-asknum" id="nxasknum" aria-label="Number"></span>
+        <span class="nx-asknumbox"><span class="nx-cap">Number</span><span class="nx-asknum" id="nxasknum"></span></span>
       </div>
       <p class="nx-note" id="nxaskhint">Check the number on their screen, then pick what they may do.</p>
       <div class="nx-askroles" id="nxaskroles" role="group" aria-labelledby="nxaskhint"></div>
       <button type="button" class="nx-btn nx-danger nx-askno" id="nxaskrefuse">Refuse</button>
+      <div class="nx-askstop" role="group" aria-labelledby="nxaskstopcap">
+        <span class="nx-cap" id="nxaskstopcap">Stop requests</span>
+        <button type="button" class="nx-btn" id="nxaskpause">15 min</button>
+        <button type="button" class="nx-btn" id="nxaskoff">Off</button>
+      </div>
       <p class="nx-note nx-cmsg nx-askmsg" id="nxaskmsg" role="status" aria-live="polite"></p>
     </div>
   </div>

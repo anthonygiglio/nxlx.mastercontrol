@@ -49,6 +49,8 @@ api, auth, _ = server.build(os.environ, player=player)
 from mctl import asktojoin as _asktojoin  # noqa: E402
 _asktojoin.ASK_PER_CLIENT = _asktojoin.ASK_GLOBAL = 1000
 _asktojoin.REFUSED_COOL = 0.0
+_asktojoin.STREAK = 1000
+api.asks.set_enabled(True)        # (off by default on a node: the browser test switches it on, and next-ask.js switches it off and on again)
 
 
 # Text and logos (D129): the player here draws to no screen (--vo=null), so it has no screen size to give and its overlay

@@ -1436,6 +1436,9 @@ class BoxCare:
                 if api.support.session:
                     api.support._end("factory reset", tell_helper=True)
             api.auth.cancel_join(None)
+            asks = getattr(api, "asks", None)
+            if asks is not None:
+                asks.clear("reset")                       # Ask to join (D175): no request outlives the reset, nor a device let in by one
             if api.pinscreen is not None:
                 try:
                     api.pinscreen.hide()

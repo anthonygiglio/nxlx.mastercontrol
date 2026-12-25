@@ -3,14 +3,18 @@
 // Ask to join (D175) in the new panel, both sides. The asking device: under Connect, "or" and Ask to join, whose room is
 // kept before hello answers; tapping it shows the waiting view in the form's place (the title, the line, the two digit
 // number, WAITING, the name and the time left, Cancel), and nothing in it moves while it waits; let in as a Guest, an
-// Operator or an Owner it says "Connected as ..." and the panel opens; refused, run out or cancelled it says so and goes
-// back to the form. The request secret is in no address and in no storage. An Owner's panel: a popup from the top that
-// fills the window, who asks, the same number, Guest, Operator, Owner and Refuse in that order, a guard against a tap
-// that was meant for the page, Owner asked once more in the place of its row (nothing moves), several requests one at a
-// time with "1 of N", another Owner answering first (the status line says who let whom in, or refused), Later and
-// Escape. An Operator and a Guest never see the popup. The Owner's switch under Users and access hides the button and
-// the node refuses. The classic panel has none of it. Widths 390x844, 852x393, 820x1180 and 1440x900; nothing under the
-// bottom safe area; a Home Screen app on a phone (html[data-home="phone"]). Every device paired here is removed again.
+// Operator or an Owner it says "Connected as ..." and the panel opens; refused, run out, removed, stopped or cancelled it
+// says so and goes back to the form. The request secret is in no address and in no storage. An Owner's panel: a notice
+// in the status line's own room and a word on the node button, never a sheet by itself: the focus stays, a hold and a
+// key down go on, their release does nothing. Open (or the Nodes sheet's entry) opens the sheet from the top, with the
+// focus on its heading and the key still down swallowed: who asks, the same number (labelled), Guest (in the words of
+// the guest lock), Operator, Owner, Refuse, Stop requests (15 min, Off); a guard against taps at 0 and 300 ms; Owner
+// asked once more in the place of its row (nothing moves); the sheet holds the request it opened for and closes when
+// that ends, answered here, by another Owner, or replaced by a new ask from the same address; several requests counted
+// in the notice and "1 of N"; Later and Escape. An Operator and a Guest never see any of it. The Owner's switch under
+// Users and access hides the button and the node refuses. The classic panel has none of it. Widths 390x844, 852x393,
+// 820x1180 and 1440x900; nothing under the bottom safe area; a Home Screen app on a phone (html[data-home="phone"]).
+// Every device paired here is removed again.
 const assert = require('assert');
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
@@ -52,7 +56,7 @@ async function check({ browser, base, cookies }) {
   const textIs = (pg, sel, re, ms) => pg.waitForFunction(([s, r]) => { const e = document.querySelector(s); return !!e && new RegExp(r).test(e.textContent); }, [sel, re.source], { timeout: ms || 8000 })
     .catch(async () => { throw new Error(sel + ' should match ' + re + ', it says ' + JSON.stringify(await pg.textContent(sel))); });
   const offered = (pg) => pg.waitForSelector('#nxcaskbox:not([data-off])', { timeout: 8000 });
-  const sheetUp = async (pg) => { await pg.waitForSelector('#nxasksheet:not([hidden])', { timeout: 8000 }); await pause(900); };      // (past the popup's guard)
+  const sheetUp = async (pg) => { await pg.waitForSelector('#nxasksheet:not([hidden])', { timeout: 8000 }); await pause(900); };      // (past the sheet's guard)
   const sheetGone = (pg) => pg.waitForSelector('#nxasksheet', { state: 'hidden', timeout: 8000 });
   const shown = (pg) => pg.waitForSelector('#nxconnect:not([hidden])', { timeout: 10000 });
   const fills = (pg) => pg.evaluate(() => { const r = document.getElementById('nxasksheet').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), Math.round(r.width), Math.round(r.height), window.innerWidth, window.innerHeight]; });
@@ -66,14 +70,21 @@ async function check({ browser, base, cookies }) {
     document.documentElement.style.removeProperty('--nx-sa-b');
     return ok;
   }, [scroller, last]);
+  const noteUp = (pg) => pg.waitForSelector('#nxasknote:not([hidden])', { timeout: 10000 });
+  const noteGone = (pg) => pg.waitForSelector('#nxasknote', { state: 'hidden', timeout: 10000 });
+  const said = '#nxstatus > .nx-said';
+  const openSheet = async (pg) => { await noteUp(pg); await pg.click('#nxasknoteopen'); await sheetUp(pg); };
+  const guestLine = async () => ((await (await admin.request.get(base + '/api/status')).json()).guest_controls || {}).locked ? 'Watch only' : 'Watch, and presets, pads, projectors';
   try {
     assert.strictEqual((await (await post('/api/access/asks/switch', { on: true })).json()).ask.enabled, true, 'on to start with');
 
-    // -- every frame: the asking side and the Owner's popup, one role (or Refuse) each --
+    // -- every frame: the asking side, the notice, and the Owner's sheet opened from it, one role (or Refuse) each --
     for (const [i, [w, h]] of FRAMES.entries()) {
       const at = w + 'x' + h + ': ', answer = ['view', 'live', 'full', 'refuse'][i], name = 'Ask test ' + w;
       const own = await ownerPage(w, h);
       if (i === 0) await own.pg.evaluate(() => document.documentElement.setAttribute('data-home', 'phone'));     // (a Home Screen app on a phone)
+      const frame = ['#nxstatus', '#nxmain'];
+      const ownBefore = await boxes(own.pg, frame);
       const ask = await fresh(w, h);
       let release = null;
       const held = new Promise((r) => { release = r; });
@@ -97,6 +108,7 @@ async function check({ browser, base, cookies }) {
       assert.strictEqual(await ask.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'nothing is wider than the window');
       assert.strictEqual(await footClear(ask.pg, '#nxconnect', '#nxlockedopen'), true, at + 'the form is above the bottom safe area');
       await ask.pg.fill('#nxdevname', name);
+      const focusBefore = await own.pg.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName));
       const asked = ask.pg.waitForResponse((r) => /\/api\/access\/ask$/.test(r.url()));
       await ask.pg.click('#nxaskgo');
       const secret = (await (await asked).json()).secret;
@@ -115,36 +127,46 @@ async function check({ browser, base, cookies }) {
       assert.deepStrictEqual(await boxes(ask.pg, WAIT), still, at + 'waiting moves nothing');
       assert.strictEqual(await ask.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'the waiting view is not wider than the window');
       assert.strictEqual(await footClear(ask.pg, '#nxconnect', '#nxcwaitcancel'), true, at + 'Cancel is above the bottom safe area');
-      // the secret: in the bodies only, never in an address or in storage
       const kept = await ask.pg.evaluate(() => location.href + JSON.stringify(localStorage) + JSON.stringify(sessionStorage) + document.cookie + document.documentElement.outerHTML);
       assert(!kept.includes(secret), at + 'the secret is not in the address, the storage or the page');
       assert(!urls.some((u) => u.includes(secret)), at + 'nor in an address asked for');
 
-      // the Owner's popup
+      // the Owner's panel: a notice in the status line's room and a word on the node button; no sheet, no focus taken
+      await noteUp(own.pg);
+      assert.strictEqual(await own.pg.textContent('#nxasknotew'), name + ' asks to join · Number ' + number, at + 'the notice, with the number named');
+      assert(/^Join · /.test(await own.pg.textContent('#nxnode')), at + 'the node button says Join');
+      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), false, at + 'the sheet does not open by itself');
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName)), focusBefore, at + 'the focus did not move');
+      assert.deepStrictEqual(await boxes(own.pg, frame), ownBefore, at + 'the notice moves nothing');
+      const inRoom = await own.pg.evaluate(() => { const s = document.getElementById('nxstatus').getBoundingClientRect(), n = document.getElementById('nxasknote').getBoundingClientRect(); return [n.top >= s.top - 0.5, n.bottom <= s.bottom + 0.5]; });
+      assert.deepStrictEqual(inRoom, [true, true], at + 'the notice is in the status line\'s own room');
+      await own.pg.click('#nxasknoteopen');
       await sheetUp(own.pg);
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement && document.activeElement.id), 'nxaskhead', at + 'the focus is on the heading, never on a role');
       const fill = await fills(own.pg);
-      assert.deepStrictEqual(fill.slice(0, 4), [0, 0, fill[4], fill[5]], at + 'the popup fills the window from the top');
+      assert.deepStrictEqual(fill.slice(0, 4), [0, 0, fill[4], fill[5]], at + 'the sheet fills the window from the top');
       assert.strictEqual(await own.pg.textContent('#nxaskhead'), 'A device asks to join');
       assert.strictEqual(await own.pg.textContent('#nxaskof'), '1 of 1');
       assert.strictEqual(await own.pg.textContent('#nxaskname'), name);
       assert.strictEqual(await own.pg.textContent('#nxaskwhat'), 'Chrome · on this network', at + 'what the node knows of it');
       assert.strictEqual(await own.pg.textContent('#nxasknum'), number, at + 'the same number');
+      assert.strictEqual(await own.pg.textContent('.nx-asknumbox .nx-cap'), 'Number', at + 'the number is labelled');
       assert.strictEqual(await own.pg.textContent('#nxaskhint'), 'Check the number on their screen, then pick what they may do.');
-      const btns = await own.pg.evaluate(() => Array.from(document.querySelectorAll('#nxaskroles .nx-askrole, #nxaskrefuse')).filter((b) => b.getClientRects().length).map((b) => [b.id, b.textContent]));
-      assert.deepStrictEqual(btns, [['nxaskview', 'GuestWatch only'], ['nxasklive', 'OperatorPlay, Library and Control'], ['nxaskfull', 'OwnerEverything, with Setup'], ['nxaskrefuse', 'Refuse']], at + 'the roles in order, then Refuse');
-      const tops = await own.pg.evaluate(() => ['nxaskview', 'nxasklive', 'nxaskfull', 'nxaskrefuse'].map((id) => document.getElementById(id).getBoundingClientRect().top));
+      const btns = await own.pg.evaluate(() => Array.from(document.querySelectorAll('#nxaskroles .nx-askrole, #nxaskrefuse, #nxaskpause, #nxaskoff')).filter((b) => b.getClientRects().length).map((b) => [b.id, b.textContent]));
+      assert.deepStrictEqual(btns, [['nxaskview', 'Guest' + await guestLine()], ['nxasklive', 'OperatorPlay, Library and Control'], ['nxaskfull', 'OwnerEverything, with Setup'],
+        ['nxaskrefuse', 'Refuse'], ['nxaskpause', '15 min'], ['nxaskoff', 'Off']], at + 'the roles in order, then Refuse, then Stop requests');
+      const tops = await own.pg.evaluate(() => ['nxaskview', 'nxasklive', 'nxaskfull', 'nxaskrefuse', 'nxaskpause'].map((id) => document.getElementById(id).getBoundingClientRect().top));
       assert.deepStrictEqual(tops.slice().sort((a, b) => a - b), tops, at + 'one under the other');
+      assert.strictEqual(await own.pg.evaluate(() => Math.round(document.getElementById('nxaskpause').getBoundingClientRect().top) === Math.round(document.getElementById('nxaskoff').getBoundingClientRect().top)), true, at + '15 min and Off on one row');
       assert.strictEqual(await own.pg.getAttribute('#nxaskrefuse', 'class'), 'nx-btn nx-danger nx-askno', at + 'Refuse is the danger outline');
-      assert.strictEqual(await own.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'the popup is not wider than the window');
-      assert.strictEqual(await footClear(own.pg, '#nxasksheet .nx-scroll', '#nxaskmsg'), true, at + 'the popup\'s last line is above the bottom safe area');
-      // its keys: Tab stays in it
-      for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
+      assert.strictEqual(await own.pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'the sheet is not wider than the window');
+      assert.strictEqual(await footClear(own.pg, '#nxasksheet .nx-scroll', '#nxaskmsg'), true, at + 'the sheet\'s last line is above the bottom safe area');
+      for (const key of ['Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Tab', 'Shift+Tab', 'Shift+Tab', 'Shift+Tab']) {
         await own.pg.keyboard.press(key);
-        assert.strictEqual(await own.pg.evaluate(() => document.getElementById('nxasksheet').contains(document.activeElement)), true, at + key + ' stays in the popup');
+        assert.strictEqual(await own.pg.evaluate(() => document.getElementById('nxasksheet').contains(document.activeElement)), true, at + key + ' stays in the sheet');
       }
       const sheetBoxes = await boxes(own.pg, SHEET);
       if (answer === 'full') {
-        // Owner asks once more, in the place of its row: Keep goes back, the second time lets it in
         await own.pg.click('#nxaskfull');
         await own.pg.waitForSelector('#nxaskownerq:not([hidden])');
         assert.strictEqual(await own.pg.isVisible('#nxaskfull'), false);
@@ -167,7 +189,7 @@ async function check({ browser, base, cookies }) {
         await own.pg.click(answer === 'refuse' ? '#nxaskrefuse' : '#nxask' + answer);
       }
       await sheetGone(own.pg);
-      await textIs(own.pg, '#nxstatus', answer === 'refuse' ? new RegExp('^Refused ' + name + '\\.$') : new RegExp('^Let ' + name + ' in as ' + WORD[answer] + '\\.$'));
+      await textIs(own.pg, said, answer === 'refuse' ? new RegExp('^Refused ' + name + '\\.$') : new RegExp('^Let ' + name + ' in as ' + WORD[answer] + '\\.$'));
       if (answer === 'refuse') {
         await textIs(ask.pg, '#nxcwaitline', /^An Owner refused\.$/);
         assert.strictEqual(await ask.pg.textContent('#nxcwaitchip'), 'Refused');
@@ -186,37 +208,101 @@ async function check({ browser, base, cookies }) {
         made.push(me.device.id);
         if (answer !== 'full') assert.strictEqual('asks' in me, false, at + 'the device let in sees no requests');
       }
+      await noteGone(own.pg);
+      assert(!/^Join/.test(await own.pg.textContent('#nxnode')), at + 'the node button loses its word');
       await own.ctx.close();
       await ask.ctx.close();
     }
 
-    // -- the guard: the popup that comes up by itself takes no tap for a moment --
+    // -- a hold and a key down when a request comes: nothing is let go, the focus stays, the release does nothing --
     {
       const own = await ownerPage(390, 844);
+      const answers = [];
+      own.pg.on('request', (r) => { if (/\/api\/access\/asks\//.test(r.url())) answers.push(r.url()); });
+      await own.pg.focus('#nxtab-play');
+      await own.pg.evaluate(() => { window.__lost = 0; const b = document.getElementById('nxtab-play'); ['blur', 'pointercancel', 'pointerleave'].forEach((t) => b.addEventListener(t, () => { window.__lost++; })); });
+      const b = await own.pg.locator('#nxtab-play').boundingBox();
+      await own.pg.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+      await own.pg.mouse.down();
+      await own.pg.keyboard.down(' ');
       const ask = await fresh(390, 844);
       await ask.pg.goto(base + '/next.html');
       await offered(ask.pg);
-      await ask.pg.fill('#nxdevname', 'Guard test');
+      await ask.pg.fill('#nxdevname', 'Held test');
       await ask.pg.click('#nxaskgo');
-      await ask.pg.waitForSelector('#nxcwait:not([hidden])');
-      const answers = [];
-      own.pg.on('request', (r) => { if (/\/api\/access\/asks\/answer$/.test(r.url())) answers.push(r.url()); });
-      await own.pg.waitForSelector('#nxasksheet:not([hidden])', { timeout: 8000 });
+      await noteUp(own.pg);
+      await pause(1200);
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement && document.activeElement.id), 'nxtab-play', 'the focus stays where it was');
+      assert.strictEqual(await own.pg.evaluate(() => window.__lost), 0, 'a hold is not let go: no blur, no cancel');
+      await own.pg.keyboard.up(' ');
+      await own.pg.mouse.up();
+      await pause(400);
+      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), false, 'the release opens nothing');
+      assert.deepStrictEqual(answers, [], 'and answers nothing');
+      // the notice is reached by keyboard; Enter opens the sheet and the Enter still down does nothing in it
+      await own.pg.focus('#nxasknoteopen');
+      await own.pg.keyboard.down('Enter');
+      await own.pg.waitForSelector('#nxasksheet:not([hidden])');
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement.id), 'nxaskhead');
+      await own.pg.keyboard.press('Tab');                // (to the first control, Later)
+      await own.pg.keyboard.up('Enter');
+      await pause(300);
+      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), true, 'the Enter that opened it is swallowed until let go');
+      // the guard: taps as it comes up, and at 300 ms, answer nothing
+      await own.pg.click('#nxasklater');
+      await sheetGone(own.pg);
+      await own.pg.click('#nxasknoteopen');
+      await own.pg.waitForSelector('#nxasksheet:not([hidden])');
       await own.pg.evaluate(() => { document.getElementById('nxaskview').click(); document.getElementById('nxaskrefuse').click(); });
       await pause(300);
-      assert.deepStrictEqual(answers, [], 'a tap as it comes up answers nothing');
-      // the asker cancels: back to the form; the Owner's popup closes and the line says so
+      await own.pg.evaluate(() => { document.getElementById('nxaskview').click(); document.getElementById('nxaskpause').click(); });
+      await pause(100);
+      assert.deepStrictEqual(answers, [], 'taps at 0 and 300 ms answer nothing');
+      // the request on show ends under the Owner's finger (the same address asks again): the sheet closes and says so
       await ask.pg.click('#nxcwaitcancel');
       await ask.pg.waitForSelector('#nxcform:not([hidden])');
-      await textIs(ask.pg, '#nxconnectmsg', /^You stopped asking\.$/);
+      await ask.pg.fill('#nxdevname', 'Held test again');
+      await ask.pg.click('#nxaskgo');
       await sheetGone(own.pg);
-      await textIs(own.pg, '#nxstatus', /^Guard test stopped asking\.$/);
-      assert.deepStrictEqual(answers, []);
+      await textIs(own.pg, said, /^Held test stopped asking\.$/);
+      assert.deepStrictEqual(answers, [], 'nothing was answered for the new one');
+      await noteUp(own.pg);
+      await textIs(own.pg, '#nxasknotew', /^Held test again asks to join · Number \d\d$/);
+      // the Nodes sheet has the same way in
+      await own.pg.click('#nxnode');
+      await own.pg.waitForSelector('#nxnodes:not([hidden])');
+      assert.strictEqual(await own.pg.textContent('#nxnodesask'), '1 device asks to join: Open');
+      await own.pg.click('#nxnodesask');
+      await sheetUp(own.pg);
+      assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Held test again');
+      // Stop requests, 15 min: the sheet closes, the asker is told, the Connect screen does not offer it
+      await own.pg.click('#nxaskpause');
+      await sheetGone(own.pg);
+      await textIs(own.pg, said, /^Requests to join are stopped for 15 minutes\.$/);
+      await textIs(ask.pg, '#nxconnectmsg', /^An Owner stopped requests to join for now\. Type a code instead\.$/, 10000);
+      assert.strictEqual(await ask.pg.getAttribute('#nxcaskbox', 'data-off'), '', 'not offered while stopped');
+      const third = await fresh(390, 844);
+      const hello = third.pg.waitForResponse((r) => /\/api\/hello$/.test(r.url()));
+      await third.pg.goto(base + '/next.html');
+      assert.strictEqual((await (await hello).json()).ask, false, 'hello does not offer it while stopped');
+      assert.strictEqual((await (await post('/api/access/asks/switch', { on: true })).json()).ask.paused, 0, 'switched on again, the stop is over');
+      // Off: the switch in Setup
+      await ask.pg.reload();
+      await offered(ask.pg);
+      await ask.pg.click('#nxaskgo');
+      await openSheet(own.pg);
+      await own.pg.click('#nxaskoff');
+      await sheetGone(own.pg);
+      await textIs(own.pg, said, /^Ask to join is off\. Switch it on in Setup, Users and access\.$/);
+      assert.strictEqual((await (await admin.request.get(base + '/api/access')).json()).ask.enabled, false);
+      await textIs(ask.pg, '#nxconnectmsg', /^Ask to join was switched off on this node\.$/, 10000);
+      assert.strictEqual((await (await post('/api/access/asks/switch', { on: true })).json()).ask.enabled, true);
       await own.ctx.close();
       await ask.ctx.close();
+      await third.ctx.close();
     }
 
-    // -- nobody answered, and a refusal by the node (made up here, so no request is left on the node) --
+    // -- nobody answered, removed before it connected, and the node's pause (made up here: no request is left) --
     {
       const ask = await fresh(390, 844);
       let state = 'expired';
@@ -237,19 +323,24 @@ async function check({ browser, base, cookies }) {
       assert.deepStrictEqual(Object.keys(sent[0]), ['secret'], 'it waits with the secret');
       await ask.pg.waitForSelector('#nxcform:not([hidden])', { timeout: 5000 });
       await textIs(ask.pg, '#nxconnectmsg', /^No Owner answered\.$/);
-      // too many at once: the node's answer in the form's line, and the form stays
+      sent.length = 0;
+      state = 'removed';
+      await ask.pg.click('#nxaskgo');
+      await textIs(ask.pg, '#nxcwaitline', /^An Owner let this device in, but it was removed before it connected\.$/);
+      await ask.pg.waitForSelector('#nxcform:not([hidden])', { timeout: 5000 });
       await ask.pg.unroute('**/api/access/ask');
       await ask.pg.route('**/api/access/ask', (route) => route.fulfill({ status: 429, contentType: 'application/json',
-        body: JSON.stringify({ error: '3 devices are asking already; try again in a minute', retry_after: 61 }) }));
+        body: JSON.stringify({ error: '3 requests in a row were not let in, so this node takes no new one for a while', retry_after: 600 }) }));
       const before = await boxes(ask.pg, CONTROLS);
       await ask.pg.click('#nxaskgo');
-      await textIs(ask.pg, '#nxconnectmsg', /^3 devices are asking already; try again in a minute\. Try again in 61 seconds\.$/);
+      await textIs(ask.pg, '#nxconnectmsg', /^3 requests in a row were not let in, so this node takes no new one for a while\. Try again in 600 seconds\.$/);
       assert.deepStrictEqual(await boxes(ask.pg, CONTROLS), before, 'a refusal moves nothing');
       assert.strictEqual(await ask.pg.isVisible('#nxcwait'), false);
       await ask.ctx.close();
     }
 
-    // -- several requests, one at a time; another Owner answers first; Later and Escape (the node's list made up here) --
+    // -- several requests (the node's list made up here): the notice counts them; the sheet holds the one it opened
+    // for and closes when that ends, answered here or by another Owner; the next is the notice again --
     {
       const own = await ownerPage(390, 844);
       const R = (id, name, number, ownerOk) => ({ id, name, browser: 'Safari', where: 'on this network', number, seconds_left: 100, owner: ownerOk });
@@ -263,58 +354,59 @@ async function check({ browser, base, cookies }) {
       let reply = null;
       const answered = [];
       await own.pg.route('**/api/access/asks/answer', (route) => { answered.push(route.request().postDataJSON()); return route.fulfill(reply()); });
+      await noteUp(own.pg);
+      await textIs(own.pg, '#nxasknotew', /^2 devices ask to join$/);
+      await own.pg.click('#nxasknoteopen');
       await sheetUp(own.pg);
       assert.strictEqual(await own.pg.textContent('#nxaskof'), '1 of 2', 'one at a time, with how many');
       assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone A', 'the oldest first');
-      assert.strictEqual(await own.pg.textContent('#nxasknum'), '12');
-      reply = () => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ done: { how: 'let in', name: 'Phone A', role: 'view', by: 'new panel test' }, asks: { open: fake.open, done: [] } }) });
       fake = { open: [fake.open[1]], done: [] };
+      reply = () => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ done: { how: 'let in', name: 'Phone A', role: 'view', by: 'new panel test' }, asks: fake }) });
       await own.pg.click('#nxaskview');
-      await textIs(own.pg, '#nxaskname', /^Phone B$/);
+      await sheetGone(own.pg);
       assert.deepStrictEqual(answered[0], { id: 'a1', answer: 'view' });
-      assert.strictEqual(await own.pg.textContent('#nxaskof'), '1 of 1');
-      await textIs(own.pg, '#nxstatus', /^Let Phone A in as Guest\.$/);
-      // a device that asked over http:// on a node whose owner access is https-only: no Owner
-      assert.strictEqual(await own.pg.isDisabled('#nxaskfull'), true, 'no Owner for it');
+      await textIs(own.pg, said, /^Let Phone A in as Guest\.$/);
+      assert.strictEqual(await own.pg.isVisible('#nxasknote'), false, 'what happened is read first');
+      await noteUp(own.pg);
+      await textIs(own.pg, '#nxasknotew', /^Phone B asks to join · Number 34$/);
+      await own.pg.click('#nxasknoteopen');
+      await sheetUp(own.pg);
+      assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone B');
+      assert.strictEqual(await own.pg.isDisabled('#nxaskfull'), true, 'no Owner for a device that asked over http://');
       assert.strictEqual(await own.pg.textContent('#nxaskfull i'), 'Not for a device that asked over http://');
-      // another Owner refuses it first: the popup closes and the line says who
       fake = { open: [], done: [{ id: 'b2', name: 'Phone B', how: 'refused', by: 'Owner phone' }] };
       await sheetGone(own.pg);
-      await textIs(own.pg, '#nxstatus', /^Owner phone refused Phone B\.$/);
-      // and one let in by another Owner while this one was answering: the node's 409 says how it ended
+      await textIs(own.pg, said, /^Owner phone refused Phone B\.$/);
       fake = { open: [R('c3', 'Phone C', 56, true)], done: [] };
-      await sheetUp(own.pg);
+      await openSheet(own.pg);
       reply = () => ({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'this request was answered already', done: { id: 'c3', name: 'Phone C', how: 'let in', role: 'live', by: 'Owner phone' } }) });
       await own.pg.click('#nxaskview');
-      await textIs(own.pg, '#nxstatus', /^Owner phone let Phone C in as Operator\.$/);
-      fake = { open: [], done: [{ id: 'c3', name: 'Phone C', how: 'let in', role: 'live', by: 'Owner phone' }] };
       await sheetGone(own.pg);
-      // Later: away until a new request comes; Escape does the same
+      await textIs(own.pg, said, /^Owner phone let Phone C in as Operator\.$/);
       fake = { open: [R('d4', 'Phone D', 78, true)], done: [] };
-      await sheetUp(own.pg);
+      await openSheet(own.pg);
+      fake = { open: [R('d4', 'Phone D', 78, true), R('e5', 'Phone E', 90, true)], done: [] };
+      await textIs(own.pg, '#nxaskof', /^1 of 2$/);
+      assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone D', 'a new request does not change the one on show');
       await own.pg.click('#nxasklater');
       await sheetGone(own.pg);
-      await pause(2200);
-      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), false, 'Later keeps it away');
-      fake = { open: [R('d4', 'Phone D', 78, true), R('e5', 'Phone E', 90, true)], done: [] };
+      await textIs(own.pg, '#nxasknotew', /^2 devices ask to join$/);
+      await own.pg.click('#nxasknoteopen');
       await sheetUp(own.pg);
-      assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone E', 'a new request opens it again');
-      assert.strictEqual(await own.pg.textContent('#nxaskof'), '2 of 2');
       await own.pg.keyboard.press('Escape');
       await sheetGone(own.pg);
-      // a question for Owner ends with Escape first, and the popup stays
-      fake = { open: [R('f6', 'Phone F', 21, true)], done: [] };
+      await own.pg.click('#nxasknoteopen');
       await sheetUp(own.pg);
       await own.pg.click('#nxaskfull');
       await own.pg.waitForSelector('#nxaskownerq:not([hidden])');
       await own.pg.keyboard.press('Escape');
       await own.pg.waitForSelector('#nxaskfull', { state: 'visible' });
-      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), true, 'Escape keeps first');
+      assert.strictEqual(await own.pg.isVisible('#nxasksheet'), true, 'Escape ends the Owner question first');
       assert.strictEqual(answered.length, 2, 'only the two answers above were sent');
       await own.ctx.close();
     }
 
-    // -- an Operator and a Guest never see the popup, and the node refuses their answer --
+    // -- an Operator and a Guest never see the notice or the sheet, and the node refuses their answer --
     {
       const ask = await fresh(390, 844);
       await ask.pg.goto(base + '/next.html');
@@ -334,7 +426,8 @@ async function check({ browser, base, cookies }) {
         await who.pg.goto(base + '/next.html');
         await who.pg.waitForSelector('#nxnode', { state: 'visible', timeout: 10000 });
         await pause(2500);
-        assert.strictEqual(await who.pg.isVisible('#nxasksheet'), false, WORD[role] + ' never sees the popup');
+        assert.strictEqual(await who.pg.isVisible('#nxasksheet'), false, WORD[role] + ' never sees the sheet');
+        assert.strictEqual(await who.pg.isVisible('#nxasknote'), false, WORD[role] + ' never sees the notice');
         const st = await who.pg.evaluate(() => fetch('/api/status').then((x) => x.json()));
         assert.strictEqual('asks' in st, false, WORD[role] + ' is not told of the requests');
         const no = await who.ctx.request.post(base + '/api/access/asks/answer', { data: { id: open[0].id, answer: 'full' }, headers: HEADERS });

@@ -22,13 +22,17 @@ The limits, all in memory (a restart clears every request):
 * ASK_PER_CLIENT asks per client in ASK_PER_CLIENT_WINDOW, ASK_GLOBAL for all clients in ASK_GLOBAL_WINDOW: counted
   apart from the PIN's guesses, so asking never locks out pairing by code and a wrong code never stops asking;
 * a client address that was refused cannot ask again for REFUSED_COOL seconds;
+* after STREAK requests in a row that ended refused or unanswered, with no let-in between, the node takes no new
+  request for STREAK_PAUSE seconds (an Owner's let-in starts the count again);
+* an Owner can stop requests for PAUSE_SECONDS from the sheet ("15 min"), or switch the feature off;
 * no two waiting requests have the same number;
 * the name is cleaned as every device name is (auth.clean_name: 40 characters, no control characters);
 * the Owner role is offered only for a request made where the PIN would be taken (`owner_ok`: over the secure
   connection, or anywhere while owner access is not https-only, D79), and the token is handed over only on a
   connection of the same kind as the one the request was made on;
-* the whole feature is an Owner's switch, `ask_to_join.enabled` (on unless exactly false); switched off, every waiting
-  request ends and a new one is refused.
+* the whole feature is an Owner's switch, `ask_to_join.enabled`, OFF unless exactly true (a stranger on the venue's
+  network could otherwise put notices on an Owner's panel during a show); switched off, every waiting request ends and
+  a new one is refused.
 """
 
 import hashlib
@@ -39,6 +43,7 @@ import threading
 import time
 
 from . import auth as auth_mod
+from . import locks
 from .auth import AuthError
 
 SETTINGS_KEY = "ask_to_join"
@@ -47,12 +52,14 @@ MAX_OPEN = 3                    # requests waiting at once, for the whole node
 ASK_PER_CLIENT, ASK_PER_CLIENT_WINDOW = 3, 300.0      # asks from one client address in this many seconds
 ASK_GLOBAL, ASK_GLOBAL_WINDOW = 12, 600.0              # asks from all clients together in this many seconds
 REFUSED_COOL = 60.0             # a refused client address asks again after this long
+STREAK, STREAK_PAUSE = 3, 600.0 # this many refused or unanswered in a row: no new request for this long
+PAUSE_SECONDS = 900.0           # an Owner's "Stop requests: 15 min"
 COLLECT_SECONDS = 30.0          # a let-in device collects its token within this long, else the device is removed
 KEEP_SECONDS = 30.0             # an ended request is kept this long, so the asker and the Owners' panels learn how it ended
 NUMBERS = range(10, 100)        # the number both screens show: always two digits
 SECRET_BYTES = 32               # the request secret: 256 random bits
 ROLES = ("view", "live", "full")
-ENDS = ("let in", "refused", "expired", "cancelled", "switched off", "not collected")
+ENDS = ("let in", "refused", "expired", "cancelled", "switched off", "stopped", "not collected", "removed", "reset")
 
 
 class AskOff(AuthError):
@@ -76,8 +83,9 @@ class AskAnswered(AuthError):
 
 
 def stored_on(section):
-    """The switch as it is read everywhere: on unless the file says exactly false (a missing key is on, by decision)."""
-    return not (isinstance(section, dict) and section.get("enabled") is False)
+    """The switch as it is read everywhere: on only when the file says exactly true. Off by default (D175): on a new
+    node and after a factory reset nobody can send notices to an Owner's panel until an Owner switches it on."""
+    return isinstance(section, dict) and section.get("enabled") is True
 
 
 def browser_of(agent):
@@ -119,19 +127,57 @@ class AskToJoin:
         self._owner_ok = owner_ok or (lambda secure: True)
         self._clock = clock
         self._log = log or (lambda line: None)
-        self._lock = threading.Lock()
+        self._lock = locks.make("asks")          # its place in the order: mctl/locks.py (auth's and the settings' locks are taken under it)
         self._asks = {}             # id -> the request (see ask())
         self._made = {}             # client -> [when it asked], within ASK_PER_CLIENT_WINDOW
         self._made_all = []         # when anyone asked, within ASK_GLOBAL_WINDOW
         self._cool = {}             # client -> until when it may not ask (refused)
         self._done = []             # how requests ended, for the Owners' panels: {id, name, how, role?, by?, at}
+        self._streak = 0            # requests in a row that ended refused or unanswered
+        self._held_until = 0.0      # no new request before this (the streak's pause)
+        self._paused_until = 0.0    # nor before this (an Owner's "15 min")
 
     # --- the switch -----------------------------------------------------------------------------
     def enabled(self):
         return stored_on(self.settings.data.get(SETTINGS_KEY))
 
+    def paused_for(self):
+        """Seconds an Owner's "15 min" still holds new requests off (0: not paused)."""
+        return max(0, int(self._paused_until - self._clock() + 0.999))
+
+    def offered(self):
+        """Whether the Connect screen offers it: switched on and not stopped by an Owner for a while."""
+        return self.enabled() and self.paused_for() == 0
+
+    def pause(self, by=None):
+        """An Owner's "Stop requests: 15 min": no new request for PAUSE_SECONDS; the waiting ones end ("stopped")."""
+        with self._lock:
+            lines = self._prune()
+            self._paused_until = self._clock() + PAUSE_SECONDS
+            for rec in list(self._asks.values()):
+                if rec["state"] == "waiting":
+                    self._end(rec, "stopped", by=auth_mod.clean_name(by) if by else None)
+        self._flush(lines)
+        return self.paused_for()
+
+    def clear(self, how="reset"):
+        """A factory reset or the removal of every device: every request ends, and a device let in whose token was not
+        collected is removed. The asker's next wait says so."""
+        with self._lock:
+            gone = []
+            for rec in list(self._asks.values()):
+                if rec["state"] == "waiting":
+                    self._end(rec, how)
+                elif rec["state"] == "let in" and "token" in rec:
+                    gone.append(rec["device"]["id"])
+                    self._end(rec, how)
+            self._streak, self._held_until, self._paused_until = 0, 0.0, 0.0
+            self._cool.clear()
+            for ident in gone:
+                self.auth.revoke(ident)
+
     def set_enabled(self, on, by=None):
-        """Switch the feature. Off ends every waiting request ("switched off"). Returns the new state."""
+        """Switch the feature. Off ends every waiting request ("switched off"); on ends an Owner's "15 min". Returns the new state."""
         if not isinstance(on, bool):
             raise AuthError('"on" must be true or false')
         with self._lock:
@@ -150,6 +196,8 @@ class AskToJoin:
                 for rec in list(self._asks.values()):
                     if rec["state"] == "waiting":
                         self._end(rec, "switched off")
+            else:
+                self._paused_until = 0.0          # (switched on again: an Owner's "15 min" is over)
         return on
 
     # --- inside the lock ------------------------------------------------------------------------
@@ -159,9 +207,18 @@ class AskToJoin:
         if how != "let in":
             rec.pop("token", None)
         done = {"id": rec["id"], "name": rec["name"], "how": how, "at": rec["ended"]}
-        done.update(extra)
+        done.update({k: v for k, v in extra.items() if v is not None})
         self._done.append(done)
         self._done = self._done[-16:]
+        if how == "let in":
+            self._streak = 0
+        elif how in ("refused", "expired"):
+            self._streak += 1
+            if self._streak >= STREAK:
+                self._streak = 0
+                self._held_until = rec["ended"] + STREAK_PAUSE
+                self._log("nxlx-web: ask to join: %d requests in a row were refused or not answered; no new request for %d minutes"
+                          % (STREAK, STREAK_PAUSE // 60))
 
     def _prune(self):
         """Run out what has run out. Call with the lock held. Returns the journal lines to write after it."""
@@ -171,9 +228,8 @@ class AskToJoin:
                 self._end(rec, "expired")
                 lines.append("nxlx-web: ask to join: nobody answered %r from %s" % (rec["name"], rec["client"]))
             elif rec["state"] == "let in" and "token" in rec and rec["collect_by"] <= t:
-                rec.pop("token", None)
                 gone.append(rec["device"]["id"])
-                rec["state"], rec["ended"] = "not collected", t
+                self._end(rec, "not collected")
                 lines.append("nxlx-web: ask to join: %r was let in but did not collect its token; the device was removed" % rec["name"])
             if rec["state"] != "waiting" and "token" not in rec and t - rec.get("ended", t) >= KEEP_SECONDS:
                 del self._asks[rec["id"]]
@@ -216,6 +272,11 @@ class AskToJoin:
                 until = self._cool.get(client, 0)
                 if until > t:
                     raise AskLimit("an Owner refused this device a moment ago; wait a little", retry_after=int(until - t) + 1)
+                if self._paused_until > t:
+                    raise AskOff("an Owner stopped requests to join for a while", retry_after=int(self._paused_until - t) + 1)
+                if self._held_until > t:
+                    raise AskLimit("%d requests in a row were not let in, so this node takes no new one for a while" % STREAK,
+                                   retry_after=int(self._held_until - t) + 1)
                 mine = self._made.get(client, [])
                 if len(mine) >= ASK_PER_CLIENT:
                     raise AskLimit("this device asked %d times in a few minutes; wait a little" % ASK_PER_CLIENT,
@@ -261,6 +322,9 @@ class AskToJoin:
                     raise AskGone("no such request: it ended, or was collected")
                 if rec["secure"] != bool(secure):
                     raise AuthError("ask on the same connection you asked on")
+                if rec["state"] == "let in" and "token" in rec and self.auth.device(rec["device"]["id"]) is None:
+                    self._end(rec, "removed")         # (removed before it collected its token: no dead token is handed over)
+                    return self._asker(rec)
                 if rec["state"] == "let in" and "token" in rec:
                     token = rec.pop("token")
                     del self._asks[rec["id"]]
@@ -293,14 +357,16 @@ class AskToJoin:
             out = {"open": [{"id": r["id"], "name": r["name"], "browser": r["browser"], "where": r["where"], "number": r["number"],
                              "seconds_left": max(0, int(r["expires"] - t)), "owner": bool(self._owner_ok(r["secure"]))}
                             for r in waiting],
-                   "done": [{k: v for k, v in d.items() if k != "at"} for d in self._done]}
+                   "done": [{k: v for k, v in d.items() if k != "at"} for d in self._done],
+                   "paused": max(0, int(self._paused_until - t + 0.999))}
         self._flush(lines)
         return out
 
     def answer(self, ident, choice, owner, check=None):
         """An Owner's answer: choice "view", "live", "full" or "refuse". Under one lock, so two Owners answering at
         once give one answer: the second gets AskAnswered. "full" only where owner_ok says so. `check()` is asked
-        before anything is made (the answering device is still paired). Returns {"how", "name", "role"?, "device"?}."""
+        before anything is made (the answering device is still paired) and again after: a device made for an Owner who
+        was removed meanwhile is taken back (as `invite` does). Returns {"how", "name", "role"?, "device"?}."""
         if choice not in ROLES + ("refuse",):
             raise AuthError("answer view, live, full or refuse")
         by = auth_mod.clean_name((owner or {}).get("name"))
@@ -326,6 +392,9 @@ class AskToJoin:
                     self._cool[rec["client"]] = self._clock() + REFUSED_COOL
                     return {"how": "refused", "name": rec["name"], "by": by, "client": rec["client"]}
                 token, device = self.auth.add_asked_device(rec["name"], choice, by=by, secure=rec["secure"])
+                if check is not None and not check():
+                    self.auth.revoke(device["id"])
+                    raise auth_mod.NotPaired("this device is no longer paired")
                 rec["token"], rec["device"], rec["by"] = token, device, by
                 rec["collect_by"] = self._clock() + COLLECT_SECONDS
                 self._end(rec, "let in", role=choice, by=by)

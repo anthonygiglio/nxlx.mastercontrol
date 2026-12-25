@@ -6,8 +6,10 @@ Each security rule has its test here: a request alone grants nothing; only an Ow
 device that is not signed in and a support session are refused); the request secret, never the two digit number, is
 what the asker waits with; the token is handed over once, on the kind of connection the request was made on; a request
 runs out; the limits and the throttles (counted apart from the PIN's guesses); the https-only rules of D79; the
-Owner's switch; no two waiting requests share a number; a refused address waits before it asks again; two Owners
-answering at once make one device; and each request and its outcome is in the journal."""
+Owner's switch, off by default; an Owner's "15 min"; the pause after requests in a row that were not let in; no two
+waiting requests share a number; a refused address waits before it asks again; two Owners answering at once make one
+device; an Owner removed while answering makes none; a device removed before it collects its token is not handed one;
+and each request and its outcome is in the journal."""
 import json
 import os
 import shutil
@@ -43,6 +45,7 @@ class Core(unittest.TestCase):
         self.owner_ok = True
         self.asks = A.AskToJoin(self.auth, self.settings, owner_ok=lambda secure: self.owner_ok or secure,
                                 clock=self.clock, log=self.lines.append)
+        self.asks.set_enabled(True)
 
     def ask(self, client="192.168.1.30", name="iPhone", secure=False):
         return self.asks.ask(name, SAFARI, client, secure)
@@ -221,8 +224,10 @@ class Core(unittest.TestCase):
         for taken in nums[:2]:
             self.assertNotIn(taken, seen[2])
         # a draw that would always give the same number gives the next free one instead, never a taken one
+        for i in range(A.MAX_OPEN):
+            s, _ = self.ask(client="192.168.5.%d" % i)         # (the same address again: the waiting one ends)
+            self.asks.cancel(s)
         with mock.patch.object(A.secrets, "choice", lambda seq: seq[0]):
-            self.clock.t += A.ASK_SECONDS + 1
             a = self.ask(client="192.168.5.10")[1]["number"]
             b = self.ask(client="192.168.5.11")[1]["number"]
         self.assertEqual((a, b), (10, 11))
@@ -273,8 +278,17 @@ class Core(unittest.TestCase):
         self.assertTrue([d for d in self.settings.data["devices"] if d["role"] == "full"][0]["secure"])
 
     # --- the switch -----------------------------------------------------------------------------
+    def test_off_by_default(self):
+        fresh = Settings(os.path.join(self.dir, "fresh.json"))
+        fresh.load()
+        asks = A.AskToJoin(self.auth, fresh, clock=self.clock)
+        self.assertFalse(asks.enabled(), "off on a new node")
+        self.assertFalse(asks.offered())
+        with self.assertRaises(A.AskOff):
+            asks.ask("x", SAFARI, "192.168.1.2", False)
+
     def test_switched_off_nobody_asks_and_waiting_requests_end(self):
-        self.assertTrue(self.asks.enabled(), "on unless switched off")
+        self.assertTrue(self.asks.enabled(), "switched on in setUp")
         secret, _ = self.ask()
         self.asks.set_enabled(False)
         self.assertEqual(self.settings.data["ask_to_join"], {"enabled": False})
@@ -286,10 +300,99 @@ class Core(unittest.TestCase):
         self.assertFalse(A.AskToJoin(self.auth, s2).enabled(), "kept")
         self.asks.set_enabled(True)
         self.ask(client="192.168.1.99")
-        for junk in ({"enabled": "false"}, {"enabled": 0}, [], "off", None):
-            self.assertTrue(A.stored_on(junk), "only exactly false is off: %r" % (junk,))
+        for junk in ({"enabled": "true"}, {"enabled": 1}, {}, [], "on", None, {"enabled": False}):
+            self.assertFalse(A.stored_on(junk), "only exactly true is on: %r" % (junk,))
+        self.assertTrue(A.stored_on({"enabled": True}))
         with self.assertRaises(AuthError):
             self.asks.set_enabled("off")
+
+    # --- an Owner's stop, and the node's own pause --------------------------------------------------
+    def test_an_owner_stops_requests_for_15_minutes(self):
+        secret, _ = self.ask()
+        left = self.asks.pause(by="Owner iPad")
+        self.assertEqual(left, int(A.PAUSE_SECONDS))
+        self.assertEqual(self.asks.wait(secret, False)["state"], "stopped", "the waiting ones end")
+        self.assertFalse(self.asks.offered(), "the Connect screen does not offer it")
+        self.assertTrue(self.asks.enabled(), "the switch stays as it was")
+        self.assertEqual(self.asks.for_owners()["paused"], int(A.PAUSE_SECONDS))
+        with self.assertRaises(A.AskOff) as e:
+            self.ask(client="192.168.1.31")
+        self.assertGreater(e.exception.retry_after, A.PAUSE_SECONDS - 5)
+        self.clock.t += A.PAUSE_SECONDS + 1
+        self.assertTrue(self.asks.offered(), "then it takes them again by itself")
+        self.ask(client="192.168.1.31")
+
+    def test_three_in_a_row_not_let_in_hold_new_requests_off_for_ten_minutes(self):
+        # refused, unanswered, refused: three in a row from three addresses
+        self.ask(client="192.168.7.1")
+        self.asks.answer(self.only()["id"], "refuse", OWNER)
+        self.ask(client="192.168.7.2")
+        self.clock.t += A.ASK_SECONDS + 1
+        self.asks.for_owners()                                    # (it runs out)
+        self.ask(client="192.168.7.3")
+        self.asks.answer(self.only()["id"], "refuse", OWNER)
+        with self.assertRaises(A.AskLimit) as e:
+            self.ask(client="192.168.7.4")
+        self.assertGreater(e.exception.retry_after, A.STREAK_PAUSE - 5)
+        self.assertIn("for a while", str(e.exception))
+        self.assertTrue(any("in a row" in l for l in self.lines))
+        self.clock.t += A.STREAK_PAUSE + 1
+        s, _ = self.ask(client="192.168.7.4")
+        self.asks.cancel(s)                                    # (a cancelled request does not count)
+        # a let-in starts the count again: refused, refused, let in, refused, refused: never held
+        for i, answer in enumerate(("refuse", "refuse", "view", "refuse", "refuse")):
+            self.ask(client="192.168.8.%d" % i)
+            self.asks.answer(self.only()["id"], answer, OWNER)
+        self.ask(client="192.168.8.9")                         # not held
+        self.assertEqual(self.asks._streak, 2)
+
+    # --- removed before the token is collected, reset, an Owner removed while answering -------------
+    def test_a_device_removed_before_it_collects_its_token_is_not_handed_one(self):
+        secret, _ = self.ask()
+        done = self.asks.answer(self.only()["id"], "live", OWNER)
+        self.auth.revoke(done["device"]["id"])
+        out = self.asks.wait(secret, False)
+        self.assertEqual(out["state"], "removed")
+        self.assertNotIn("token", out)
+        self.assertEqual(self.asks.for_owners()["done"][-1]["how"], "removed")
+
+    def test_not_collected_is_what_the_owners_see_last(self):
+        self.ask()
+        ident = self.only()["id"]
+        self.asks.answer(ident, "live", OWNER)
+        self.clock.t += A.COLLECT_SECONDS + 1
+        done = [d for d in self.asks.for_owners()["done"] if d["id"] == ident]
+        self.assertEqual(done[-1]["how"], "not collected")
+
+    def test_clear_ends_every_request_and_takes_back_an_uncollected_device(self):
+        s1, _ = self.ask(client="192.168.9.1")
+        s2, _ = self.ask(client="192.168.9.2")
+        first = self.asks.for_owners()["open"][0]["id"]
+        self.asks.answer(first, "view", OWNER)
+        self.asks.pause()
+        self.asks.clear("reset")
+        self.assertEqual(self.settings.data["devices"], [], "the device let in and not collected is removed")
+        self.assertEqual(self.asks.wait(s1, False)["state"], "reset")
+        self.assertEqual(self.asks.for_owners()["open"], [])
+        self.assertTrue(self.asks.offered(), "and no pause is left")
+
+    def test_an_owner_removed_while_answering_makes_no_device(self):
+        self.ask()
+        ident = self.only()["id"]
+        calls = []
+
+        def check():                       # still paired before the device is made, gone after
+            calls.append(1)
+            return len(calls) == 1
+        with self.assertRaises(auth_mod.NotPaired):
+            self.asks.answer(ident, "full", OWNER, check=check)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(self.settings.data["devices"], [], "what was made is taken back")
+
+    def test_its_lock_has_a_place_in_the_order(self):
+        self.assertEqual(getattr(self.asks._lock, "name", None), "asks")
+        self.ask()
+        self.asks.answer(self.only()["id"], "view", OWNER)       # takes auth's and the settings' locks under it
 
     # --- two Owners at once -------------------------------------------------------------------------
     def test_two_owners_answering_at_once_make_one_device(self):
@@ -324,6 +427,7 @@ class OverHttp(ServerBase):
         super().setUp()
         self.lines = []
         self.api.log = self.lines.append
+        self.api.asks.set_enabled(True)
         self.owner, _ = self.pair("owner laptop")
         code = self.auth.create_join("live")
         st, body, _ = self.call("POST", "/api/pair", {"pin": code, "name": "operator"})
@@ -376,7 +480,8 @@ class OverHttp(ServerBase):
         self.ask()
         ids, _ = self.open_ids()
         for who, token, status in (("operator", self.operator, 403), ("guest", self.guest, 403), ("nobody", None, 401)):
-            for path, body in (("/api/access/asks/answer", {"id": ids[0], "answer": "full"}), ("/api/access/asks/switch", {"on": False})):
+            for path, body in (("/api/access/asks/answer", {"id": ids[0], "answer": "full"}), ("/api/access/asks/switch", {"on": False}),
+                               ("/api/access/asks/pause", {})):
                 st, out, _ = self.call("POST", path, body, token=token)
                 self.assertEqual(st, status, (who, path, out))
             if token:
@@ -400,7 +505,8 @@ class OverHttp(ServerBase):
                                         ("POST", "/api/access/ask/wait", {"secret": "x"}, None),
                                         ("POST", "/api/access/ask/cancel", {"secret": "x"}, None),
                                         ("POST", "/api/access/asks/answer", {"id": ids[0], "answer": "full"}, support),
-                                        ("POST", "/api/access/asks/switch", {"on": False}, support)):
+                                        ("POST", "/api/access/asks/switch", {"on": False}, support),
+                                        ("POST", "/api/access/asks/pause", {}, support)):
             st, out = self.api.handle(method, path, body, dev, tunnel)
             self.assertEqual(st, 403, (path, out))
         st, out = self.api.handle("GET", "/api/status", {}, support, tunnel)
@@ -415,13 +521,13 @@ class OverHttp(ServerBase):
 
     def test_switched_off_the_route_refuses_and_hello_says_so(self):
         st, out, _ = self.call("POST", "/api/access/asks/switch", {"on": False}, token=self.owner)
-        self.assertEqual((st, out["ask"]), (200, {"enabled": False}), out)
+        self.assertEqual((st, out["ask"]), (200, {"enabled": False, "paused": 0}), out)
         self.assertIs(self.call("GET", "/api/hello")[1]["ask"], False)
         st, out, _ = self.call("POST", "/api/access/ask", {"name": "x"})
         self.assertEqual(st, 403, out)
         self.assertTrue(any("switched off" in l for l in self.lines))
         st, out, _ = self.call("GET", "/api/access", token=self.owner)
-        self.assertEqual(out["ask"], {"enabled": False})
+        self.assertEqual(out["ask"], {"enabled": False, "paused": 0})
         st, out, _ = self.call("POST", "/api/access/asks/switch", {"on": "yes"}, token=self.owner)
         self.assertEqual(st, 400)
 
@@ -433,6 +539,48 @@ class OverHttp(ServerBase):
         self.assertTrue(r.getheader("Retry-After"))
         st, out, _ = self.call("POST", "/api/access/ask", {"name": "y" * 201})
         self.assertIn(st, (400, 429))
+
+    def test_stop_requests_for_15_minutes_hides_it_on_the_connect_screen(self):
+        asked = self.ask()
+        st, out, _ = self.call("POST", "/api/access/asks/pause", {}, token=self.owner)
+        self.assertEqual((st, out["paused"]), (200, int(A.PAUSE_SECONDS)), out)
+        self.assertIs(self.call("GET", "/api/hello")[1]["ask"], False)
+        self.assertEqual(self.call("POST", "/api/access/ask/wait", {"secret": asked["secret"]})[1]["state"], "stopped")
+        st, out, r = self.call("POST", "/api/access/ask", {"name": "x"})
+        self.assertEqual(st, 403, out)
+        self.assertTrue(r.getheader("Retry-After"))
+        self.assertEqual(self.call("POST", "/api/access/asks/pause", {"minutes": 99}, token=self.owner)[0], 400, "nothing to choose")
+        st, out, _ = self.call("GET", "/api/access", token=self.owner)
+        self.assertGreater(out["ask"]["paused"], 0)
+
+    def test_a_let_in_owner_is_taken_back_when_owner_access_turns_https_only_before_it_collects(self):
+        asked = self.ask()
+        ids, _ = self.open_ids()
+        st, out, _ = self.call("POST", "/api/access/asks/answer", {"id": ids[0], "answer": "full"}, token=self.owner)
+        self.assertEqual(st, 200, out)
+        made = out["done"]
+        class Box:              # owner access switched to https-only after the answer (the request was made over http)
+            def effective(self):
+                return True
+
+            def pin_allowed(self, secure):
+                return secure
+
+            def owner_gate(self, device, secure, path):
+                return None             # (the asker is not signed in: the gate has nothing to say)
+
+            def https_address(self):
+                return "https://node.local/"
+
+            def mark_secure(self, ident):
+                pass
+        box = Box()
+        with mock.patch.object(self.api, "https", box, create=True):
+            st, body, r = self.call("POST", "/api/access/ask/wait", {"secret": asked["secret"]})
+        self.assertEqual(st, 403, body)
+        self.assertNotIn("token", body)
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        self.assertNotIn(made["name"], [d["name"] for d in self.settings.data["devices"] if d.get("via") == "ask"], "the device is taken back")
 
     def test_another_owner_answering_first_gets_409_with_how_it_ended(self):
         second, _ = self.pair("owner phone")
@@ -457,6 +605,7 @@ class HttpsOnly(HttpsBase):
 
     def setUp(self):
         super().setUp()
+        self.api.asks.set_enabled(True)
         self.full, _ = self.pair("owner laptop")
         self.assertEqual(self.install(self.request_and_sign())[0], 200)
         self.secure = self.scall("POST", "/api/pair", {"pin": self.pin, "name": "owner phone, tls"})[1]["token"]

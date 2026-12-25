@@ -219,6 +219,7 @@ ROWS = {
     ("POST", "/api/access/ask/cancel"): STUDIO("open"),
     ("POST", "/api/access/asks/answer"): STUDIO("owner"),
     ("POST", "/api/access/asks/switch"): STUDIO("owner"),
+    ("POST", "/api/access/asks/pause"): STUDIO("owner"),
     ("POST", "/api/streams"): KINDS["owner"],
     ("POST", "/api/projectors"): KINDS["owner"],
     ("POST", "/api/sync"): KINDS["owner"],

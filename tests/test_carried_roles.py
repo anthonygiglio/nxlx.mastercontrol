@@ -56,6 +56,7 @@ CARRIED = {
     ("POST", "/api/access/ask/cancel"): SAME,
     ("POST", "/api/access/asks/answer"): SAME,
     ("POST", "/api/access/asks/switch"): SAME,
+    ("POST", "/api/access/asks/pause"): SAME,
     ("POST", "/api/access/screen"): SAME,
     ("GET", "/api/audio"): SAME,
     ("POST", "/api/audio"): SAME,

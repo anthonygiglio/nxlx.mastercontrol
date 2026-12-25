@@ -704,31 +704,43 @@ Setup:
   typed code and recovery code are cleared. Through the support tunnel the page goes to the classic panel's Remote support.
 - **Ask to join** (D175): under Connect and its line, "or" and **Ask to join** (`#nxcaskbox`, `#nxaskgo`), with the
   Device name above. Its room is kept (`visibility: hidden`, `data-off`) until hello says the node offers it
-  (`ask: true`: the Owner's switch is on and the page is not on the support tunnel), so nothing moves. Tapping it
+  (`ask: true`: the Owner's switch is on, requests are not stopped for a while, and the page is not on the support tunnel), so nothing moves. Tapping it
   asks the node (POST `/api/access/ask {name, tz}`), which answers with a two digit number and a long request secret.
   The page keeps the secret in a variable only (never in the address, storage or the page) and, in the place of the
   form (`#nxcwait`, the Connect screen's own frame), shows "Waiting for an Owner", "An Owner sees this number on
   their panel. Check that it matches.", the number, the chip WAITING, the name and the time left ("ends in 1:52"), and
   Cancel (Escape too). Every 1.5 s it waits with the secret (POST `/api/access/ask/wait {secret}`). Let in: the chip
   says Let in, the line "Connected as Guest. Opening the panel." (Operator, Owner) and the panel opens as after a code.
-  Refused: "An Owner refused."; nobody answered in 2 minutes: "No Owner answered."; each is said in the view and then
+  Refused: "An Owner refused."; nobody answered in 2 minutes: "No Owner answered."; let in but removed before it
+  connected, stopped by an Owner, the node reset: said so; each is said in the view and then
   on the form's line, back on the Connect screen after 1.5 s. Cancel tells the node (POST `/api/access/ask/cancel`)
-  and says "You stopped asking.". A refusal of the node (too many asking, a wait after a refusal) is said on the
+  and says "You stopped asking.". A refusal of the node (too many asking, a wait after a refusal, the pause after requests in a row that were not
+  let in) is said on the
   form's line with how long to wait. The heights of the waiting view's parts are fixed, so nothing in it moves.
-- **A device asks to join** (D175, `#nxasksheet`): on an Owner's panel only (the status carries `asks` for an Owner
-  and never through remote support). A popup from the top over the whole window, which takes no tap for 0.8 s after it
-  comes up by itself: "A device asks to join", "1 of N", Later; the device's name, what the node knows of it (the
-  browser from its user agent, "on this network" or "from another network"), the same number; "Check the number on
-  their screen, then pick what they may do."; **Guest** (Watch only), **Operator** (Play, Library and Control),
-  **Owner** (Everything, with Setup), then **Refuse** (the danger outline). Owner asks once more in the place of its
-  row ("Let this device in as an Owner?" / "It can do everything, including Setup.", Let in and Keep, the ask
-  pattern). Owner is not offered for a device that asked over http:// while owner access is https-only. Several
-  requests show one at a time, oldest first. When another Owner answered first, or the request ended, the popup goes
-  on or closes and the status line says how it ended ("Owner phone let Phone C in as Operator.", "Owner phone refused
-  Phone B.", "No Owner answered ... in time."). Later and Escape put it away until a new request comes; the back key
-  is Later; Escape ends the Owner question first. Answers: POST `/api/access/asks/answer {id, answer}`.
-  Setup > Users and access has the Owner's switch **Ask to join** (Off, On; on unless switched off), POST
-  `/api/access/asks/switch {on}`. The classic panel has none of this.
+- **A device asks to join** (D175): on an Owner's panel only (the status carries `asks` for an Owner and never through
+  remote support). Nothing opens by itself. A waiting request is a notice in the status line's own room
+  (`#nxasknote`, laid over the line's words, so the line keeps its height and nothing moves): "iPhone asks to join ·
+  Number 47" (or "2 devices ask to join") and **Open**; the node button starts with "Join · ", and the Nodes sheet has
+  an entry at its top for an Owner ("1 device asks to join: Open", "No device asks to join" when none, so nothing
+  moves). The notice takes no focus and no press, so a held Strobe, a pad or a key goes on as it was; it is reached
+  with Tab. After a request ended the line's words are read first: the notice comes back 4 s later.
+  **Open** opens the sheet (`#nxasksheet`) from the top over the whole window, with the focus on its heading, a guard
+  of 0.8 s against a tap and the keys still down swallowed until let go (as the pad, FX and shader sheets do): "A
+  device asks to join", "1 of N", Later; the device's name, what the node knows of it (the browser from its user agent,
+  "on this network" or "from another network"), "Number" and the same number; "Check the number on their screen, then
+  pick what they may do."; **Guest** (in the words of the Guests row: "Watch only" while guest controls are locked,
+  "Watch, and presets, pads, projectors" while open), **Operator** (Play, Library and Control), **Owner** (Everything,
+  with Setup), **Refuse** (the danger outline), and **Stop requests**: **15 min** (POST `/api/access/asks/pause`: no
+  new request for 15 minutes, then again by itself) and **Off** (the Setup switch). Owner asks once more in the place
+  of its row ("Let this device in as an Owner?" / "It can do everything, including Setup.", Let in and Keep, the ask
+  pattern). Owner is not offered for a device that asked over http:// while owner access is https-only. The sheet holds
+  the one request it was opened for, the oldest: a new request changes only "1 of N". When that request ends (answered
+  here or by another Owner, cancelled, replaced by a new ask from the same address, run out) the sheet closes and the
+  status line says how ("Owner phone let Phone C in as Operator.", "Owner phone refused Phone B.", "Phone A stopped
+  asking."); another waiting request is the notice again, to be opened afresh. Later, Escape and the back key close
+  it; Escape ends the Owner question first. Answers: POST `/api/access/asks/answer {id, answer}`.
+  Setup > Users and access has the Owner's switch **Ask to join** (Off, On; off unless switched on), POST
+  `/api/access/asks/switch {on}`; switching on also ends a 15 min stop. The classic panel has none of this.
 - **A new release** (D168): the page carries the build of the panel's files it was served with (`meta nxlx-build`,
   written by the node) and the status the build the node serves now (`build`, `mctl/webapp.py` `build`: the version
   and a checksum of the files of `mctl/web`). A page left open (the launcher's WebView, a Home Screen app), which never

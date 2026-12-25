@@ -38,6 +38,7 @@ one thread, for an inversion to show; the interleaving that would hang is not ne
 | 11    | fader.stepping       | one write of the picture's level at a time (the second rule above)                     |
 | 12    | fader.lock           | the fader's token and label; nothing at all is done while it is held                   |
 | 13    | shaderlive.cfg       | the shaders' settings                                                                  |
+| 13a   | asks                 | Ask to join's requests (D175); its holder makes and removes devices (auth's and the settings' locks) |
 | 14    | pinscreen            | what is drawn of the pairing codes                                                     |
 | 15    | leaves               | vibes.state, shaderlive.queue, mapper.state, masks.state, graphics.state, player.pid, ndi.ticket: a few fields each, never held over a call |
 
@@ -55,7 +56,7 @@ import threading
 
 ORDER = ("room.order", "vibes.work", "shaders.engine", "effects.engine", "mapper.apply", "masks.apply", "graphics.apply", "capture", "ndi",
          "transitions.holding", "player", "speed.hold", "transitions.io", "transitions.mark", "fader.stepping", "fader.lock", "shaderlive.cfg",
-         "pinscreen", "recovery", "vibes.state", "shaderlive.queue", "mapper.state", "masks.state", "graphics.state", "player.pid", "ndi.ticket")
+         "asks", "pinscreen", "recovery", "vibes.state", "shaderlive.queue", "mapper.state", "masks.state", "graphics.state", "player.pid", "ndi.ticket")
 LEAVES = ("vibes.state", "shaderlive.queue", "mapper.state", "masks.state", "graphics.state", "player.pid", "ndi.ticket")       # share the last place: none is held with another
 
 
