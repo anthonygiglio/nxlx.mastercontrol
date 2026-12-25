@@ -23,6 +23,7 @@ const CHECKS = [
   ['next-setup-basics-2', 'new panel Setup: Projectors, Presets, Users and access, Network, the back key, the way back from a classic visit'],
   ['next-setup-advanced', 'new panel Setup, Advanced: Output and effects, Audio and tempo, Shaders and Auto, the questions, the roles, every width'],
   ['next-setup-advanced-2', 'new panel Setup, Advanced: Inputs, Controllers and This node, the questions, the roles, every width'],
+  ['next-shader-upload', 'new panel shader uploads (D177): the note of what is taken, each file\'s result, a corrected and a refused one, both places, two widths'],
   ['next-setup-advanced-3', 'new panel Setup, Advanced: Mapping and graphics, Other nodes, the questions, the roles, every width'],
   ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
   ['next-release', 'new panel bars in the open area\'s colour, the primary button in every look, and an open page that loads a new release at a calm moment only'],

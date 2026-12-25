@@ -45,7 +45,8 @@ MAX_HEADER = 8 * 1024
 MAX_LEADING = 4 * 1024
 MAX_INPUTS = 24
 MAX_UPLOADS = 64
-UPLOAD_TEMP = r"\.upload-\d+-\d+"         # upload() writes here first: .upload-<process>-<thread>
+UPLOAD_TEMP = r"\.upload-\d+-\d+|\..+\.fs\.original\.tmp"     # upload() writes here first: .upload-<process>-<thread>,
+# and .<name>.original.tmp for the copy of a corrected file as it came (D177)
 MAX_TEXT = 200                # description, credit
 CARRIER_FPS = 30
 HEIGHTS = (360, 540, 720, 1080)         # every drawing height any board may use (a settings file may hold any of them)
@@ -554,7 +555,8 @@ def parse(source, kind=GENERATOR, passes=False):
         raise ShaderError("the text //! is not allowed anywhere in the file (the player reads it as a command)")
     # The comments before the header (credits, as a rule) are passed over here and go nowhere: `body` starts after
     # the header, so they never reach the player, and `line` below counts their lines, so the compiler's line numbers
-    # stay those of the file. The stored file is the upload's own bytes (Engine.upload), comments and all.
+    # stay those of the file. The stored file is the upload's own bytes (Engine.upload), comments and all,
+    # unless the node corrected it (correct(), D177): then only the code changed, and the text as it came is kept beside it.
     start = find_header(source)
     end = source.find("*/", start + 2)
     # in bytes, as the file's size and MAX_LEADING are: counted in characters, a header of 8,000 three-byte
@@ -784,6 +786,263 @@ def input_lines(parsed, values):
         else:
             lines.append("const vec2 %s = vec2(%s, %s);" % (name, _f(d[0]), _f(d[1])))
     return lines
+
+
+# ---- corrections on upload (D177) ------------------------------------------------------------------------------------
+# A file that works on desktop OpenGL (the ISF site, a Mac) can still be refused by the node's GPU, which speaks GLSL ES.
+# What can be fixed mechanically and safely is fixed in the uploaded text before it is stored; anything the rewrite
+# cannot be sure of leaves the file as it was. One correction so far: a global variable that is set from a value that
+# is not a constant expression ("float speed = TIME;"), which GLSL ES refuses. It is declared without the value and
+# set at the start of main, in the same order, before anything else main does. Desktop GL runs those initialisers
+# before main as well, so the picture is the same; on mpv's desktop GL it is better, as TIME is only set once the
+# player's own code runs.
+_LEX = re.compile(r"[ \t\n\x0b\x0c]+|//[^\n]*|/\*.*?\*/|0[xX][0-9a-fA-F]+[uU]?|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?[uUfF]?"
+                  r"|[A-Za-z_]\w*|.", re.S)
+_TYPES = frozenset("float int uint bool vec2 vec3 vec4 ivec2 ivec3 ivec4 uvec2 uvec3 uvec4 bvec2 bvec3 bvec4 mat2 mat3 mat4 "
+                   "mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4".split())
+# built-in functions whose value is a constant expression when their arguments are (GLSL ES 3.00, 4.3.3)
+_CONST_FUNCS = frozenset("radians degrees sin cos tan asin acos atan sinh cosh tanh asinh acosh atanh pow exp log exp2 log2 "
+                         "sqrt inversesqrt abs sign floor trunc round roundEven ceil fract mod min max clamp mix step smoothstep "
+                         "length distance dot cross normalize faceforward reflect refract matrixCompMult outerProduct transpose "
+                         "determinant inverse lessThan lessThanEqual greaterThan greaterThanEqual equal notEqual any all not".split())
+_QUALIFIERS = frozenset("highp mediump lowp invariant precise".split())
+_IO_WORDS = frozenset("const uniform in out inout attribute varying buffer shared layout struct".split())
+
+
+class _Unsure(Exception):
+    """The rewrite cannot be sure of this file: it is left as it was."""
+
+
+def _lex(text):
+    """[(text, start)] of the code tokens of `text` (comments and blank space left out) and [(directive, start, end)]."""
+    toks, i, n = [], 0, len(text)
+    line_blank = True
+    while i < n:
+        if text[i] == "#" and line_blank:
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            toks.append(("#", i, j, text[i:j]))
+            i = j
+            continue
+        m = _LEX.match(text, i)
+        t = m.group(0)
+        if t[0] in " \t\n\x0b\x0c":
+            if "\n" in t:
+                line_blank = True
+        elif t.startswith("/*"):
+            if "\n" in t:
+                line_blank = True       # the comment stands for a space and its line breaks, as parse() reads it
+        elif t.startswith("//"):
+            pass
+        else:
+            line_blank = False
+            toks.append((t, i, m.end(), None))
+        i = m.end()
+    return toks
+
+
+def _flat(text):
+    """An expression's text on one line: comments out, every run of blank space one space."""
+    return " ".join(strip_comments(text).split())
+
+
+def _split_top(toks, sep=","):
+    """`toks` cut at `sep` where no bracket is open."""
+    parts, cur, depth = [], [], 0
+    for t in toks:
+        if t[0] in "([{":
+            depth += 1
+        elif t[0] in ")]}":
+            depth -= 1
+        if t[0] == sep and depth == 0:
+            parts.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    parts.append(cur)
+    return parts
+
+
+def _constant(expr, consts, macros):
+    """True if every name in the expression is a constant one: literals, const globals, constructors and the built-in
+    functions above, and macros that are made of those."""
+    prev = None
+    for t in expr:
+        w = t[0]
+        if (w[0].isalpha() or w[0] == "_") and prev != ".":
+            if not (w in _TYPES or w in _CONST_FUNCS or w in ("true", "false") or w in consts or macros.get(w) is True):
+                return False
+        prev = w
+    return True
+
+
+def _macro(line, consts, macros):
+    """Note a #define: whether its value is a constant one (True) or not (False)."""
+    m = re.match(r"[ \t]*#[ \t]*define[ \t]+([A-Za-z_]\w*)(\([^)]*\))?(.*)", line)
+    if not m:
+        return
+    params = set(re.findall(r"[A-Za-z_]\w*", m.group(2) or ""))
+    body = [(t,) for t in re.findall(r"[A-Za-z_]\w*|\S", strip_comments(m.group(3)))]
+    if any(t[0] in _IO_WORDS for t in body):       # a macro that hides const, uniform and the like: not followed
+        raise _Unsure()
+    macros[m.group(1)] = _constant([t for t in body if t[0] not in params], consts, macros)
+    return m.group(1)
+
+
+def correct(source, log=None):
+    """(text, [what was corrected, in plain words]) for an ISF file's text that parse() has taken. With nothing to
+    correct, or anything the rewrite cannot be sure of, it is (source, []): the text exactly as it came. A fault in
+    the rewrite itself never costs the upload: the file is then taken as it came, and `log` is told."""
+    if not isinstance(source, str):
+        return source, []
+    try:
+        return _correct(source)
+    except (_Unsure, ShaderError):
+        return source, []
+    except Exception as e:          # a fault of this code, never of the file: say so, and keep the file as it came
+        if log:
+            log("nxlx-web: the correction of a shader file failed (%s: %s); the file is kept as it came" % (type(e).__name__, e))
+        return source, []
+
+
+def _correct(source):
+    text = source.lstrip("﻿").replace("\r\n", "\n").replace("\r", "\n")
+    start = find_header(text)
+    base = text.find("*/", start + 2) + 2
+    body = text[base:]
+    toks = _lex(body)
+    consts, macros, moved, late = set(), {}, [], set()
+    cond, main_open, i, n = 0, None, 0, len(toks)
+    stmt, stmt_cond, stmt_pp = [], 0, False
+    while i < n:
+        t = toks[i]
+        if t[3] is not None:            # a directive (a # that is not first on its line is a plain token)
+            d = re.match(r"[ \t]*#[ \t]*(\w*)", t[3]).group(1)
+            if d in ("if", "ifdef", "ifndef"):
+                cond += 1
+            elif d == "endif":
+                cond -= 1
+            elif d == "undef":
+                raise _Unsure()
+            elif d == "define":
+                named = _macro(t[3], consts, macros)
+                if moved and named:
+                    late.add(named)         # a macro made after a moved value could change what that text means
+            if stmt:
+                stmt_pp = True
+            i += 1
+            continue
+        if not stmt:
+            stmt_cond, stmt_pp = cond, False
+        if t[0] == "{":
+            words = [s[0] for s in stmt]
+            if "struct" in words:           # a struct's members: skipped, the statement goes on to its ;
+                depth = 0
+                while True:
+                    depth += {"{": 1, "}": -1}.get(toks[i][0], 0)
+                    i += 1
+                    if depth == 0:
+                        break
+                stmt.append(("struct-body", t[1], toks[i - 1][2], None))
+                continue
+            if words[:3] == ["void", "main", "("] and words[-1] == ")" and words[3:-1] in ([], ["void"]):
+                if main_open is not None or cond != 0:     # a main under a condition may not be the one compiled
+                    raise _Unsure()
+                main_open = t
+            depth = 0
+            while True:                     # a function's body
+                depth += {"{": 1, "}": -1}.get(toks[i][0], 0)
+                i += 1
+                if depth == 0:
+                    break
+            stmt = []
+            continue
+        if t[0] != ";":
+            stmt.append(t)
+            i += 1
+            continue
+        i += 1
+        s, stmt = stmt, []
+        words = [x[0] for x in s]
+        if not words or words[0] == "precision":
+            continue
+        has_init = any(p and any(x[0] == "=" for x in p) for p in _split_top(s))
+        if "const" in words:                # its names are constants for the values after it
+            for p in _split_top(s):
+                eq = next((k for k, x in enumerate(p) if x[0] == "="), len(p))
+                names = [x[0] for x in p[:eq] if x[0][0].isalpha() or x[0][0] == "_"]
+                if names:
+                    consts.add(names[-1])
+            continue
+        if not has_init:
+            continue
+        found = _declarators(s, macros)
+        if found is None:
+            raise _Unsure()             # a shape this rewrite does not know, with a value: not touched
+        for name, eq_tok, expr in found:
+            if _constant(expr, consts, macros):
+                continue
+            if stmt_cond or stmt_pp or main_open is not None or "struct-body" in words:
+                raise _Unsure()
+            moved.append((name, eq_tok[1], expr[-1][2]))
+    if not moved:
+        return source, []
+    if main_open is None or cond != 0:
+        raise _Unsure()
+    for name, a, b in moved:
+        if late & ({name} | set(re.findall(r"[A-Za-z_]\w*", strip_comments(body[a + 1:b])))):
+            raise _Unsure()
+    sets = " ".join("%s = %s;" % (name, _flat(body[a + 1:b])) for name, a, b in moved)
+    out, last = [], 0
+    for name, a, b in moved:
+        out.append(body[last:a].rstrip(" \t"))
+        out.append("\n" * body.count("\n", a, b))
+        last = b
+    cut = main_open[2]
+    out.append(body[last:cut])
+    out.append(" " + sets)
+    out.append(body[cut:])
+    fixed = text[:base] + "".join(out)
+    k = len(moved)
+    said = "%d %s set outside main now set at the start of main" % (k, "value" if k == 1 else "values")
+    return fixed, [said]
+
+
+def _declarators(s, macros=()):
+    """[(name, "=" token, value tokens)] of a global declaration "qualifiers type name[...] = value, name = value, ...",
+    or None if the statement has another shape."""
+    parts = _split_top(s)
+    first = parts[0]
+    k = 0
+    while k < len(first) and first[k][0] in _QUALIFIERS:
+        k += 1
+    if k >= len(first) or not (first[k][0][0].isalpha() or first[k][0][0] == "_") or first[k][0] in _IO_WORDS:
+        return None
+    if any(t[0] in macros for t in first[:k + 1]):     # a type or qualifier made by a macro: not read through
+        return None
+    k += 1
+    if k < len(first) and first[k][0] == "[":           # float[3] a = ...
+        j = next((j for j in range(k, len(first)) if first[j][0] == "]"), None)
+        if j is None or j == k + 1:
+            return None
+        k = j + 1
+    parts = [first[k:]] + parts[1:]
+    out = []
+    for p in parts:
+        if not p or not (p[0][0][0].isalpha() or p[0][0][0] == "_") or p[0][0] in _IO_WORDS or p[0][0] in _TYPES:
+            return None
+        name, j = p[0][0], 1
+        if j < len(p) and p[j][0] == "[":
+            close = next((c for c in range(j, len(p)) if p[c][0] == "]"), None)
+            if close is None or close == j + 1:         # an array of no stated size cannot be declared without its value
+                return None
+            j = close + 1
+        if j == len(p):
+            continue
+        if p[j][0] != "=" or j + 1 == len(p):
+            return None
+        out.append((name, p[j], p[j + 1:]))
+    return out
 
 
 def translate(parsed, size, values=None, hue=0.0, offset=0.0, desc="nxlx shader", today=None, speed=1.0, gain=1.0, anchor=None):
@@ -1827,11 +2086,19 @@ class Engine:
             raise ApiError(409, "%s is the name of a bundled shader; choose another name" % name)
         try:
             data = source.encode("utf-8")
-            self.check_upload(data)
+            parsed = self.check_upload(data)
         except UnicodeEncodeError:
             raise ApiError(422, "%s: the file is not plain text" % name)
         except ShaderError as e:
             raise ApiError(422, "%s: %s" % (name, e))
+        # What the GPU would refuse and can be fixed safely is fixed here (D177); the text as it came is kept beside it.
+        original, skipped = None, ""
+        fixed, corrected = correct(source, self.log)
+        if corrected:
+            try:
+                parsed, original, data = self.check_upload(fixed.encode("utf-8")), data, fixed.encode("utf-8")
+            except ShaderError as e:        # the corrected text is refused (too large, say): the file is kept as it came
+                corrected, skipped = [], "the corrected file would be refused (%s), so it is kept as it came" % e
         with self._lock:
             try:
                 os.makedirs(self.dir, mode=0o750, exist_ok=True)
@@ -1848,6 +2115,8 @@ class Engine:
             # a file hidden behind a bundled shader of the same name is not one of the owner's usable uploads
             if not exists and len([n for n in self._names(self.dir) if not self._bundled(n)]) >= MAX_UPLOADS:
                 raise ApiError(409, "at most %d uploaded shaders; delete one first" % MAX_UPLOADS)
+            if original is not None:        # the text as it came is on the disk before the corrected file is
+                self._keep_original(name, original)
             tmp = os.path.join(self.dir, ".upload-%d-%d" % (os.getpid(), threading.get_ident()))
             try:
                 try:
@@ -1874,7 +2143,41 @@ class Engine:
                     os.unlink(tmp)
                 except OSError:
                     pass
-        return {"name": name, "size": len(data)}
+            if original is None:            # an older copy of a file that now needed nothing goes
+                self._keep_original(name, None)
+        # What the upload's answer says of the file (D177): what was corrected, in plain words, the controls found,
+        # and when the GPU looks at it. No renderer can build a program without showing it, so that is at first play.
+        out = {"name": name, "size": len(data), "accepted": True, "corrected": list(corrected),
+               "controls": len(parsed["inputs"]), "gpu": "first play"}
+        if skipped:
+            out["not_corrected"] = skipped
+        return out
+
+    @staticmethod
+    def original_name(name):
+        """The file that keeps an upload's text as it came, when the node corrected it: a dot file, never listed."""
+        return ".%s.original" % name
+
+    def _keep_original(self, name, original):
+        """Keep the text as it came beside a corrected upload, or remove an older one when this upload needed nothing.
+        Under the lock. A failure here costs only the copy: the corrected file is stored."""
+        path = os.path.join(self.dir, self.original_name(name))
+        try:
+            if original is None:
+                if os.path.lexists(path):
+                    os.unlink(path)
+                return
+            tmp = path + ".tmp"
+            if os.path.lexists(tmp):
+                os.unlink(tmp)
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o640)
+            with os.fdopen(fd, "wb") as f:
+                f.write(original)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+        except OSError as e:
+            self.log("nxlx-web: the text as it came of %s was not kept: %s" % (name, e.strerror or e))
 
     def read(self, data, native=None):
         """A file's text, parsed as the kind this library holds; on the New renderer with its passes (D106 step c)."""
@@ -1883,12 +2186,13 @@ class Engine:
         return parse(data, passes=True) if native else parse(data)      # classic: the call it always was
 
     def check_upload(self, data):
-        """Raise ShaderError unless this file's text can be shown."""
+        """The parsed file; raises ShaderError unless this file's text can be shown."""
         parsed = self.read(data)
         if parsed.get("targets") or parsed.get("plan", [None]) != [None]:
             translate_native(parsed, (1280, 720))
         else:
             translate(parsed, (1280, 720))
+        return parsed
 
     def delete(self, sid):
         path, source = self._path(sid)
@@ -1903,6 +2207,8 @@ class Engine:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
+            if source != "drive":
+                self._keep_original(sid, None)
             if self.error and self.error["id"] == sid:      # a refusal of a file that is gone says nothing any more
                 self.error = None
             cfg = self.config()
@@ -1960,8 +2266,9 @@ class Engine:
         self._need()
         action = body.get("action")
         again = None
+        uploaded = None
         if action == "upload":
-            self.upload(body.get("name"), body.get("source"), body.get("replace", False))
+            uploaded = self.upload(body.get("name"), body.get("source"), body.get("replace", False))
             if body.get("replace"):
                 again = self.sources_again(body.get("name"))
         elif action == "delete":
@@ -1983,7 +2290,8 @@ class Engine:
             self._save(cfg)
         else:
             raise ApiError(400, "action must be upload, delete, vibes or config")
-        return self.with_sources(self.state(), again)
+        state = self.with_sources(self.state(), again)
+        return dict(state, uploaded=uploaded) if uploaded else state
 
     @staticmethod
     def with_sources(state, again):

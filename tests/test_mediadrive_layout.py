@@ -1103,7 +1103,8 @@ class ShaderNamesTest(Base):
             f.write(GOOD)
         with open(os.path.join(self.bind, "shaders", "fine.fs"), "w") as f:
             f.write(GOOD)
-        self.assertEqual(self.engine.upload("mine.fs", GOOD), {"name": "mine.fs", "size": len(GOOD)})
+        self.assertEqual(self.engine.upload("mine.fs", GOOD), {"name": "mine.fs", "size": len(GOOD), "accepted": True, "corrected": [],
+                                                          "controls": 1, "gpu": "first play"})     # the answer of D177 (GOOD has one input)
         with open(os.path.join(self.bind, "shaders", "mine.fs"), "w") as f:
             f.write(GOOD)
         body = self.call("GET", "/api/media", token=self.token)[1]
