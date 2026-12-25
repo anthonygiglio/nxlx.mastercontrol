@@ -129,7 +129,7 @@ Built once by `render()` and `chrome()` in `app.js`:
   (`#mv`, 0.25x to 2.00x, sent while dragging, at most every 80 ms; "1.00x · live" and held while a live source plays);
   Loop (on or off); Previous and Next (enabled only with a playlist of two or more); back 10 s and forward 10 s; Fade (the
   one fade button of D75: "Fade out", then "Fade in"; flashes while the picture goes down and while it is black from a
-  fade, or stands inverted with a dashed edge for reduced motion); Pause (Play while paused, and while nothing is loaded after a Stop, when it starts the last clip again from its start, read from the status's `loaded` and `replay`; with nothing on the screen and nothing to play again it cannot be pressed; it was Freeze until 2026-11-11). What it plays again is the last play of Source 1, whoever started it (a pad, the schedule, autostart); a clip deleted since is refused again each time until another is played. Stop; Blackout (Show
+  fade, or stands inverted with a dashed edge for reduced motion); Pause (Play while paused, and while nothing is loaded after a Stop, when it starts the last clip again from its start, read from the status's `loaded` and `replay`; with nothing on the screen and nothing to play again it cannot be pressed; it was Freeze until 2026-11-11). Pause holds Source 1 still, a clip and a shader alike: a shader's time stands on the New renderer as on classic, an effect over it stands too, and Play goes on from where it stood (D175). Every new start on Source 1 plays, never paused: a pad, the Shaders page, Auto's next shader, a list, a clip. What it plays again is the last play of Source 1, whoever started it (a pad, the schedule, autostart); a clip deleted since is refused again each time until another is played. Stop; Blackout (Show
   while on, flashing). All go to `POST /api/control` except Fade (`/api/fade`) and Blackout (`/api/blackout`). Enabled
   for Operator and up; a Guest with open controls gets Previous, Next, Stop and Blackout only; a watching device gets
   none. The strip is built once and kept across redraws, so a finger on a slider is never cut off.
@@ -1218,7 +1218,7 @@ Setup:
   `stop`; it ends what plays and leaves the FX slots as they are, the same FX, values and order, so the next thing
   played comes up with them, D165; MIDI, OSC, DMX and the classic panel's Stop do the same, while a schedule entry,
   a room scene and a factory reset send `{"action": "stop", "fx": "off"}`, which takes the FX off too), Pause or Play (`#nxpause`; `pause`, with the words and the disabled state of
-  this panel's `#freeze`), Fade
+  this panel's `#freeze`; what it holds and what clears it: D175), Fade
   out or Fade in, 2 s (`#nxfade`; `POST /api/fade`, D75), Blackout (`#nxblack`, held; `POST /api/blackout`; pressed
   and "ON" while it is on). A tap on a hold button says "Hold Stop to stop." or the like in the status line. Operator
   and up have all four; a Guest with open controls Stop and Blackout; a watching device none.

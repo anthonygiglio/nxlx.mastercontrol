@@ -363,6 +363,8 @@ typedef struct {
     double time, last_run, last_frame, last_build;
     long frames, seen_values;
     int dirty;                          // values moved since the last run
+    int held;                           // its picture stood (paused) at its last turn: its TIME stood
+    double ahead;                       // what its TIME moved on since the picture it last drew
     int rebuild;                        // a program with constants: its values moved since it was built
     FxValue val[FX_MAX_INPUTS];         // this frame's copy
     float ctl[FXC_N];
@@ -1022,19 +1024,49 @@ static void sync_values(FxGL *f, FxSlot *sl, int s, int k, double now)
         f->dirty = 1;
         f->rebuild = f->constants;
     }
-    if (reset) f->time = f->ctl[FXC_OFFSET];
+    if (reset) {
+        f->time = f->ctl[FXC_OFFSET];
+        f->ahead = 0;
+    }
     if (f->rebuild) fx_rebuild(f, sl, s, k, now);
 }
 
 // A generator's turn (render thread, once a frame): its clock moves, and it draws when it is due, at most fx_fps a second.
 // Returns 1 when it drew a new picture. A run that is late is counted as drops (source 1's go to the property's total too).
-static int generator_turn(FxGL *f, FxSlot *sl, int s, double now)
+// `paused`: its source is paused (D175). Its TIME and FRAMEINDEX then stand and its picture is the last one drawn; a value
+// that moved draws that frame once more with the new value, at the same TIME and frame (at most at the cap), so a change
+// is seen at once, as D115 does for an effect over a paused clip on classic. A generator that has not drawn yet draws its
+// first frame all the same (never a black that lasts until Play). On Play the clock goes on from where it stood: the
+// first run after it is due at once, with one period's TIMEDELTA, and the time it stood counts as no drops.
+static int generator_turn(FxGL *f, FxSlot *sl, int s, int paused, double now)
 {
     double period = 1.0 / app.fx_fps, slack = app.out_hz > 0 ? 0.25 / app.out_hz : 0.004;
     double dt = f->last_frame > 0 ? now - f->last_frame : 0;
     if (dt > FX_DT_MAX) dt = FX_DT_MAX;
     f->last_frame = now;
+    if (paused && f->last_run > 0) {
+        if (!f->held) {
+            f->time -= f->ahead;        // the TIME of the picture on the screen, not of the frames turned since it
+            f->ahead = 0;
+        }
+        f->held = 1;
+        if (!f->dirty || now - f->last_run < period - slack) return 0;
+        if (f->frames > 0) f->frames--; // the same frame drawn again: its FRAMEINDEX, which fx_draw counts on by one
+        fx_draw(f, 0, 0);
+        f->last_run = now;
+        f->dirty = 0;
+        pthread_mutex_lock(&app.lock);
+        sl->runs++;
+        sl->time = f->time;
+        pthread_mutex_unlock(&app.lock);
+        return 1;
+    }
+    if (f->held) {
+        f->held = 0;
+        if (f->last_run > 0) f->last_run = now - period;
+    }
     f->time += dt * f->ctl[FXC_SPEED];
+    f->ahead += dt * f->ctl[FXC_SPEED];
     double since = now - f->last_run;
     // a value that moved waits for the next run (the review of #167: at 48 sets a second it ran 48.5 times)
     if (!(f->last_run <= 0 || since >= period - slack)) return 0;
@@ -1047,6 +1079,7 @@ static int generator_turn(FxGL *f, FxSlot *sl, int s, double now)
     }
     fx_draw(f, 0, f->last_run > 0 ? since * f->ctl[FXC_SPEED] : 0);
     f->last_run = now;
+    f->ahead = 0;
     f->dirty = 0;
     pthread_mutex_lock(&app.lock);
     sl->runs++;
@@ -1064,7 +1097,8 @@ GLuint fx_layer_picture(int layer, double now, int *ran)
     if (!f->on) return 0;
     FxSlot *sl = &app.gen[layer];
     sync_values(f, sl, 0, 0, now);
-    *ran = generator_turn(f, sl, 0, now);
+    // the layer's own pause (Source 1's Play/Pause reaches the front layer; an outgoing layer keeps the one it had)
+    *ran = generator_turn(f, sl, 0, __atomic_load_n(&app.paused[layer], __ATOMIC_ACQUIRE), now);
     return f->tex;
 }
 
@@ -1084,21 +1118,32 @@ GLuint fx_source(int s, GLuint picture, int fresh, int paused, double now)
     double period = 1.0 / app.fx_fps, slack = app.out_hz > 0 ? 0.25 / app.out_hz : 0.004;
     GLuint pic = picture;
     int new_pic = fresh;
-    int gen_on = s == 0 ? (gen[0].on || gen[1].on) : slots[0].on;
     if (s > 0 && slots[0].on) {
-        if (generator_turn(&slots[0], &app.fx[s][0], s, now)) new_pic = 1;
+        // a generator of sources 2 to N runs on whatever source 1 does: Play/Pause is source 1's alone
+        if (generator_turn(&slots[0], &app.fx[s][0], s, 0, now)) new_pic = 1;
         pic = slots[0].tex;
     }
-    // over a clip that stands still, an effect's TIME stands still too (as it did on classic, counted from the clip's
-    // frames); over a generator it runs with the clock
-    int still = paused && !gen_on;
+    // over a picture that stands still, an effect's TIME stands still too (as it did on classic, counted from the clip's
+    // frames): on source 1 a paused clip or a paused generator (D175, its TIME stands as well); on sources 2 to N a paused
+    // clip, while a generator there runs with the clock
+    int still = s == 0 ? paused : paused && !slots[0].on;
     for (int k = 1; k < FX_SLOTS; k++) {
         FxGL *eff = &slots[k];
         if (!eff->on) continue;
         double dt = eff->last_frame > 0 ? now - eff->last_frame : 0;
         if (dt > FX_DT_MAX) dt = FX_DT_MAX;
         eff->last_frame = now;
-        if (!still) eff->time += dt * eff->ctl[FXC_SPEED];
+        if (still) {
+            if (!eff->held) {
+                eff->time -= eff->ahead;        // the TIME of its picture on the screen, as a generator's (D175)
+                eff->ahead = 0;
+                eff->held = 1;
+            }
+        } else {
+            eff->held = 0;
+            eff->time += dt * eff->ctl[FXC_SPEED];
+            eff->ahead += dt * eff->ctl[FXC_SPEED];
+        }
         if (eff->ctl[FXC_AMOUNT] <= 0.0f) {
             eff->out = pic;                     // amount 0: the picture as it is, and nothing drawn
         } else {
@@ -1111,6 +1156,7 @@ GLuint fx_source(int s, GLuint picture, int fresh, int paused, double now)
                 fx_draw(eff, pic, eff->last_run > 0 ? since * eff->ctl[FXC_SPEED] : 0);
                 eff->last_in = pic;
                 eff->last_run = now;
+                eff->ahead = 0;
                 eff->dirty = 0;
                 eff->out = eff->tex;
                 new_pic = 1;                    // the next effect in the chain reads a new picture
