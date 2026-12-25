@@ -1568,8 +1568,8 @@ class VibesTest(Base):
         self.assertEqual(levels[:20], sorted(levels[:20], reverse=True))
         self.assertEqual(levels[20:], sorted(levels[20:]))
         self.assertEqual((levels[0], levels[19], levels[20], levels[39]), (242, 0, 13, 255))
-        self.assertEqual([e for e in self.events if e[0] != "sleep"], [])  # the panel's Fader is never touched (see the review)
-        self.assertAlmostEqual(sum(e[1] for e in self.events), 2.0)
+        self.assertEqual([e for e in self.events if e[0] != "sleep"], [("cancel",)])  # no ramp of the Fader; the dip takes it once
+        self.assertAlmostEqual(sum(e[1] for e in self.events if e[0] == "sleep"), 2.0)
         dark = [c[0] for c in self.player.calls].index("play_source")
         self.assertEqual(self.player.calls[dark - 1], ("opacity", 0))  # the change happens in the dark
         self.assertEqual(self.vibes.status()["rounds"], 2)
@@ -1726,8 +1726,8 @@ class VibesTest(Base):
         self.assertEqual(levels[:20], sorted(levels[:20], reverse=True))
         self.assertEqual(levels[20:], sorted(levels[20:]))
         self.assertEqual((levels[0], levels[19], levels[20], levels[39]), (242, 0, 13, 255))
-        self.assertEqual([e for e in self.events if e[0] != "sleep"], [])  # the panel's Fader is never touched (see the review)
-        self.assertAlmostEqual(sum(e[1] for e in self.events), 2.0)
+        self.assertEqual([e for e in self.events if e[0] != "sleep"], [("cancel",)])  # no ramp of the Fader; the dip takes it once
+        self.assertAlmostEqual(sum(e[1] for e in self.events if e[0] == "sleep"), 2.0)
 
     def test_an_operators_fade_out_is_not_undone_by_the_next_change(self):
         """The change dipped from 100 and faded back up: a picture the operator had faded out flashed up from black."""
@@ -1991,7 +1991,9 @@ class RealFaderTest(Base):
         self.assertEqual((self.player.path, self.vibes.running), (self.api._pattern_url(), False))
         self.assertTrue(self.api.is_test_pattern(self.player.path))
 
-    def test_vibes_never_calls_the_panels_fader(self):
+    def test_vibes_never_ramps_the_panels_fader_and_takes_it_once_a_dip(self):
+        # its own steps, never a ramp of the Fader; the dip takes the Fader at its start, so the level it leaves is
+        # its own to answer for (seed 4242 round 40 of the stress test)
         used = []
         self.api.fader.ramp = lambda *a, **k: used.append("ramp")
         self.api.fader.cancel = lambda: used.append("cancel")
@@ -2001,7 +2003,7 @@ class RealFaderTest(Base):
             self.assertTrue(self.vibes.tick())
             self.now[0] += 180
         self.vibes.stop()
-        self.assertEqual(used, [])
+        self.assertEqual(used, ["cancel"] * 3)
 
 
 class GpuStepTest(unittest.TestCase):

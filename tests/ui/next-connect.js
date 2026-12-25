@@ -19,7 +19,7 @@ const assert = require('assert');
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const FRAMES = [[390, 844], [852, 393], [820, 1180], [1440, 900]];
-const CONTROLS = ['#nxcode', '#nxdevname', '#nxconnectgo', '#nxconnectmsg', '#nxlockedopen'];
+const CONTROLS = ['#nxcode', '#nxdevname', '#nxconnectgo', '#nxconnectmsg', '#nxcaskbox', '#nxlockedopen'];
 
 async function check({ browser, base, cookies, pin }) {
   assert(/^[0-9]{6}$/.test(pin || ''), 'the harness PIN has 6 digits (D174)');
@@ -65,7 +65,7 @@ async function check({ browser, base, cookies, pin }) {
       assert.strictEqual(await pg.textContent('#nxcodehint'), 'The 6 digit code on the node\'s screen, or one an Owner shows you.');
       assert.strictEqual(await pg.inputValue('#nxdevname'), 'Device', at + 'a browser that says nothing of itself is a Device');
       assert.strictEqual(await pg.textContent('#nxconnectgo'), 'Connect');
-      assert.strictEqual(await pg.locator('#nxconnect button').count(), 2, at + 'Connect and Locked out? are the only buttons (no Ask to join)');
+      assert.strictEqual(await pg.locator('#nxcform button').count(), 3, at + 'Connect, Ask to join and Locked out? are the only buttons of the form (D176)');
       assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'nothing is wider than the window');
       // the bottom safe area (the home indicator, Safari's own bar): the last row stays above it when scrolled down
       await pg.evaluate(() => document.documentElement.style.setProperty('--nx-sa-b', '34px'));

@@ -1180,6 +1180,43 @@ class FactoryResetTest(Base):
         self.assertEqual(helper.asked, [{"cmd": "clear_update_backups"}])           # exactly this one request, no name or path
         self.assertEqual(out["problems"], [])
 
+    def test_a_reset_ends_every_request_to_join_and_ask_to_join_is_off_after_it(self):
+        """Ask to join (D176): no request outlives the reset, a device let in and not yet collected is removed, and the
+        switch is back to its default, off."""
+        asks = self.api.asks
+        asks.set_enabled(True)
+        waiting, _ = asks.ask("waiting phone", "", "192.168.1.70", False)
+        let_in, _ = asks.ask("let-in phone", "", "192.168.1.71", False)
+        ident = [r["id"] for r in asks.for_owners()["open"] if r["name"] == "let-in phone"][0]
+        made = asks.answer(ident, "live", self.full_dev)["device"]
+        st, out = self.reset(confirm="factory-reset", media="keep")
+        self.assertEqual(st, 200, out)
+        self.assertEqual(asks.for_owners()["open"], [])
+        self.assertEqual(asks.wait(waiting, False)["state"], "reset")
+        out = asks.wait(let_in, False)
+        self.assertEqual(out["state"], "reset")
+        self.assertNotIn("token", out)
+        self.assertIsNone(self.api.auth.device(made["id"]))
+        self.assertFalse(asks.enabled(), "off after a reset")
+
+    def test_a_request_made_while_the_reset_runs_does_not_outlive_it(self):
+        """Ask to join (D176): a request made between the reset's first clear and the wipe is ended after the wipe."""
+        asks, made = self.api.asks, []
+        real = self.care._wipe_access
+        def gap():                                             # (switched on and asked just before the settings go)
+            asks.set_enabled(True)
+            made.append(asks.ask("gap phone", "", "192.168.1.72", False)[0])
+            return real()
+        self.care._wipe_access = gap
+        try:
+            st, out = self.reset(confirm="factory-reset", media="keep")
+        finally:
+            del self.care._wipe_access
+        self.assertEqual(st, 200, out)
+        self.assertEqual(len(made), 1)
+        self.assertEqual(asks.wait(made[0], False)["state"], "reset")
+        self.assertFalse(asks.enabled())
+
     def test_a_reset_takes_the_fx_off_and_says_what_it_could_not(self):
         """Stop leaves the FX on (D165), so the reset takes them off itself, and a failure is in its problems."""
         real, called = self.api.fx_off, []
