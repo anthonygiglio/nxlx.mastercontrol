@@ -110,18 +110,70 @@
     line.__src = src || null;
     if (!t) { if (s) line.textContent = ''; }        // (an empty line holds nothing, so :empty still finds it)
     else {
-      if (!s || s.nodeType !== 1 || line.childNodes.length !== 1) { line.textContent = ''; s = line.appendChild(el('span', 'nx-said')); }
+      // an upload's answer of several files is a button in the line's own room: a tap, Enter or Space shows the next (D177)
+      var tag = src && src.list && src.list.length > 1 ? 'BUTTON' : 'SPAN';
+      if (!s || s.nodeType !== 1 || s.tagName !== tag || line.childNodes.length !== 1) {
+        line.textContent = '';
+        s = line.appendChild(tag === 'BUTTON' ? el('button', 'nx-said', null, { type: 'button' }) : el('span', 'nx-said'));
+      }
       if (fresh) s.textContent = t; else setText(s, t);
     }
-    if (line.title !== t) line.title = t;
-    if (fresh && isErr && t) {
+    // an upload's answer (src.keep, D177) is laid whole like an error, each time a tap shows another of its lines
+    var lay = isErr || (!!src && !!src.keep), turned = !!src && !!src.keep && line.__shown !== t;
+    line.__shown = t;
+    var title = src && src.list ? src.list.join(' ') : t;
+    if (line.title !== title) line.title = title;
+    if ((fresh || turned) && lay && t) {
       line.__until = Date.now() + WHOLE_MS;
       clearTimeout(line.__timer);
       line.__timer = setTimeout(function () { if (line.__src === src) line.classList.remove('nx-laid'); }, WHOLE_MS);
     }
-    var whole = !!src && isErr && t && Date.now() < (line.__until || 0);
+    var whole = !!src && lay && t && Date.now() < (line.__until || 0);
     var c = cls + (isErr && t ? ' nx-err' : '') + (whole ? ' nx-laid' : '');
     if (line.className !== c) line.className = c;
+  }
+
+  // ---- an ISF upload: what a place takes, and what the node did with each file (D177) ----
+  // The words of a line: [text, isErr], or an upload's answer, whose `list` holds the count and then each file's
+  // result; `at` is the one shown (a tap on the line shows the next, saidNext) and `bad` says which are refusals.
+  function saidText(w) { return !w ? '' : w.list ? w.list[w.at] : w[0]; }
+  function saidBad(w) { return !!w && (w.list ? !!w.bad[w.at] : !!w[1]); }
+  function saidNext(w, draw) {
+    if (!w || !w.list || w.list.length < 2) return;
+    w.at = (w.at + 1) % w.list.length;
+    draw();
+  }
+  // What an upload place takes, from the node's own limits (never numbers of the panel's): the kind of file, its
+  // size and the places left. '' until the node has said.
+  function isfNote(d, kind) {
+    var lim = d && !d.why && d.limits;
+    if (!lim || !lim.bytes) return '';
+    var mine = (d.shaders || d.effects || []).filter(function (x) { return x && x.source === 'uploaded'; }).length;
+    return 'ISF ' + kind + ' .fs, up to ' + Math.round(lim.bytes / 1024) + ' KB' +
+      (lim.uploads ? ', ' + Math.max(0, lim.uploads - mine) + ' of ' + lim.uploads + ' places left' : '') + '.';
+  }
+  // One file's result: [text, refused]. Added, with what the node corrected and the controls it found, and when the
+  // GPU looks at it; or the file's name and the reason it was refused.
+  function isfResult(name, up, why) {
+    var n = String(name).replace(/\.fs$/i, '');
+    if (why) return [n + ': ' + why, true];
+    var c = up && Array.isArray(up.corrected) ? up.corrected : [], k = up && typeof up.controls === 'number' ? up.controls : -1;
+    return ['Added ' + n + '.' + (c.length ? ' Corrected: ' + c.join('; ') + '.' : '') +
+      (k > 0 ? ' ' + plural(k, 'control') + '.' : k === 0 ? ' No controls.' : '') +
+      (up && up.not_corrected ? ' Not corrected: ' + up.not_corrected + '.' : '') +
+      (up && up.gpu === 'first play' ? ' Checked when first played.' : ''), false];
+  }
+  // The answer of one upload of several files, one after another: the count first, then every file's result.
+  function isfWords(results) {
+    var bad = results.filter(function (r) { return r[1]; }).length, list = results.map(function (r) { return r[0]; });
+    var flags = results.map(function (r) { return r[1]; });
+    if (results.length > 1) {
+      list.unshift((results.length - bad) + ' of ' + results.length + ' added' + (bad ? ', ' + bad + ' refused' : '') + '. Tap here to read each.');
+      flags.unshift(bad > 0);
+    }
+    var w = [list[0], flags[0]];
+    w.list = list; w.bad = flags; w.at = 0; w.keep = true;
+    return w;
   }
 
   // ---- the node -------------------------------------------------------------
@@ -2908,6 +2960,17 @@
   function libSay(text, isErr) {
     putLine($('nxlibmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
   }
+  // An upload's answer on the line under Add (D177); the note of what is taken when nothing else is said there
+  function libWords() {
+    var w = L.said, line = $('nxlibmsg');
+    if (w) { putLine(line, 'nx-padmsg', saidText(w), saidBad(w), w); return; }
+    var note = L.kind === 'shaders' && !L.adding ? isfNote(L.shaders && L.shaders.ok ? L.shaders.data : null, 'generator') : '';
+    // the note stands only where nothing else is said: a word of an Add stays until the next Add
+    if (line.textContent && line.textContent !== line.__note) return;
+    line.__note = note;
+    putLine(line, 'nx-padmsg', note, false, null);
+  }
+  $('nxlibmsg').addEventListener('click', function () { saidNext(L.said, libWords); });
   function libBar(part) { $('nxlibbar').style.width = (Math.round(Math.max(0, Math.min(1, part)) * 1000) / 10) + '%'; }
 
   // Every list at once, so a kind is drawn at once when it is chosen. NDI is read only by those the node lets read it.
@@ -3008,6 +3071,7 @@
     add.classList.toggle('nx-off', k === 'inputs');     // (Inputs adds nothing: its room is kept, so Refresh stays where it is)
     add.disabled = L.adding || k === 'inputs';
     setText(add, L.adding ? 'Adding...' : ADD_WORDS[k]);
+    libWords();
     var sl = storeLine();
     setText($('nxstorename'), sl[0]);
     setText($('nxstoreline'), sl[1]);
@@ -3036,6 +3100,7 @@
     var b = e.target.closest ? e.target.closest('button[data-k]') : null;
     if (!b) return;
     L.kind = b.getAttribute('data-k');
+    if (L.said) { L.said = null; libSay(''); }       // an Add's answer of shaders is not said under another kind
     drawLib();
   });
   $('nxlibrefresh').addEventListener('click', function () { libLoad('Library read again.'); loadPads(); });
@@ -3087,6 +3152,7 @@
         libSay('Adding ' + file.name + '...');
         api('POST', '/api/shaders', { action: 'upload', name: file.name, source: String(reader.result) }).then(function (r) {
           var why = String(r.data.error || 'refused');
+          if (r.ok) L.up = r.data.uploaded || null;
           resolve(r.ok ? null : why.indexOf(file.name + ': ') === 0 ? why.slice(file.name.length + 2) : why);
         });
       };
@@ -3097,14 +3163,24 @@
   function libAdd(files, kind) {
     L.adding = true;
     drawLib();
-    var added = 0, failed = [];
+    var added = 0, failed = [], results = [];
+    L.said = null;
     files.reduce(function (chain, file) {
-      return chain.then(function () { return kind === 'shaders' ? addShader(file) : addFile(file); }).then(function (why) {
+      return chain.then(function () { L.up = null; return kind === 'shaders' ? addShader(file) : addFile(file); }).then(function (why) {
         if (why) failed.push(file.name + ': ' + why); else added++;
+        results.push(isfResult(file.name, L.up, why));
       });
     }, Promise.resolve()).then(function () {
       L.adding = false;
       libBar(0);
+      if (kind === 'shaders') {         // each file's result, as Setup > Shaders and Auto says it (D177)
+        var words = L.said = isfWords(results);
+        libWords();
+        say(words.list.join(' '), words[1]);
+        drawLib();
+        libLoad();
+        return;
+      }
       // several files: how many were added and how many failed, with the first reason, on the one kept line
       var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.')
         : added + ' of ' + files.length + ' added' + (failed.length ? ', ' + failed.length + ' failed. ' + failed[0] : '.');
@@ -3502,7 +3578,7 @@
   // page's own (timed) goes after the same while; redraw: what draws the line again (Control's, unless given)
   function keepSaid(store, k, words, redraw) {
     store[k] = words;
-    if (words && (!words[1] || words.timed)) setTimeout(function () { if (store[k] === words) { store[k] = null; (redraw || drawCtl)(); } }, SAID_MS);
+    if (words && !words.keep && (!words[1] || words.timed)) setTimeout(function () { if (store[k] === words) { store[k] = null; (redraw || drawCtl)(); } }, SAID_MS);
   }
   function timed(words) { words.timed = true; return words; }
   // A refusal for this device's role (it watches, the room is locked, remote support): still() says the reason as it
@@ -3959,7 +4035,7 @@
     var line = $(id);
     if (!line) return;
     var answer = !!words && ((T.sheet && T.sheet.said === words) || Object.keys(T.said).some(function (k) { return T.said[k] === words; }));
-    putLine(line, 'nx-padmsg', words ? words[0] : '', words && words[1], answer ? words : null);
+    putLine(line, 'nx-padmsg', saidText(words), saidBad(words), answer ? words : null);
   }
   // quiet: a read the page can do without (the node's zone on System), whose failure is not said
   function setRead(key, path, got, quiet) {
@@ -6131,7 +6207,8 @@
   }
   function drawOutput() {
     var pl = (S.status && S.status.player) || {};
-    setLine('nxoutmsg', T.said.out || null);
+    var fxNote = isfNote(T.fx, 'filter');
+    setLine('nxoutmsg', T.said.out || (fxNote ? [fxNote] : null));
     var rows = PIC.map(picSlider);
     [['flip_h', 'Flip left-right'], ['flip_v', 'Flip upside down']].forEach(function (f) {
       var on = !!picValue(f[0], false);
@@ -6194,8 +6271,9 @@
     if (!files.length || T.busy[busy]) return;
     T.busy[busy] = true;
     drawSetup();
-    var added = 0, failed = [];
+    var results = [];
     files.reduce(function (chain, file) {
+      var up = null;
       return chain.then(function () {
         return new Promise(function (resolve) {
           if (limit && file.size > limit) { resolve('larger than ' + Math.round(limit / 1024) + ' KB'); return; }
@@ -6204,20 +6282,19 @@
             setSaid(line, ['Adding ' + file.name + '...']);
             api('POST', path, { action: 'upload', name: file.name, source: String(reader.result) }, SET_POST_MS).then(function (r) {
               var why = String(r.data.error || 'refused');
-              if (r.ok) done(r.data);
+              if (r.ok) { up = r.data.uploaded || null; done(r.data); }
               resolve(r.ok ? null : why.indexOf(file.name + ': ') === 0 ? why.slice(file.name.length + 2) : why);
             });
           };
           reader.onerror = function () { resolve('the file could not be read'); };
           reader.readAsText(file);
         });
-      }).then(function (why) { if (why) failed.push(file.name + ': ' + why); else added++; });
+      }).then(function (why) { results.push(isfResult(file.name, up, why)); });
     }, Promise.resolve()).then(function () {
       delete T.busy[busy];
-      var text = files.length === 1 ? (failed.length ? failed[0] : files[0].name + ' added.')
-        : added + ' of ' + files.length + ' added' + (failed.length ? ', ' + failed.length + ' failed. ' + failed[0] : '.');
-      setSaid(line, [text, failed.length > 0]);
-      say(text, failed.length > 0);
+      var words = isfWords(results);
+      setSaid(line, words);
+      say(words.list.join(' '), words[1]);
       setLoad(true);
     });
   }
@@ -6428,7 +6505,7 @@
     naMark(add, off);
     add.disabled = !off && (!ok || !!T.busy.shfadd);
     add.classList.toggle('nx-busy', !!T.busy.shfadd);
-    setLine('nxshfmsg', T.said.shf || (!d ? ['Reading the shaders...'] : d.why ? [d.why, true] : off ? [off, true] : null));
+    setLine('nxshfmsg', T.said.shf || (!d ? ['Reading the shaders...'] : d.why ? [d.why, true] : off ? [off, true] : isfNote(d, 'generator') ? [isfNote(d, 'generator')] : null));
     var all = ok ? d.shaders || [] : [], mine = all.filter(function (x) { return x && x.source === 'uploaded'; });
     var files = [actRow({ key: 'shf-count', name: 'Shaders', line: ok && !off ? plural(all.length, 'shader') + ' · ' + mine.length + ' added' : off })];
     var guard = cfg.guard !== false;
@@ -6460,6 +6537,8 @@
           no: 'The flash limit stays on.', from: 'nxshfflashbtn', line: 'shf' }, function () { shfConfig({ faster: true }, 'shfflash', 'The flash limit is off.'); });
       } }] })]);
   }
+  $('nxshfmsg').addEventListener('click', function () { saidNext(T.said.shf, drawSetup); });
+  $('nxoutmsg').addEventListener('click', function () { saidNext(T.said.out, drawSetup); });
   $('nxshfadd').addEventListener('click', function () { if (pgNa('shf', shfWhy(''))) return; if (!T.busy.shfadd) $('nxshffile').click(); });
   $('nxshffile').addEventListener('change', function () {
     advUpload(this, 'shfadd', 'shf', '/api/shaders', T.shd && T.shd.limits ? T.shd.limits.bytes : 0, function (d) { T.shd = d; });

@@ -950,7 +950,13 @@ Setup:
   one, from `thumb` of each file of `GET /api/media`, D166; a picture made after the list was read shows at the next read). The lists are read when the tab is opened and at Refresh: `GET /api/media` (Clips and Stills, a still
   being a picture file), `GET /api/shaders`, `GET /api/inputs` (capture devices) and, for an Operator and an Owner,
   `GET /api/ndi`. Add sends each chosen file in turn: clips and stills to `POST /api/media/upload?name=`, shaders as
-  `POST /api/shaders {action: upload}`. Operator and up; a Guest has Refresh only.
+  `POST /api/shaders {action: upload}`. Operator and up; a Guest has Refresh only. Under Shaders, before anything is
+  chosen, the line under Add says what is taken, from the node's `limits` ("ISF generator .fs, up to 32 KB, 61 of 64
+  places left."). After an Add of shaders the same line says each file's result from the answer's `uploaded` (D177):
+  "Added Fractal 17. 2 controls. Checked when first played.", what the node corrected ("Corrected: 2 values set outside
+  main now set at the start of main."), or the file's name and the reason it was refused. Several files: the count
+  first ("2 of 3 added, 1 refused. Tap here to read each."), then the line's text is a button (in the same room) and a tap, Enter or Space shows each file in turn; the line's
+  title holds them all, and a long one is laid whole over what is under it for a while, as an error is. Nothing moves.
 - **An item of the Library** (`#nxitem`, a dialog over the whole panel from the top; Close, Escape): the name and its
   kind, then Play now (`#nxitemplay`; `POST /api/play {file}`, `{ndi}` or `{capture: {device, mode}}` with the picture
   size from `#nxitemmode`, or `POST /api/shaders/play {id}`), Add to a pad (`#nxitembank`, `#nxitempad`, a menu each, the
@@ -1123,7 +1129,8 @@ Setup:
     tap puts one back), Flip left-right, Flip upside down, Rotate (0, 90, 180, 270), Test pattern (`POST
     /api/testpattern`; on over something loaded asked in place, as it stops it), Reset picture (opacity, size,
     position, flip, rotate and the playback speed) asked in place. FX files: Add an FX file at the top of the page (`POST
-    /api/effects/library` `upload`, one file after the other, the node's size limit), the count of bundled and added
+    /api/effects/library` `upload`, one file after the other, the node's size limit; the page's line says what is taken
+    and each file's result as Shaders and Auto does, D177), the count of bundled and added
     FX, and each added file with Remove asked in place (`delete`); FX are put on from Play, FX. Output, the Owner's
     (`GET` and `POST /api/output`, `POST /api/output/av`, D128): the connector from a menu with Use asked in place (the
     node restarts the player at once, which reads it at its start), the AV output of a
@@ -1141,7 +1148,8 @@ Setup:
     the source while listening to another, and To render nodes or To state targets on. Tempo: the node's clock with Tap (`POST /api/tempo/tap`, not through remote
     support) and Ableton Link (`POST /api/tempo/link`, the Owner's; through remote support off only). The shader input
     the sound moves stays on Play, Controls.
-  - **Shaders and Auto** (`#nxpg-shaders`): Add a shader file at the top (`POST /api/shaders` `upload`), the count,
+  - **Shaders and Auto** (`#nxpg-shaders`): Add a shader file at the top (`POST /api/shaders` `upload`; the line under
+    it says what is taken and then each file's result, as the Library's Add does, D177), the count,
     Skip heavy ones (`config` `guard`); Auto: Vary each round (`vary`) and Each shader stays (`dwell`, a menu within the
     node's limits); Flash limit: Turn off, the Owner's here (the node also takes it from an Operator), asked in place
     with the warning about photosensitive epilepsy; Turn on at once, an Operator's too. With shaders off on the node the controls are greyed
