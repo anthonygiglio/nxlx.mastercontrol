@@ -75,6 +75,12 @@ async function check(o) {
       assert.deepStrictEqual(seen.slice(0, 3), RESULTS, 'each file\'s result in turn');
       assert(/^nxup-bad: not an ISF file/.test(seen[3]), 'the refusal names the file and the reason: ' + seen[3]);
       assert.strictEqual(seen[4], RESULTS[0], 'and back to the count');
+      // the same from the keyboard: the line's text is a button, Enter and Space show the next
+      await page.focus('#' + id + ' > button.nx-said');
+      await page.keyboard.press('Enter');
+      assert.strictEqual((await page.evaluate(line, id))[0], RESULTS[1], 'Enter shows the next');
+      await page.keyboard.press('Space');
+      assert.strictEqual((await page.evaluate(line, id))[0], RESULTS[2], 'and Space');
       const l = await page.evaluate(line, id);
       assert.strictEqual(l[1], room, 'the line keeps its room');
       assert(l[3].includes(RESULTS[2]) && l[3].includes('nxup-bad: '), 'the title holds every result');

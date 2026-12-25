@@ -45,7 +45,8 @@ MAX_HEADER = 8 * 1024
 MAX_LEADING = 4 * 1024
 MAX_INPUTS = 24
 MAX_UPLOADS = 64
-UPLOAD_TEMP = r"\.upload-\d+-\d+"         # upload() writes here first: .upload-<process>-<thread>
+UPLOAD_TEMP = r"\.upload-\d+-\d+|\..+\.fs\.original\.tmp"     # upload() writes here first: .upload-<process>-<thread>,
+# and .<name>.original.tmp for the copy of a corrected file as it came (D177)
 MAX_TEXT = 200                # description, credit
 CARRIER_FPS = 30
 HEIGHTS = (360, 540, 720, 1080)         # every drawing height any board may use (a settings file may hold any of them)
@@ -882,17 +883,25 @@ def _macro(line, consts, macros):
         return
     params = set(re.findall(r"[A-Za-z_]\w*", m.group(2) or ""))
     body = [(t,) for t in re.findall(r"[A-Za-z_]\w*|\S", strip_comments(m.group(3)))]
+    if any(t[0] in _IO_WORDS for t in body):       # a macro that hides const, uniform and the like: not followed
+        raise _Unsure()
     macros[m.group(1)] = _constant([t for t in body if t[0] not in params], consts, macros)
+    return m.group(1)
 
 
-def correct(source):
+def correct(source, log=None):
     """(text, [what was corrected, in plain words]) for an ISF file's text that parse() has taken. With nothing to
-    correct, or anything the rewrite cannot be sure of, it is (source, []): the text exactly as it came."""
+    correct, or anything the rewrite cannot be sure of, it is (source, []): the text exactly as it came. A fault in
+    the rewrite itself never costs the upload: the file is then taken as it came, and `log` is told."""
     if not isinstance(source, str):
         return source, []
     try:
         return _correct(source)
-    except (_Unsure, ShaderError, IndexError, ValueError):
+    except (_Unsure, ShaderError):
+        return source, []
+    except Exception as e:          # a fault of this code, never of the file: say so, and keep the file as it came
+        if log:
+            log("nxlx-web: the correction of a shader file failed (%s: %s); the file is kept as it came" % (type(e).__name__, e))
         return source, []
 
 
@@ -902,12 +911,12 @@ def _correct(source):
     base = text.find("*/", start + 2) + 2
     body = text[base:]
     toks = _lex(body)
-    consts, macros, moved = set(), {}, []
+    consts, macros, moved, late = set(), {}, [], set()
     cond, main_open, i, n = 0, None, 0, len(toks)
     stmt, stmt_cond, stmt_pp = [], 0, False
     while i < n:
         t = toks[i]
-        if t[0] == "#":
+        if t[3] is not None:            # a directive (a # that is not first on its line is a plain token)
             d = re.match(r"[ \t]*#[ \t]*(\w*)", t[3]).group(1)
             if d in ("if", "ifdef", "ifndef"):
                 cond += 1
@@ -916,7 +925,9 @@ def _correct(source):
             elif d == "undef":
                 raise _Unsure()
             elif d == "define":
-                _macro(t[3], consts, macros)
+                named = _macro(t[3], consts, macros)
+                if moved and named:
+                    late.add(named)         # a macro made after a moved value could change what that text means
             if stmt:
                 stmt_pp = True
             i += 1
@@ -935,7 +946,7 @@ def _correct(source):
                 stmt.append(("struct-body", t[1], toks[i - 1][2], None))
                 continue
             if words[:3] == ["void", "main", "("] and words[-1] == ")" and words[3:-1] in ([], ["void"]):
-                if main_open is not None:
+                if main_open is not None or cond != 0:     # a main under a condition may not be the one compiled
                     raise _Unsure()
                 main_open = t
             depth = 0
@@ -965,7 +976,7 @@ def _correct(source):
             continue
         if not has_init:
             continue
-        found = _declarators(s)
+        found = _declarators(s, macros)
         if found is None:
             raise _Unsure()             # a shape this rewrite does not know, with a value: not touched
         for name, eq_tok, expr in found:
@@ -978,6 +989,9 @@ def _correct(source):
         return source, []
     if main_open is None or cond != 0:
         raise _Unsure()
+    for name, a, b in moved:
+        if late & ({name} | set(re.findall(r"[A-Za-z_]\w*", strip_comments(body[a + 1:b])))):
+            raise _Unsure()
     sets = " ".join("%s = %s;" % (name, _flat(body[a + 1:b])) for name, a, b in moved)
     out, last = [], 0
     for name, a, b in moved:
@@ -994,7 +1008,7 @@ def _correct(source):
     return fixed, [said]
 
 
-def _declarators(s):
+def _declarators(s, macros=()):
     """[(name, "=" token, value tokens)] of a global declaration "qualifiers type name[...] = value, name = value, ...",
     or None if the statement has another shape."""
     parts = _split_top(s)
@@ -1003,6 +1017,8 @@ def _declarators(s):
     while k < len(first) and first[k][0] in _QUALIFIERS:
         k += 1
     if k >= len(first) or not (first[k][0][0].isalpha() or first[k][0][0] == "_") or first[k][0] in _IO_WORDS:
+        return None
+    if any(t[0] in macros for t in first[:k + 1]):     # a type or qualifier made by a macro: not read through
         return None
     k += 1
     if k < len(first) and first[k][0] == "[":           # float[3] a = ...
@@ -2076,13 +2092,13 @@ class Engine:
         except ShaderError as e:
             raise ApiError(422, "%s: %s" % (name, e))
         # What the GPU would refuse and can be fixed safely is fixed here (D177); the text as it came is kept beside it.
-        original = None
-        fixed, corrected = correct(source)
+        original, skipped = None, ""
+        fixed, corrected = correct(source, self.log)
         if corrected:
             try:
                 parsed, original, data = self.check_upload(fixed.encode("utf-8")), data, fixed.encode("utf-8")
-            except ShaderError:             # the corrected text is refused (too large, say): the file is kept as it came
-                corrected = []
+            except ShaderError as e:        # the corrected text is refused (too large, say): the file is kept as it came
+                corrected, skipped = [], "the corrected file would be refused (%s), so it is kept as it came" % e
         with self._lock:
             try:
                 os.makedirs(self.dir, mode=0o750, exist_ok=True)
@@ -2099,6 +2115,8 @@ class Engine:
             # a file hidden behind a bundled shader of the same name is not one of the owner's usable uploads
             if not exists and len([n for n in self._names(self.dir) if not self._bundled(n)]) >= MAX_UPLOADS:
                 raise ApiError(409, "at most %d uploaded shaders; delete one first" % MAX_UPLOADS)
+            if original is not None:        # the text as it came is on the disk before the corrected file is
+                self._keep_original(name, original)
             tmp = os.path.join(self.dir, ".upload-%d-%d" % (os.getpid(), threading.get_ident()))
             try:
                 try:
@@ -2125,11 +2143,15 @@ class Engine:
                     os.unlink(tmp)
                 except OSError:
                     pass
-            self._keep_original(name, original)
+            if original is None:            # an older copy of a file that now needed nothing goes
+                self._keep_original(name, None)
         # What the upload's answer says of the file (D177): what was corrected, in plain words, the controls found,
         # and when the GPU looks at it. No renderer can build a program without showing it, so that is at first play.
-        return {"name": name, "size": len(data), "accepted": True, "corrected": list(corrected),
-                "controls": len(parsed["inputs"]), "gpu": "first play"}
+        out = {"name": name, "size": len(data), "accepted": True, "corrected": list(corrected),
+               "controls": len(parsed["inputs"]), "gpu": "first play"}
+        if skipped:
+            out["not_corrected"] = skipped
+        return out
 
     @staticmethod
     def original_name(name):
@@ -2151,6 +2173,8 @@ class Engine:
             fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o640)
             with os.fdopen(fd, "wb") as f:
                 f.write(original)
+                f.flush()
+                os.fsync(f.fileno())
             os.replace(tmp, path)
         except OSError as e:
             self.log("nxlx-web: the text as it came of %s was not kept: %s" % (name, e.strerror or e))

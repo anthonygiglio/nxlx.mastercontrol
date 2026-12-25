@@ -790,6 +790,17 @@ class LoopGapTest(Base):
 
 
 class LibraryTest(Base):
+    def test_a_corrected_filter_and_its_copy_go_with_a_delete(self):
+        source = ("/*{\"INPUTS\": [{\"NAME\": \"inputImage\", \"TYPE\": \"image\"}]}*/\nfloat t = TIME;\n"
+                  "void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage) * fract(t); }\n")
+        folder = self.fx.dir
+        for _ in range(3):
+            r = self.fx.api_library({"action": "upload", "name": "mine.fs", "source": source}, None, "t")
+            self.assertEqual(len(r["uploaded"]["corrected"]), 1)
+            self.assertEqual(sorted(os.listdir(folder)), [".mine.fs.original", "mine.fs"])
+            self.fx.api_library({"action": "delete", "id": "mine.fs"}, None, "t")
+            self.assertEqual(os.listdir(folder), [])
+
     def test_the_bundled_filters_are_the_projects_own_and_the_pack(self):
         rows = self.state()["effects"]
         own = [s for s in rows if s["pack"] == "nxlx"]

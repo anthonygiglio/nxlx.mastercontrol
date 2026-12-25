@@ -869,7 +869,7 @@ Setup:
   places left."). After an Add of shaders the same line says each file's result from the answer's `uploaded` (D177):
   "Added Fractal 17. 2 controls. Checked when first played.", what the node corrected ("Corrected: 2 values set outside
   main now set at the start of main."), or the file's name and the reason it was refused. Several files: the count
-  first ("2 of 3 added, 1 refused. Tap here to read each."), then a tap on the line shows each file in turn; the line's
+  first ("2 of 3 added, 1 refused. Tap here to read each."), then the line's text is a button (in the same room) and a tap, Enter or Space shows each file in turn; the line's
   title holds them all, and a long one is laid whole over what is under it for a while, as an error is. Nothing moves.
 - **An item of the Library** (`#nxitem`, a dialog over the whole panel from the top; Close, Escape): the name and its
   kind, then Play now (`#nxitemplay`; `POST /api/play {file}`, `{ndi}` or `{capture: {device, mode}}` with the picture

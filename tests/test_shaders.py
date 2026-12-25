@@ -2158,8 +2158,8 @@ class CorrectTest(unittest.TestCase):
             S.parse(ISF_HEAD + out)
 
     def test_comments_and_macros_nearby(self):
-        code = ("// the clock\nfloat a /* slow */ = TIME /* seconds */ * 0.5; // half\n"
-                "#define SPIN(x) (x * 2.0)\nfloat b =\n    SPIN(a);\n/* main */ void main() // here\n{\n    gl_FragColor = vec4(b);\n}\n")
+        code = ("#define SPIN(x) (x * 2.0)\n// the clock\nfloat a /* slow */ = TIME /* seconds */ * 0.5; // half\n"
+                "float b =\n    SPIN(a);\n/* main */ void main() // here\n{\n    gl_FragColor = vec4(b);\n}\n")
         out = fixed(code)
         self.assertEqual(out.count("\n"), code.count("\n"))
         self.assertIn("float a /* slow */; // half", out)
@@ -2193,6 +2193,44 @@ class CorrectTest(unittest.TestCase):
         self.assertEqual(S.correct(after), (after, []))
         for broken in ("", "void main() {}", ISF_HEAD + "float a = TIME;\n", 5):
             self.assertEqual(S.correct(broken)[1], [])
+
+    def test_what_the_review_found_is_declined(self):
+        main = "void main() { gl_FragColor = vec4(1.0); }\n"
+        for code in ("#define CF const float\nCF a = 2.0;\nCF b = a * 2.0;\n",          # const behind a macro
+                     "#define U uniform\nfloat a = TIME;\n",                          # a storage word in a macro
+                     "#define P highp\nP float a = TIME;\n",                          # a qualifier made by a macro
+                     "float t0 = TIME;\n#define t0 5.0\n",                            # a macro made after a moved value
+                     "float a = f(TIME);\n#define f(x) ((x)*2.0)\n"):
+            source = ISF_HEAD + code + main
+            self.assertEqual(S.correct(source), (source, []), code)
+        dead = ISF_HEAD + "float a = TIME;\n#if 0\nvoid main() { }\n#endif\n#define M main\nvoid M() { gl_FragColor = vec4(a); }\n"
+        self.assertEqual(S.correct(dead), (dead, []))            # a main under a condition
+
+    def test_a_hash_that_is_not_a_directive_costs_nothing(self):
+        for code in ("#if 0\n  x # y\n#endif\nfloat a = 1.0;\n", "float a = 1.0; # nothing\n"):
+            source = ISF_HEAD + code + "void main() { gl_FragColor = vec4(a); }\n"
+            self.assertEqual(S.correct(source), (source, []), code)
+        said = []
+        real = S._correct
+        try:
+            S._correct = lambda source: 1 / 0
+            self.assertEqual(S.correct(REAL, said.append), (REAL, []))
+        finally:
+            S._correct = real
+        self.assertIn("ZeroDivisionError", said[0])
+
+    def test_shadowing_and_a_function_that_reads_a_moved_value(self):
+        out = fixed("float t = TIME;\nfloat twice() { return t * 2.0; }\nvoid main() {\n    float t = 1.0;\n"
+                    "    gl_FragColor = vec4(twice() + t);\n}\n")
+        self.assertIn("void main() { t = TIME;\n    float t = 1.0;", out)      # the global is set before the local hides it
+        S.parse(ISF_HEAD + out)
+
+    def test_a_long_statement_is_read_quickly(self):
+        code = "float " + ", ".join("a%d = TIME" % i for i in range(2500)) + ";\nvoid main() { gl_FragColor = vec4(a0); }\n"
+        started = time.monotonic()
+        text, said = S.correct(ISF_HEAD + code)
+        self.assertLess(time.monotonic() - started, 1.0)
+        self.assertEqual(said, ["2500 values set outside main now set at the start of main"])
 
     def test_filters_are_corrected_the_same_way(self):
         source = ("/*{\"INPUTS\": [{\"NAME\": \"inputImage\", \"TYPE\": \"image\"}]}*/\nfloat t = TIME;\n"
@@ -2235,18 +2273,34 @@ class CorrectUploadTest(Base):
         self.assertTrue(c.exception.message.startswith("bad.fs: "), c.exception.message)
         self.assertFalse(os.path.isdir(os.path.join(self.tmp, "shaders")) and self.folder())
 
-    def test_a_correction_that_would_be_too_large_keeps_the_file_as_it_came(self):
-        pad = "float a = TIME;\n" + "// " + "x" * (S.MAX_SOURCE - len(ISF_HEAD) - 120) + "\nvoid main() { gl_FragColor = vec4(a); }\n"
-        source = ISF_HEAD + pad
+    def test_a_correction_over_the_size_limit_is_said_and_the_file_kept_as_it_came(self):
+        code = "float a=TIME;\nvoid main() { gl_FragColor = vec4(a); }\n// "
+        source = ISF_HEAD + code + "x" * (S.MAX_SOURCE - len((ISF_HEAD + code).encode()) - 2) + "\n"
         self.assertLessEqual(len(source.encode()), S.MAX_SOURCE)
-        real = S.correct
-        try:
-            S.correct = lambda s: (s + " " * S.MAX_SOURCE, ["x"])
-            r = self.engine.api_set({"action": "upload", "name": "big.fs", "source": source}, None, "t")
-        finally:
-            S.correct = real
+        self.assertGreater(len(S.correct(source)[0].encode()), S.MAX_SOURCE)
+        r = self.engine.api_set({"action": "upload", "name": "edge.fs", "source": source}, None, "t")
         self.assertEqual(r["uploaded"]["corrected"], [])
-        self.assertEqual(self.folder(), ["big.fs"])
+        self.assertIn("kept as it came", r["uploaded"]["not_corrected"])
+        with open(os.path.join(self.tmp, "shaders", "edge.fs")) as f:
+            self.assertEqual(f.read(), source)
+        self.assertEqual(self.folder(), ["edge.fs"])
+
+    def test_line_ends_and_a_byte_order_mark(self):
+        for name, source in (("crlf.fs", GOOD.replace("\n", "\r\n")), ("bom.fs", "\ufeff" + GOOD)):
+            self.engine.api_set({"action": "upload", "name": name, "source": source}, None, "t")
+            with open(os.path.join(self.tmp, "shaders", name), "rb") as f:
+                self.assertEqual(f.read(), source.encode())         # a file that needs nothing is kept byte for byte
+        self.engine.api_set({"action": "upload", "name": "fixme.fs", "source": "\ufeff" + REAL.replace("\n", "\r\n")}, None, "t")
+        with open(os.path.join(self.tmp, "shaders", "fixme.fs"), "rb") as f:
+            self.assertEqual(f.read(), FIXED.encode())              # a corrected one has \n and no mark
+
+    def test_the_two_hard_inputs_through_the_upload(self):
+        for name, code in (("hash.fs", "#if 0\n  x # y\n#endif\nfloat a = TIME;\n"), ("macro.fs", "#define CF const float\nCF a = 2.0;\nCF b = a * 2.0;\n")):
+            source = ISF_HEAD + code + "void main() { gl_FragColor = vec4(1.0); }\n"
+            r = self.engine.api_set({"action": "upload", "name": name, "source": source}, None, "t")
+            self.assertEqual(r["uploaded"]["corrected"], [], name)
+            with open(os.path.join(self.tmp, "shaders", name)) as f:
+                self.assertEqual(f.read(), source)
 
 
 if __name__ == "__main__":

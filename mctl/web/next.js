@@ -104,7 +104,12 @@
     line.__src = src || null;
     if (!t) { if (s) line.textContent = ''; }        // (an empty line holds nothing, so :empty still finds it)
     else {
-      if (!s || s.nodeType !== 1 || line.childNodes.length !== 1) { line.textContent = ''; s = line.appendChild(el('span', 'nx-said')); }
+      // an upload's answer of several files is a button in the line's own room: a tap, Enter or Space shows the next (D177)
+      var tag = src && src.list && src.list.length > 1 ? 'BUTTON' : 'SPAN';
+      if (!s || s.nodeType !== 1 || s.tagName !== tag || line.childNodes.length !== 1) {
+        line.textContent = '';
+        s = line.appendChild(tag === 'BUTTON' ? el('button', 'nx-said', null, { type: 'button' }) : el('span', 'nx-said'));
+      }
       if (fresh) s.textContent = t; else setText(s, t);
     }
     // an upload's answer (src.keep, D177) is laid whole like an error, each time a tap shows another of its lines
@@ -149,6 +154,7 @@
     var c = up && Array.isArray(up.corrected) ? up.corrected : [], k = up && typeof up.controls === 'number' ? up.controls : -1;
     return ['Added ' + n + '.' + (c.length ? ' Corrected: ' + c.join('; ') + '.' : '') +
       (k > 0 ? ' ' + plural(k, 'control') + '.' : k === 0 ? ' No controls.' : '') +
+      (up && up.not_corrected ? ' Not corrected: ' + up.not_corrected + '.' : '') +
       (up && up.gpu === 'first play' ? ' Checked when first played.' : ''), false];
   }
   // The answer of one upload of several files, one after another: the count first, then every file's result.

@@ -2138,6 +2138,7 @@ class Effects(S.Engine):
                 self.error = None
             if self.recent == sid:
                 self.recent = None
+            self._keep_original(sid, None)      # the copy of a corrected file as it came goes with it (D177)
         if sid in self.presets():
             self._edit_presets(sid, lambda rows, every: [])
 

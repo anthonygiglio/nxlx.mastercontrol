@@ -121,6 +121,9 @@ html[data-area="setup"] body { background: var(--ar-system, var(--ac)); }
 /* (the words' span has no box of its own until an error lays it over: the line cuts and clamps its words as before,
    and the span never runs past the window) */
 .nx-said { display: contents; }
+/* an upload's answer of several files (D177): the line's text is a button in the same room, nothing moves */
+.nx-padmsg > button.nx-said { display: block; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; overflow: hidden; text-overflow: inherit; white-space: inherit; }
 .nx-status.nx-laid { z-index: 3; overflow: visible; }
 .nx-status.nx-laid > .nx-said, .nx-padmsg.nx-laid:not(#nxfxmsg) > .nx-said {
   position: absolute; top: 0; left: 0; right: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3;
