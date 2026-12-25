@@ -15,8 +15,8 @@
 // the node takes (the picture, Flip, Rotate, the test pattern, an FX file, the output and the AV output, the sound
 // output and the test tone, listening, the source, the capture device, its input, the gain trim, what is sent over
 // OSC, Tap, Ableton Link, Auto's settings and the flash limit), and an FX file and a shader file go through the node's
-// real upload and delete. A state change moves nothing: the rows that do not apply keep their room (bounding boxes
-// before and after). What stops or undoes something is asked in place (Reset picture, Remove an FX file, Use of an
+// real upload and delete. A state change moves nothing above the control that changed: the rows that do not apply are
+// hidden and the rows under it stand directly under it, with no room kept (D182; bounding boxes before and after). What stops or undoes something is asked in place (Reset picture, Remove an FX file, Use of an
 // output, the AV output, the test pattern or a test tone while something plays, the flash limit off): the confirming
 // button first, Keep where the pressed button was, no tap for half a second, Keep is a no; a long question is read
 // whole at 320, 390, 600 and 820 px (the node's own AV cost words) and opening it moves nothing. A picture out of sight
@@ -28,6 +28,7 @@
 'use strict';
 
 const assert = require('assert');
+const { stacked, near } = require('./gaps');
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -347,7 +348,7 @@ async function check(o) {
     assert.deepStrictEqual(taken(), [['/api/effects/library', { action: 'delete', id: 'nxtest-real.fs' }]]);
     assert.strictEqual((await realFx()).length, 0, 'the node removed the file');
 
-    // -- Output: the connector from a menu with Use asked first, and the AV output asked first; the TV standard keeps its room --
+    // -- Output: the connector from a menu with Use asked first, and the AV output asked first; the TV standard is shown only when it applies --
     await until(async () => await page.$('#nxoutconnpick') !== null || await page.textContent('#nxoutconn'), 'the output is read');
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxoutconnpick option')).map((x) => x.value)), ['auto', 'HDMI-A-1', 'HDMI-A-2']);
     assert.strictEqual(await page.isDisabled('#nxoutconnuse'), true, 'Use waits for a change');
@@ -361,16 +362,18 @@ async function check(o) {
     await yes(page, 'oc-pick');
     await says(page, 'Output: HDMI 2. The player restarted with it.');
     assert.deepStrictEqual(taken(), [['/api/output', { output: 'HDMI-A-2' }]]);
-    box = await at(page, '#nxoutconn > *');
-    assert.strictEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#nxoutconn [data-key="oc-norm"]')).visibility), 'visible', 'the TV standard is chosen while the AV output is off');
+    const normShown = () => page.evaluate(() => document.querySelector('#nxoutconn [data-key="oc-norm"]').getClientRects().length > 0);
+    box = await at(page, '#nxoutconn > :not([data-key="oc-norm"])');
+    assert.strictEqual(await normShown(), true, 'the TV standard is chosen while the AV output is off');
     await page.selectOption('#nxoutnorm', 'PAL');
     await guarded(page, '#nxoutav', 'oc-av');
     assert.match(await page.textContent('#nxoutconn .nx-ask'), /Turn the AV output on\?The HDMI output stays on\. The node needs a restart\./);
     await yes(page, 'oc-av');
     await says(page, 'The AV output is on after the next restart.');
     assert.deepStrictEqual(taken(), [['/api/output/av', { enable: true, confirm: 'av', norm: 'PAL' }]]);
-    await until(async () => (await page.evaluate(() => getComputedStyle(document.querySelector('#nxoutconn [data-key="oc-norm"]')).visibility)) === 'hidden' || 'shown', 'the TV standard is hidden once it is on');
-    assert.deepStrictEqual(await at(page, '#nxoutconn > *'), box, 'the AV output on moves nothing: the TV standard keeps its room');
+    await until(async () => (await normShown()) === false || 'shown', 'the TV standard is hidden once it is on');
+    assert.deepStrictEqual(await at(page, '#nxoutconn > :not([data-key="oc-norm"])'), box, 'the AV output on moves nothing: the TV standard was the last row');
+    near(await page.evaluate(stacked, '#nxoutconn > *'), 'the rows of the output stand one under the other, no room kept');
     assert.match(await page.textContent('#nxoutconn [data-key="oc-av"]'), /On after the next restart · restart the node/);
 
     // -- Audio and tempo --
@@ -397,17 +400,22 @@ async function check(o) {
     await page.click('#nxautone-left');
     await says(page, 'Playing a test sound: left.');
     assert.deepStrictEqual(taken(), [['/api/testtone', { channel: 'left' }]]);
-    // listening: Off hides the rest, which keeps its room
+    // listening: Off hides the rest, and no room is kept for it (D182)
     const rx = '#nxaurx > *';
     await until(async () => await page.$('#nxaulisten') !== null || await page.textContent('#nxaurx'), 'Audio-reactive is read');
-    const vis = () => page.evaluate(() => Array.from(document.querySelectorAll('#nxaurx > .nx-row')).map((r) => [r.getAttribute('data-key'), getComputedStyle(r).visibility]));
+    const vis = () => page.evaluate(() => Array.from(document.querySelectorAll('#nxaurx > .nx-row')).map((r) => [r.getAttribute('data-key'), r.getClientRects().length ? 'visible' : 'hidden']));
+    const listenAt = () => at(page, '#nxauout > *, #nxaurx [data-key="au-listen"]');
+    const rxRows = () => page.evaluate(stacked, '#nxaurx > *');
     assert.deepStrictEqual((await vis()).filter((v) => v[1] === 'visible').map((v) => v[0]), ['au-listen'], 'off: only Listening is shown');
-    box = await at(page, rx);
+    box = await listenAt();
+    near(await page.evaluate(stacked, '#nxaurx, #nxaurx ~ .nx-cap'), 'off: Tempo right after Listening');
     await page.click('#nxaulisten button[data-v="true"]');
     await says(page, 'The node listens now: levels only, no sound is kept.');
     assert.deepStrictEqual(taken(), [['/api/sound', { on: true }]]);
     await until(async () => (await vis()).filter((v) => v[1] === 'visible').map((v) => v[0]).join() === 'au-listen,au-source,au-device,au-gain,au-osc_render,au-osc_state,au-level' || await vis(), 'on: the capture rows are shown');
-    assert.deepStrictEqual(await at(page, rx), box, 'listening on moves nothing');
+    assert.deepStrictEqual(await listenAt(), box, 'listening on moves nothing above it');
+    assert.deepStrictEqual((await rxRows()).filter((g) => g !== 0), [], 'the capture rows stand directly under Listening');
+    box = await at(page, rx);
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxaugain option')).map((x) => x.value)), ['-24', '-18', '-12', '-6', '0', '6', '12', '18', '24'], 'the gain is a menu');
     const cfg = async () => (await get('/api/sound')).config;
     // the source, between the ones the Owner allowed (the node's own), put back
@@ -427,7 +435,8 @@ async function check(o) {
     await says(page, 'Capture device chosen.');
     assert.deepStrictEqual(taken(), [['/api/sound', { device: 'hw:9' }]]);
     await until(async () => (await vis()).some((v) => v[0] === 'au-channel' && v[1] === 'visible') || await vis(), 'its inputs are shown');
-    assert.deepStrictEqual(await at(page, rx), box, 'a capture device chosen moves nothing');
+    assert.deepStrictEqual((await at(page, '#nxaurx > :not([data-key="au-channel"])')).slice(0, 3), box.slice(0, 3), 'a capture device chosen moves nothing above its input');
+    assert.deepStrictEqual((await rxRows()).filter((g) => g !== 0), [], 'its input stands directly under it');
     await page.selectOption('#nxauchannel', '1');
     await says(page, 'Input chosen.');
     assert.deepStrictEqual(taken(), [['/api/sound', { channel: 1 }]]);
@@ -685,7 +694,7 @@ async function check(o) {
       // listening on (in the room), a capture device chosen
       assert.strictEqual((await post('/api/sound', { on: true })).status, 200);
       fake.snd = { device: 'hw:9', channel: 'mix' };
-      await until(async () => await rp.evaluate(() => getComputedStyle(document.querySelector('#nxaurx [data-key="au-channel"]')).visibility === 'visible') || 'not shown', 'the input is shown');
+      await until(async () => await rp.evaluate(() => document.querySelector('#nxaurx [data-key="au-channel"]').getClientRects().length > 0) || 'not shown', 'the input is shown');
       await greyed(rp, '#nxaurender button[data-v="true"]', 'to render nodes on is greyed');
       await rp.click('#nxaurender button[data-v="true"]', { force: true });
       await says(rp, 'Not through remote support: sending levels is switched on in the room.');

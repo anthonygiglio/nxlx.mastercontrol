@@ -289,7 +289,7 @@
               <option value="vibes">Start Vibes</option>
               <option value="preset">Old start script</option>
             </select></label>
-            <div class="nx-opts" id="nxstopts">
+            <div class="nx-opts" id="nxstopts" hidden>
               <label class="nx-sl nx-field" id="nxstfilerow" for="nxstfile" hidden><span>Clip</span><select id="nxstfile"></select></label>
               <label class="nx-sl nx-field" id="nxstpadrow" for="nxstpad" hidden><span>Pad</span><select id="nxstpad"></select></label>
               <label class="nx-sl nx-field" id="nxstpresetrow" for="nxstpreset" hidden><span>Script name</span><input type="text" id="nxstpreset" maxlength="40" autocomplete="off" spellcheck="false"></label>
@@ -432,13 +432,7 @@
             <h3 class="nx-cap">Change</h3>
             <label class="nx-sl nx-field" id="nxnetifacerow" for="nxnetiface"><span>Connection</span><select id="nxnetiface"></select></label>
             <label class="nx-sl nx-field" for="nxnetmode"><span>Mode</span><select id="nxnetmode"></select></label>
-            <label class="nx-sl nx-field" for="nxnetsecs"><span>Goes back</span><select id="nxnetsecs">
-              <option value="30">After 30 seconds</option>
-              <option value="60">After 1 minute</option>
-              <option value="120">After 2 minutes</option>
-              <option value="300">After 5 minutes</option>
-            </select></label>
-            <div class="nx-opts" id="nxnetopts">
+            <div class="nx-opts" id="nxnetopts" hidden>
               <label class="nx-sl nx-field" id="nxnetpickrow" for="nxnetpick" hidden><span>Network</span><select id="nxnetpick"></select></label>
               <div class="nx-sl nx-field" id="nxnetscanrow" hidden><span></span><button type="button" class="nx-btn nx-grow" id="nxnetscan">Find networks</button></div>
               <label class="nx-sl nx-field" id="nxnetssidrow" for="nxnetssid" hidden><span id="nxnetssidname">Name</span><input type="text" id="nxnetssid" maxlength="32" autocomplete="off" spellcheck="false"></label>
@@ -461,6 +455,12 @@
               <label class="nx-sl nx-field" id="nxnetgwrow" for="nxnetgw" hidden><span>Gateway</span><input type="text" id="nxnetgw" maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
               <label class="nx-sl nx-field" id="nxnetdnsrow" for="nxnetdns" hidden><span>DNS servers</span><input type="text" id="nxnetdns" maxlength="120" autocomplete="off" spellcheck="false" placeholder="Optional"></label>
             </div>
+            <label class="nx-sl nx-field" for="nxnetsecs"><span>Goes back</span><select id="nxnetsecs">
+              <option value="30">After 30 seconds</option>
+              <option value="60">After 1 minute</option>
+              <option value="120">After 2 minutes</option>
+              <option value="300">After 5 minutes</option>
+            </select></label>
             <pre class="nx-plan" id="nxnetplan" hidden></pre>
             <div class="nx-rows">
               <a class="nx-row" id="nxnetmore" href="/#classic=network" data-visit>
@@ -871,7 +871,7 @@
         <option value="preset">Old start script</option>
       </select></label>
       <p class="nx-note nx-warn" id="nxscvibesoff" hidden>This node cannot draw shaders, so this does nothing.</p>
-      <div class="nx-opts nx-opts1" id="nxscopts">
+      <div class="nx-opts" id="nxscopts" hidden>
         <label class="nx-sl nx-field" id="nxscfilerow" for="nxscfile" hidden><span>Clip</span><select id="nxscfile"></select></label>
         <label class="nx-sl nx-field" id="nxscsetrow" for="nxscset" hidden><span>Shaders</span><select id="nxscset"></select></label>
         <label class="nx-sl nx-field" id="nxscscenerow" for="nxscscene" hidden><span>Preset</span><select id="nxscscene"></select></label>
@@ -947,7 +947,7 @@
       <div class="nx-psgroups" id="nxpsgroups"></div>
       <h3 class="nx-cap">The node</h3>
       <label class="nx-sl nx-field" for="nxpsbox"><span>Does</span><select id="nxpsbox"></select></label>
-      <div class="nx-opts nx-opts2" id="nxpsboxopts">
+      <div class="nx-opts" id="nxpsboxopts" hidden>
         <label class="nx-sl nx-field" id="nxpsfilerow" for="nxpsfile" hidden><span>Clip</span><select id="nxpsfile"></select></label>
         <label class="nx-sl nx-field" id="nxpslooprow" for="nxpsloop" hidden><span>At the end</span><select id="nxpsloop"><option value="true">Loop</option><option value="false">Once</option></select></label>
         <label class="nx-sl nx-field" id="nxpspadrow" for="nxpspad" hidden><span>Pad</span><select id="nxpspad"></select></label>

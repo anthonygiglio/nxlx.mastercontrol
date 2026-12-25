@@ -1044,7 +1044,14 @@ Setup:
   Schedule an Operator's and the Owner's, System everyone's; a Classic row the classic panel would not open for this
   device (its role, remote support, a feature that is off) stays in place the same way and does not leave the panel.
   Every page keeps a line for what its controls say (`#nxstmsg`, `#nxscmsg`, `#nxupmsg`, `#nxsymsg`); a refusal there
-  goes after 5 seconds. A page is read on opening and after each press, one read at a time; while in view Startup and
+  goes after 5 seconds. A choice shows and hides its own options directly under it, and no room is kept for the
+  options it does not have (D182): its options are out of the layout (`hidden`) and what is under them moves up, so a
+  choice with none leaves no gap. Only message lines (the lines under buttons and of uploads) keep their room, so a
+  message never adds a line or moves the page. The control that has the focus stays where it is in the window when a
+  read shows or hides options above it, when it was in view. Something that comes or goes as the result of a press
+  or a timer is a message, not an option, and keeps its room (This node's keep row). Play, Library and Control are
+  not so: there a state change moves nothing.
+  A page is read on opening and after each press, one read at a time; while in view Startup and
   Schedule again every 3 seconds, and System, Updates, the node's clock and zone and which features are on every 30
   (System's health is the panel's own read, every 10).
   A question stands in the row of the control that asked it: the confirming button first, the question, then Keep
@@ -1055,8 +1062,8 @@ Setup:
   nothing shown replaces nothing and a tap is not lost; a menu that is open or has the cursor and a slider being
   dragged are left as they are until they are let go.
   - **Startup** (`#nxpg-startup`; `GET` and `POST /api/autostart`, `POST /api/autostart/test`): Cancel and Save at the
-    top, At startup (`#nxstmode`, the node's eight modes), and the options of the chosen mode only, in `#nxstopts`, a box
-    that keeps the room of four rows: Clip (the node's files), Pad (the pads that hold a clip or a shader), Script name
+    top, At startup (`#nxstmode`, the node's eight modes), and the options of the chosen mode only, directly under it
+    in `#nxstopts` (no room kept, D182): Clip (the node's files), Pad (the pads that hold a clip or a shader), Script name
     (an old start script, typed), Each still, Order, At the end, Wait first (menus). Nothing clears the rest. Try it now
     (`#nxsttry`) runs what is saved; the last run is said under it (`#nxstlast`).
   - **Schedule** (`#nxpg-schedule`; `GET` and `POST /api/schedule`, sent whole with the flag): Add an entry and Off and
@@ -1095,8 +1102,8 @@ Setup:
   - **Presets** (`#nxpg-presets`, D163; `GET` and `POST /api/room`, `GET /api/streams`): New preset and New group at
     the top, then the presets and the groups, each with Edit and Remove (asked in place). A preset (`#nxpsform`): Name
     (as long as the node takes, `room.NAME_MAX`, 32, from `limits` of `GET /api/room`; a group's too),
-    Guests (Allowed or Staff only), for each group and All projectors Power with Source, Picture and Sound, which keep
-    their room and are cleared and hidden when Power is Switch off, then what the node does, with only its own options
+    Guests (Allowed or Staff only), for each group and All projectors Power with Source, Picture and Sound, which
+    are cleared and hidden when Power is Switch off, with no room kept, then what the node does, with only its own options
     (a clip and its end, a pad from the pads that hold something, any of the 16 of a bank, as the node takes since
     D163, a stream). A group (`#nxgpform`): Name and each
     projector In or Out. Cancel and Save at the top. A preset's MIDI control stays in the classic page.
@@ -1115,18 +1122,17 @@ Setup:
     `/confirm`, `/revert`, `/scan`): the action row at the top (Commands and Try, Try asked in place; while a change
     waits, Go back now and Confirm in its place, read every second), the connections, then Connection (a menu), Mode
     (the node's modes: for a cable Automatic (DHCP), Fixed address, Link-local (direct cable) and DHCP server; for Wi-Fi
-    Join a network, Join, fixed address, Own hotspot and Wi-Fi off) and Goes back, and under them only the fields of that
-    mode: the network from a scan menu or Another name, Security, Password, Hidden, Band, Address, Prefix length (a
-    menu), Gateway, DNS servers, in a box that keeps the room of the most that connection shows (4 for a cable, 10 for a
-    Wi-Fi). Only what the form shows is sent (a name typed under Another name and then left is not). Try's question names
+    Join a network, Join, fixed address, Own hotspot and Wi-Fi off), directly under it only the fields of that mode (no
+    room kept, D182): the network from a scan menu or Another name, Security, Password, Hidden, Band, Address, Prefix
+    length (a menu), Gateway, DNS servers; then Goes back. Only what the form shows is sent (a name typed under Another name and then left is not). Try's question names
     the connection and, for a Wi-Fi, the network ("Join "Studio" on Wi-Fi (wlan0)?"), and the form is held while it
     stands, as what is sent is the setting at the press. The time left of a change that waits is counted down here from
     the last deadline the node said, so a read that fails does not stop it. The
     node's own revert is kept as it is: a change goes back by itself unless confirmed, and through
     remote support Confirm is greyed and says why (`support.REMOTE_DENY`).
   The three Advanced pages (D169) are an Operator's and the Owner's (a Guest and remote support as an Operator get the
-  row greyed, saying why); a row that does not apply to the choice above it keeps its room (`.nx-row.nx-off`,
-  `visibility: hidden`), so a switch moves nothing, and Off hides what depends on it. Their rows are drawn in place, as
+  row greyed, saying why); a row that does not apply to the choice above it is out of the layout (`hidden`) and the
+  rows under it move up, with no room kept (D182), so Off hides what depends on it and nothing above the switch moves. Their rows are drawn in place, as
   the four pages above. A line that says a state of the node (`i.nx-st2`) and each page's message line keep the room of
   two lines at every width; under 380 px every line of these pages does, and a page's title may take two lines. Under
   480 px a menu stands on its own line under its name, at the full width, so it shows its value (`.nx-advsel`, the
@@ -1149,7 +1155,7 @@ Setup:
     (`GET` and `POST /api/output`, `POST /api/output/av`, D128): the connector from a menu with Use asked in place (the
     node restarts the player at once, which reads it at its start), the AV output of a
     Pi turned on or off asked in place with what it costs, and its TV standard, shown only while it is off and can be
-    turned on (its room kept); not changed through remote support. An Operator sees "The owner sets the output."
+    turned on; not changed through remote support. An Operator sees "The owner sets the output."
   - **Audio and tempo** (`#nxpg-audio`): Sound output, an Operator's (`GET` and `POST /api/audio`, the node's own
     outputs, Automatic with what it is now; its line is the node's own note for Automatic, `automatic_note`, or none),
     Test sound Left, Both and Right (`POST /api/testtone`; asked in place while
@@ -1168,8 +1174,8 @@ Setup:
     node's limits); Flash limit: Turn off, the Owner's here (the node also takes it from an Operator), asked in place
     with the warning about photosensitive epilepsy; Turn on at once, an Operator's too. With shaders off on the node the controls are greyed
     and say so. Sets and the rotation stay in the classic page.
-  The three Advanced pages of D170 are drawn as those of D169 (rows in place, `.nx-row.nx-off` for a row that does not
-  apply, two-line state lines, a menu under its name under 480 px, `.nx-qover` questions). Inputs and Controllers open
+  The three Advanced pages of D170 are drawn as those of D169 (rows in place, a row that does not apply hidden with no
+  room kept, two-line state lines, a menu under its name under 480 px, `.nx-qover` questions). Inputs and Controllers open
   for an Operator and the Owner with the feature on (`inputs-ndi`, `control-midi`), as their classic pages; This node is
   the Owner's. Setup reads every second while the node waits on an answer here (a screen mode tried, a control learned).
   - **Inputs** (`#nxpg-inputs`): Add at the top: the kind (`#nxinkind`: Address to ask, Group, Discovery server), the
@@ -1186,13 +1192,13 @@ Setup:
     Sources pads may hold:
     each with Remove asked in place (`forget`). NDI sound: No sound, The source on the screen, One source for every
     picture (`sound`, `sound_from`), then the sound source and the delay against the picture (`sound_delay`, -250 to
-    +500 ms), shown only for one source (their room kept). Where the node looks: the groups, discovery servers and
+    +500 ms), shown only for one source. Where the node looks: the groups, discovery servers and
     addresses it asks, each removed after a question. Capture devices (`GET /api/inputs`, read only: they are played
     from the Library and the pads). An Operator is told "Operator: play a source. The rest is the owner's." More in
     the classic panel (`#nxinmore`, `/#classic=ndi`): setting NDI up, NDI on or off, its own discovery server.
   - **Controllers** (`#nxpg-controllers`): Add a mapping at the top: What it does (`#nxmiaction`, the classic list of
     actions; the two that show an access code are left out for an Operator), the bank and pad (`#nxmibank`, `#nxmipad`,
-    only for a pad, the bank only for a pad of a bank; their room kept), and Learn (`POST /api/midi/learn` `start`,
+    only for a pad, the bank only for a pad of a bank), and Learn (`POST /api/midi/learn` `start`,
     Cancel while it waits, with the seconds left, 20 by the node's own wait; the control the node catches is mapped at
     once, `POST /api/midi/map` `add`, any channel, as the classic page saves it). A learn is this page's only from the
     node's yes until the page, the Setup tab or the browser tab is left: then the node is told to stop (`start: false`),
@@ -1214,10 +1220,11 @@ Setup:
     the screen's modes), Try this mode (`#nxndscrtry`, `POST /api/screen` `mode`, asked: the player restarts; through
     remote support the question says it goes back by itself, as it cannot be kept there), then
     Keep it within the node's time (`POST /api/screen/confirm`, not through remote support) or Go back now (`POST
-    /api/screen/revert`); the keep row keeps its room while nothing waits, and the node goes back by itself. Output:
+    /api/screen/revert`); the keep row comes from a try and goes on the node's timer, so it is a message and keeps its
+    room while nothing waits (D182), and the node goes back by itself. Output:
     the rows of Output and effects (`#nxndconnpick`, `#nxndconnuse`, `#nxndav`, `#nxndnorm`). Renderer (`GET` and `POST
     /api/renderer`): Drawing now, the node's tier, the Renderer menu (New only where mctl-render is built), Picture
-    detail, Sources and Final picture shown only for the new renderer (their room kept), and Use asked in place (the
+    detail, Sources and Final picture shown only for the new renderer, and Use asked in place (the
     player restarts); not through remote support. Stats on the output (`GET` and `POST /api/stats-overlay`): Show stats
     and the Corner, off by itself after a while; not through remote support. Then Remote support (`#nxndsupport`),
     Backup and reset (`#nxndbackup`) and Look (`#nxndlook`), each its classic page, and More in the classic panel
@@ -1335,7 +1342,7 @@ lists stand on the left and the open page beside them, at most 640 px; under 760
 Held by `tests/test_next_panel.py`, `tests/ui/next-frame.js`, `tests/ui/next-live.js`, `tests/ui/next-fx.js`,
 `tests/ui/next-controls.js`, `tests/ui/next-library.js`, `tests/ui/next-control.js`, `tests/ui/next-setup-basics.js`,
 `tests/ui/next-setup-basics-2.js`, `tests/ui/next-setup-advanced.js` (the three Advanced pages, D169), `tests/ui/next-setup-advanced-2.js`
-(the three of D170), `tests/ui/next-setup-advanced-3.js` (the two of D172), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
+(the three of D170), `tests/ui/next-setup-advanced-3.js` (the two of D172), `tests/ui/next-setup-gaps.js` (no empty room in Setup, D182), `tests/ui/next-wide.js`, `tests/ui/next-release.js` (the bars,
 the primary button and a new release, D168) and `tests/ui/next-thumbs.js` (the pictures, D166, with `tests/test_thumbs.py` for the node's side).
 
 **The pictures of clips and stills** (D166, `mctl/thumbs.py`): the node makes them with mpv, which it has already (no

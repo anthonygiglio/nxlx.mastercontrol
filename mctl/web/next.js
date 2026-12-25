@@ -4245,8 +4245,25 @@
     if (e.key !== 'Escape') return;
     if (T.ask) { e.preventDefault(); setAskBack(T.ask.q.no); }
   });
+  // The control that has the focus stays where it is in the window when a draw shows or hides options above it (a
+  // read that changed a choice higher on the page, D182): the scroller is moved by what moved. Only for a control in
+  // view in its scroller: one out of view is not what the person is looking at, and moving the page for it would move
+  // what they are looking at. Where the browser keeps its own scroll anchor the control has not moved, and this does
+  // nothing.
   function drawSetup() {
     if (S.tab !== 'setup') return;
+    var a = document.activeElement, sc = a && a !== document.body && a.closest ? a.closest('.nx-sheet .nx-scroll, #nxmain') : null;
+    var t0 = null;
+    if (sc && a.getClientRects().length) {
+      var ar = a.getBoundingClientRect(), vr = sc.getBoundingClientRect();
+      if (ar.bottom > vr.top && ar.top < vr.bottom) t0 = ar.top;
+    }
+    drawSetupNow();
+    if (t0 === null || !document.documentElement.contains(a) || !a.getClientRects().length) return;
+    var moved = a.getBoundingClientRect().top - t0;
+    if (Math.abs(moved) >= 1) sc.scrollTop += moved;
+  }
+  function drawSetupNow() {
     if (H.restore && S.device) { var rp = H.restore; H.restore = null; if (!T.page && !pageWhyNot(rp)) { setOpen(rp, null, true); return; } }
     Object.keys(T.said).forEach(function (k) { stale(T.said, k); });      // (a refusal for the role, once its reason is gone)
     Array.prototype.forEach.call(document.querySelectorAll('#nx-setup a[data-visit]'), function (a) {
@@ -4510,6 +4527,9 @@
     P.banks.forEach(function (bk, b) { (bk.pads || []).forEach(function (pad, i) { if (pad && (pad.file || (padShader(pad) && nodeHas('shaders')))) out.push([b + ',' + i, padId(b, i) + ' · ' + padName(pad)]); }); });
     return out;
   }
+  // The options of a choice stand directly under it, only the ones it has: their box is out of the layout when the
+  // choice has none, so no gap is left and the parts under it move up (D182). Only message lines keep their room.
+  function optsFit(box) { box.hidden = !Array.prototype.some.call(box.children, function (c) { return !c.hidden; }); }
   function withValue(list, v, words) {      // a saved value the menu does not list is kept, as itself
     return list.some(function (o) { return o[0] === String(v); }) ? list : list.concat([[String(v), words]]);
   }
@@ -4538,6 +4558,7 @@
     var show = ST_OPTS[f.mode] || [];
     ['file', 'pad', 'preset', 'seconds', 'shuffle', 'loop', 'delay'].forEach(function (k) { $('nxst' + k + 'row').hidden = show.indexOf(k) < 0; });
     $('nxstvibesoff').hidden = !(f.mode === 'vibes' && ((T.mods && !modOn('shaders')) || !sh));
+    optsFit($('nxstopts'));
     setText($('nxstvibesoff'), sh ? 'Vibes is off on this node, so this does nothing.' : 'This node cannot draw shaders, so this does nothing.');
     var tryWhy = !mayEdit ? 'Staff try it.' : T.stForm ? 'Save first to try it.' : cfg.mode === 'off' ? 'Nothing is set to happen at startup.' : 'Runs what is saved.';
     setText($('nxsttrynote'), tryWhy);
@@ -4856,6 +4877,7 @@
     $('nxscsetrow').hidden = need !== 'set' || (sets.length < 2 && !f.set);
     $('nxscscenerow').hidden = need !== 'scene';
     $('nxscpresetrow').hidden = need !== 'preset';
+    optsFit($('nxscopts'));
     $('nxscsave').disabled = !!T.busy.scsave;
     $('nxscsave').classList.toggle('nx-busy', !!T.busy.scsave);
     setLine('nxscsheetmsg', s.said);
@@ -5410,7 +5432,7 @@
     setText($('nxpjsave'), f.id ? 'Save' : 'Add');
     $('nxpjsave').disabled = !!T.busy.pjsave;
     $('nxpjtest').disabled = !!T.busy.pjtest;
-    $('nxpjpwrow').classList.toggle('nx-off', !f.had);       // (only an edit of a projector with a password has one to keep: the room stays)
+    $('nxpjpwrow').hidden = !f.had;       // (only an edit of a projector with a password has one to keep)
     Array.prototype.forEach.call($('nxpjpwkeep').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', b.getAttribute('data-v') === f.keep ? 'true' : 'false'); });
     var pw = $('nxpjpw');
     pw.disabled = f.keep === 'clear';
@@ -5605,8 +5627,8 @@
     $('nxpssave').disabled = !!T.busy.pssave;
     setLine('nxpsformmsg', T.said.psf || null);
     Array.prototype.forEach.call($('nxpsguests').querySelectorAll('button'), function (b) { b.setAttribute('aria-pressed', (b.getAttribute('data-v') === 'true') === f.noGuests ? 'true' : 'false'); });
-    // one block a target: its power, then (unless it switches off) its source, picture and sound in a room kept for
-    // them; drawn in place, so a read of the groups changes only what they show here (their names and inputs)
+    // one block a target: its power, then (unless it switches off) its source, picture and sound directly under it;
+    // drawn in place, so a read of the groups changes only what they show here (their names and inputs)
     var parts = [];
     psTargets().forEach(function (g) {
       var r = f.rows[g.id] || (f.rows[g.id] = { power: 'leave', input: '', picture: 'leave', sound: 'leave' }), title = psTitle(g), n = g.id;
@@ -5619,10 +5641,11 @@
         drawSetup();
       }));
       parts.push(pl);
-      var opts = el('div', 'nx-opts nx-opts3');
+      var opts = el('div', 'nx-opts');
+      opts.hidden = r.power === 'off';
       var srcs = [['', 'Leave']].concat((g.inputs || []).map(function (i) { return [i.input, i.label || i.name]; }));
       [['input', 'Source', withValue(srcs, r.input, 'Input ' + r.input)], ['picture', 'Picture', PS_PICTURE], ['sound', 'Sound', PS_SOUND]].forEach(function (x) {
-        var l = el('label', 'nx-sl nx-field' + (r.power === 'off' ? ' nx-off' : ''), null, { for: 'nxps-' + n + '-' + x[0] });
+        var l = el('label', 'nx-sl nx-field', null, { for: 'nxps-' + n + '-' + x[0] });
         l.appendChild(el('span', null, x[1]));
         l.appendChild(selOf('nxps-' + n + '-' + x[0], x[1] + ' of ' + title, x[2], r[x[0]], function (v) { r[x[0]] = v; drawSetup(); }, r.power === 'off'));
         opts.appendChild(l);
@@ -5630,12 +5653,13 @@
       parts.push(opts);
     });
     fillIn($('nxpsgroups'), parts);
-    // the node: what it does, then what that needs, in a room kept for the most a choice needs
+    // the node: what it does, then what that needs directly under it
     var b = f.box;
     options($('nxpsbox'), withValue(psBoxes(), b.action, b.action), b.action);
     $('nxpsfilerow').hidden = $('nxpslooprow').hidden = b.action !== 'file';
     $('nxpspadrow').hidden = b.action !== 'pad';
     $('nxpsstreamrow').hidden = b.action !== 'stream';
+    optsFit($('nxpsboxopts'));
     var clips = stClips().map(function (n) { return [n, base(n)]; });
     if (b.action === 'file' && !b.file && clips.length) b.file = clips[0][0];
     options($('nxpsfile'), b.file ? withValue(clips, b.file, base(b.file)) : clips.length ? clips : [['', 'No clips yet']], b.file);
@@ -6113,7 +6137,6 @@
     ['nxnetiface', 'nxnetmode', 'nxnetsecs', 'nxnetpick', 'nxnetscan', 'nxnetssid', 'nxnetsec', 'nxnetpass', 'nxnetband', 'nxnetaddr', 'nxnetprefix', 'nxnetgw', 'nxnetdns'].forEach(function (id) { $(id).disabled = off; });
     Array.prototype.forEach.call($('nxnethidden').querySelectorAll('button'), function (b) { b.disabled = off; b.setAttribute('aria-pressed', (b.getAttribute('data-v') === 'true') === !!f.hidden ? 'true' : 'false'); });
     var m = f.mode, wifi = kind === 'wifi' && m !== 'off', join = wifi && m !== 'hotspot';
-    $('nxnetopts').classList.toggle('nx-optswifi', kind === 'wifi');
     var scan = T.netScan, nets = scan && scan.networks ? scan.networks : [];
     var picks = [['', scan === null ? 'Find networks first' : scan.busy ? 'Looking...' : nets.length ? 'Choose a network' : 'None found']]
       .concat(nets.filter(function (n) { return n.security !== 'unsupported'; }).map(function (n) { return ['n:' + n.ssid, n.ssid + ' · ' + n.signal + '%' + (n.security === 'open' ? ' · open' : '') + (n.in_use ? ' · in use' : '')]; }))
@@ -6135,6 +6158,7 @@
     $('nxnetaddr').placeholder = m === 'hotspot' ? '10.43.0.1' : m === 'share' ? '10.42.0.1' : '192.168.1.50';
     options($('nxnetprefix'), NET_PREFIX.map(function (n) { return [String(n), n + ' (' + netMask(n) + ')']; }), f.prefix || '24');
     $('nxnetgwrow').hidden = $('nxnetdnsrow').hidden = m !== 'static';
+    optsFit($('nxnetopts'));
     var plan = $('nxnetplan');
     plan.hidden = T.netPlan === null;
     setText(plan, T.netPlan || '');
@@ -6172,8 +6196,8 @@
 
   // ---- Setup, Advanced: Output and effects, Audio and tempo, Shaders and Auto ----
   // Three pages of the Advanced list drawn here; the other five still open the classic panel. Their rows are plain
-  // rows as on the Basics pages: a choice that does not apply now keeps its room (nx-off), so nothing moves, and Off
-  // hides what depends on it; what the node knows is a menu; what stops or undoes something asks in place first.
+  // rows as on the Basics pages: a row that does not apply to the choice above it is hidden and the rows under it move
+  // up (D182), so Off hides what depends on it; what the node knows is a menu; what stops or undoes something asks in place first.
   //   Output and effects: the picture from the status's mix (POST /api/control: opacity, size, position, position_y,
   //   flip_h, flip_v, rotate, reset; POST /api/testpattern), FX files (GET /api/effects, POST /api/effects/library:
   //   an Operator's and the Owner's) and the output (GET and POST /api/output, POST /api/output/av: the Owner's, not
@@ -6193,7 +6217,8 @@
   T.picWant = {}; T.picNext = {};
   function readOr(old, r) { return r.ok ? r.data : old && !old.why ? old : { why: sentence(r.data.error || 'Not read') + '.' }; }
   function advRemote() { return !!(S.device && S.device.remote); }
-  function offRow(r, off) { if (off) r.classList.add('nx-off'); return r; }      // (a row that does not apply now: its room is kept)
+  function offRow(r, off) { if (off) r.hidden = true; return r; }      // (a row that does not apply now: out of the layout, D182)
+  function roomRow(r, off) { if (off) r.classList.add('nx-off'); return r; }  // (a message row with nothing to say now: its room is kept, D182)
   function secsWords(n) { return n < 60 ? n + ' seconds' : n % 60 ? Math.floor(n / 60) + ' min ' + (n % 60) + ' s' : n === 60 ? '1 minute' : n / 60 + ' minutes'; }
   // Off and On for a row; na: why this device may not change it (greyed, the tap says why); off: not now (disabled)
   function onOff(id, label, on, pick, na, off) {
@@ -6372,7 +6397,7 @@
           setSend('outav', '/api/output/av', body, line, function (r) { T.out = r; return [turnOn ? 'The AV output is on after the next restart.' : 'The AV output is off after the next restart.']; });
         });
       } }] : [] }));
-      // (the TV standard applies only while the AV output is off and can be turned on: its room is kept otherwise)
+      // (the TV standard applies only while the AV output is off and can be turned on: hidden otherwise)
       var norms = (av.norms || []).map(function (n) { return [String(n), n + (n === av.default_norm ? ' (usual)' : '')]; });
       var nsel = selOf(pre + 'norm', 'TV standard of the AV output', norms.length ? norms : [['', '-']], T.outNorm || av.norm || av.default_norm || '', function (v) { T.outNorm = v; }, !norms.length || avBusy);
       if (why) naMark(nsel, why);
@@ -6448,7 +6473,7 @@
       } };
     }) }));
     fillIn($('nxauout'), rows);
-    // Audio-reactive: what the node listens to. Off hides the rest, whose room is kept. Where the node draws no shaders
+    // Audio-reactive: what the node listens to. Off hides the rest, and what is under it moves up. Where the node draws no shaders
     // nothing reacts to it on the screen, and the levels still go out over OSC and give the tempo: it is Listening (D179).
     setText($('nxaurxcap'), nodeHas('shaders') ? 'Audio-reactive' : 'Listening');
     var rx = [];
@@ -6581,7 +6606,7 @@
   });
 
   // ---- Setup, Advanced: Inputs, Controllers and This node (D170) ----
-  // Three more pages of the Advanced list, drawn as the three above (D169): rows that do not apply keep their room,
+  // Three more pages of the Advanced list, drawn as the three above (D169): rows that do not apply are hidden,
   // what the node knows is a menu, Add stands at the top, and what interrupts the output, restarts the player or
   // removes something asks in place first. What is large or rare stays on the classic page, one row away.
   //   Inputs: what the node looks for and shows of NDI (GET /api/ndi; POST /api/ndi {action: add_address,
@@ -6914,8 +6939,8 @@
     var add = [btnRow({ key: 'mi-action', name: 'What it does', cls: 'nx-advsel', ctl: selOf('nxmiaction', 'What the control does', choices, f.action, function (v) { T.miForm.action = v; drawSetup(); }, held) })];
     var bsel = selOf('nxmibank', 'Bank', [['0', 'Bank A'], ['1', 'Bank B'], ['2', 'Bank C']], String(f.bank), function (v) { T.miForm.bank = parseInt(v, 10) || 0; }, held);
     var psel = selOf('nxmipad', 'Pad', Array.apply(null, Array(12)).map(function (_, i) { return [String(i), 'Pad ' + (i + 1)]; }), String(f.index), function (v) { T.miForm.index = parseInt(v, 10) || 0; }, held);
-    // (the bank only for a pad of a bank; the row only for a pad: their room is kept otherwise)
-    if (f.action !== 'pad') bsel.classList.add('nx-off');
+    // (the bank only for a pad of a bank; the row only for a pad: hidden otherwise)
+    if (f.action !== 'pad') bsel.hidden = true;
     var prow = btnRow({ key: 'mi-pad', name: 'Pad', cls: 'nx-advsel', ctl: bsel });
     prow.appendChild(psel);
     add.push(offRow(prow, f.action !== 'pad' && f.action !== 'bank_pad'));
@@ -6980,7 +7005,7 @@
           if (v === !!L.on || pgNa('mi', lwhy)) return;
           miPost('/api/midi', { controller: c.name, lights: v }, 'milights', 'The lights of ' + nm + ' are ' + (v ? 'on.' : 'off.'));
         }, lwhy, !!T.busy.milights) }));
-        // (the brightness where the controller has one, and the test sweep, only while the lights are on: room kept)
+        // (the brightness where the controller has one, and the test sweep, only while the lights are on)
         if (L.levels) {
           cr.push(offRow(btnRow({ key: 'mi-bright-' + c.name, name: 'Brightness', cls: 'nx-advrot', ctl: segOf('nxmibright-' + i, 'Brightness of the lights of ' + nm, [['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], L.brightness, function (v) {
             if (v !== L.brightness && !pgNa('mi', lwhy)) miPost('/api/midi', { controller: c.name, brightness: v }, 'milights', 'Brightness ' + v + '.');
@@ -7054,7 +7079,8 @@
     else {
       var warn = d.why ? endStop(d.why) : d.note ? String(d.note) : '';
       sr.push(actRow({ key: 'nd-inuse', name: 'In use', line: (d.used ? scrWords(d.used) + (d.saved === 'auto' ? ', Automatic' : ', chosen by hand') + (warn ? '. ' + warn : '') : warn || 'Not known yet'), lineCls: (warn ? 'nx-warn ' : '') + 'nx-st2' }));
-      // (the mode, then the keep: the keep row keeps its room while nothing waits, so a try moves nothing)
+      // (the mode, then the keep: the keep row comes from a try and goes on the node's own timer, so it is a message and
+      // keeps its room while nothing waits, D182)
       var p = d.pending;
       if (!(d.modes || []).length && !p) {
         sr.push(actRow({ key: 'nd-mode', name: 'Mode', line: d.connected ? 'The screen\'s modes are read each time the player starts' : 'No screen is connected. Connect one, then restart the player', lineCls: 'nx-st2' }));
@@ -7075,7 +7101,7 @@
           } }] }));
         var left = p && T.scrEnd ? Math.max(0, Math.ceil((T.scrEnd - Date.now()) / 1000)) : p ? p.seconds_left : 0;
         var what = p ? (p.mode === 'auto' ? 'Automatic' : scrWords(p.mode)) : '';
-        sr.push(offRow(btnRow({ key: 'nd-keep', name: p ? 'Keep ' + what + '?' : 'Keep this mode?', line: !p ? '' : p.state === 'waiting' ? 'Goes back in ' + left + ' s unless kept' : 'The player is starting with it...', lineCls: 'nx-warn nx-st2', btns: [
+        sr.push(roomRow(btnRow({ key: 'nd-keep', name: p ? 'Keep ' + what + '?' : 'Keep this mode?', line: !p ? '' : p.state === 'waiting' ? 'Goes back in ' + left + ' s unless kept' : 'The player is starting with it...', lineCls: 'nx-warn nx-st2', btns: [
           { t: 'Go back now', id: 'nxndscrback', off: !p || !!T.busy.scrback, press: function () { setSend('scrback', '/api/screen/revert', {}, 'nd', function (r) { T.scr = r; T.scrEnd = null; return ['Going back to the mode before.']; }); } },
           { t: 'Keep', id: 'nxndscrkeep', cls: 'nx-pri', na: keepWhy, off: !p || p.state !== 'waiting' || !!T.busy.scrkeep, press: function () {
             if (pgNa('nd', keepWhy)) return;
@@ -7164,8 +7190,8 @@
   }
 
   // ---- Setup, Advanced: Mapping and graphics, and Other nodes (D172) ----
-  // The last two pages of the Advanced list, drawn as the six above (D169, D170): rows that do not apply keep their
-  // room, what the node knows is a menu, Add stands at the top, and what interrupts the output, removes something or
+  // The last two pages of the Advanced list, drawn as the six above (D169, D170): rows that do not apply are
+  // hidden, what the node knows is a menu, Add stands at the top, and what interrupts the output, removes something or
   // untrusts a node asks in place first, naming it. What is drawn by hand stays on the classic pages, one row away.
   //   Mapping and graphics, an Operator's and the Owner's: the mapping (GET /api/mapper; POST /api/mapper {action: on,
   //   edit, save, load, delete, remove, show, source}; POST /api/mapper/remote {allow}, the Owner's), the masks (GET
