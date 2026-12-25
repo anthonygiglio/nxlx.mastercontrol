@@ -1948,6 +1948,29 @@ class Api:
             raise ApiError(404, "no thumbnail yet")
         return got
 
+    def shader_thumb_token(self, sid):
+        """The key of the picture of the shader `sid` (D181) when it is made, else None (and it is asked for). None
+        on a node whose shaders are off or not there, or that draws no shader pictures."""
+        shaders = getattr(self, "shaders", None)
+        if self.thumbs is None or not self.thumbs.shaders or shaders is None or not shaders.enabled():
+            return None
+        try:
+            return self.thumbs.token(os.path.realpath(shaders._path(sid)[0]))
+        except ApiError:
+            return None
+
+    def shader_thumb(self, sid):
+        """(jpeg bytes, key) of the picture of a shader of the library (GET /api/shaders/thumb, D181). The id is
+        found as a play finds it (Engine._path): a file of the shader folders only, never a path."""
+        shaders = getattr(self, "shaders", None)
+        if self.thumbs is None or not self.thumbs.shaders or shaders is None or not shaders.enabled():
+            raise ApiError(404, "this node makes no shader thumbnails")
+        path = os.path.realpath(shaders._path(sid)[0])
+        got = self.thumbs.read(path)
+        if got is None:
+            raise ApiError(404, "no thumbnail yet")
+        return got
+
     def _thumb_forget(self, path):
         if self.thumbs is not None:
             self.thumbs.forget(os.path.realpath(path))
@@ -2166,6 +2189,15 @@ class Api:
                     if f and f not in thumbs:
                         thumbs[f] = self.thumb_token(f, root)
             out["thumbs"] = {f: t for f, t in thumbs.items() if t}
+            # D181: {shader id: key} for each shader pad whose picture is made (none where shaders are off or absent)
+            pics = {}
+            for b in out["banks"]:
+                for p in b.get("pads", []):
+                    sid = (self.pad_shader(p) or (None,))[0]
+                    if isinstance(sid, str) and sid and sid not in pics:
+                        pics[sid] = self.shader_thumb_token(sid)
+            if any(pics.values()):
+                out["shader_thumbs"] = {s: t for s, t in pics.items() if t}
         if not policy.is_guest(device):
             from . import ndi as ndi_mod
             held = {self.pad_ndi(p) for b in out["banks"] for p in b["pads"]} - {None}

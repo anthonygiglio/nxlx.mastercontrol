@@ -29,6 +29,7 @@ const CHECKS = [
   ['next-wide', 'new panel at every width: tablets, a laptop, phones, the seams, short frames that scroll, the safe areas, two older engines'],
   ['next-release', 'new panel bars in the open area\'s colour, the primary button in every look, and an open page that loads a new release at a calm moment only'],
   ['next-thumbs', 'new panel pictures of clips and stills (D166): pads, the Library, the selector, late and missing ones, every width and look; the Volume thumb; More on an upright tablet'],
+  ['next-shader-thumbs', 'new panel pictures of shaders (D181): pads, the selector and the Library, a late one moves nothing, a phone and a laptop'],
   ['next-connect', 'new panel Connect (D174): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
   ['next-ask', 'new panel Ask to join (D176): asking, waiting, let in as each role, refused, run out, cancel, several requests, the Owner question, another Owner first, the switch, every width'],
   ['next-lean', 'new panel on a lean node (D179): a Pi 3 on the classic renderer, nothing it does not have offered, no request it would refuse; a standard node on the classic renderer'],

@@ -2151,6 +2151,10 @@ class Engine:
                "controls": len(parsed["inputs"]), "gpu": "first play"}
         if skipped:
             out["not_corrected"] = skipped
+        thumbs = self._thumbs()
+        if thumbs is not None and not os.path.islink(final):
+            # D181: its picture is asked for now and comes in a later list (or now, when these bytes had one)
+            out["thumb"] = "made" if thumbs.token(os.path.realpath(final)) else "pending"
         return out
 
     @staticmethod
@@ -2202,11 +2206,15 @@ class Engine:
             path = self._hidden_upload(sid)
             if not path:
                 raise ApiError(409, "a bundled shader cannot be deleted; switch it off for Vibes instead")
+        real = os.path.realpath(path)
         with self._lock:
             try:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
+            thumbs = self._thumbs()
+            if thumbs is not None:
+                thumbs.forget(real)                 # its picture goes with it (D181)
             if source != "drive":
                 self._keep_original(sid, None)
             if self.error and self.error["id"] == sid:      # a refusal of a file that is gone says nothing any more
@@ -2229,11 +2237,34 @@ class Engine:
                     playing["pass_ms"] = round(x["avg"] / 1e6, 2)
         vibes = getattr(self.api, "vibes", None)
         size = render_size(self.screen(), self.height_for(showing["id"] if showing else None, cfg))
-        return {"enabled": self.enabled(), "shaders": self.library() if self.enabled() else [], "playing": playing,
+        rows = self.library() if self.enabled() else []
+        self._with_thumbs(rows)
+        return {"enabled": self.enabled(), "shaders": rows, "playing": playing,
                 "error": self.error, "vibes": vibes.status() if vibes else {"running": False},
                 "config": {"dwell": cfg["dwell"], "vary": cfg["vary"], "height": cfg["height"]},
                 "render": {"width": size[0], "height": size[1], "fps": CARRIER_FPS, "heights": list(HEIGHTS)},
                 "limits": {"bytes": MAX_SOURCE, "inputs": MAX_INPUTS, "uploads": MAX_UPLOADS, "dwell": [DWELL_MIN, DWELL_MAX]}}
+
+    def _thumbs(self):
+        """The node's thumbnails when they draw shaders (D181), for a generator library; else None."""
+        thumbs = getattr(self.api, "thumbs", None)
+        return thumbs if self.KIND == GENERATOR and thumbs is not None and getattr(thumbs, "shaders", False) else None
+
+    def _with_thumbs(self, rows):
+        """Put "thumb", the key of its picture, on each row whose picture is made (D181); the others are asked for.
+        A shader that cannot be shown, or that this node's GPU refused, has none."""
+        thumbs = self._thumbs()
+        if thumbs is None:
+            return
+        for r in rows:
+            if r.get("error") or r.get("refused"):
+                continue
+            try:
+                key = thumbs.token(os.path.realpath(self._path(r["id"])[0]))
+            except (ApiError, KeyError):
+                continue
+            if key:
+                r["thumb"] = key
 
     def _need(self):
         if not self.enabled():

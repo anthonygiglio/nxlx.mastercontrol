@@ -135,6 +135,7 @@ CARRIED = {
     ("POST", "/api/mapper/remote"): SAME,
     ("GET", "/api/media"): SAME,
     ("GET", "/api/media/thumb"): SAME,
+    ("GET", "/api/shaders/thumb"): SAME,                # D181: as the picture of a clip
     ("POST", "/api/media/delete"): SAME,
     ("GET", "/api/media/import"): SAME,
     ("POST", "/api/media/import"): SAME,

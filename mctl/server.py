@@ -402,22 +402,39 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 self._who("GET", "/api/media/thumb")
                 query = parse_qs(urlsplit(self.path).query)
                 name = (query.get("name") or [""])[0]
-                asked = (query.get("v") or [""])[0]
-                data, key = api.media_thumb(name)
-                etag = '"%s"' % key
-                cache = "private, max-age=31536000, immutable" if asked == key else "private, no-cache"
-                if self.headers.get("If-None-Match") == etag:
-                    self.send_response(304)
-                    self.send_header("ETag", etag)
-                    self.send_header("Cache-Control", cache)
-                    self.end_headers()
-                    return
-                self._send(200, data, "image/jpeg", extra=[("ETag", etag)], cache=cache)
+                self._thumb_answer(api.media_thumb(name), (query.get("v") or [""])[0])
             except ApiError as e:
                 self._json(e.status, {"error": e.message})
             except Exception:
                 traceback.print_exc()
                 self._json(500, {"error": "internal error"})
+
+        def _shader_thumb(self):
+            """GET /api/shaders/thumb?id=aurora.fs&v=KEY: the picture of a shader (D181), for anyone who may list the
+            shaders (a Guest too: the pads show them). The id is found as a play finds it, so only a file of the
+            shader folders is ever read. Kept by the browser as the clip pictures are."""
+            try:
+                self._who("GET", "/api/shaders/thumb")
+                query = parse_qs(urlsplit(self.path).query)
+                self._thumb_answer(api.shader_thumb((query.get("id") or [""])[0]), (query.get("v") or [""])[0])
+            except ApiError as e:
+                self._json(e.status, {"error": e.message})
+            except Exception:
+                traceback.print_exc()
+                self._json(500, {"error": "internal error"})
+
+        def _thumb_answer(self, got, asked):
+            """A thumbnail's JPEG with its key as the ETag: kept a year when asked for by that key."""
+            data, key = got
+            etag = '"%s"' % key
+            cache = "private, max-age=31536000, immutable" if asked == key else "private, no-cache"
+            if self.headers.get("If-None-Match") == etag:
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", cache)
+                self.end_headers()
+                return
+            self._send(200, data, "image/jpeg", extra=[("ETag", etag)], cache=cache)
 
         def _graphics_preview(self, body=None):
             """GET /api/graphics/preview.png?id=g1234: the node-made picture of one graphic as it is saved. POST the same
@@ -488,6 +505,8 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 return self._graphics_thumb()
             if path == "/api/media/thumb":
                 return self._media_thumb()
+            if path == "/api/shaders/thumb":
+                return self._shader_thumb()
             if path == "/api/graphics/preview.png":
                 return self._graphics_preview()
             if path == "/api/https" or path.startswith("/api/https/") or path == "/api/fleet/card":
@@ -1216,9 +1235,11 @@ def build(env=None, player=None):
     # runs. A Pi 3, a smaller Pi and an unnamed ARM board make none unless NXLX_THUMBNAILS=on says so, as their cost
     # there is not measured (D179);
     # NXLX_THUMBNAILS=off in the node's environment file switches them off on any node.
-    from . import thumbs as thumbs_mod
+    # Shaders get theirs in the same queue, drawn by a headless mctl-render of their own on the software GPU (D181),
+    # where mctl-render is built; whichever renderer draws the screen is never asked.
+    from . import renderer as renderer_mod, thumbs as thumbs_mod
     api.thumbs = thumbs_mod.Thumbs(os.path.join(state, "thumbs"), getattr(player, "mpv_bin", "mpv"),
-                                   enabled=thumbs_mod.made_here(board["kind"], env),
+                                   enabled=thumbs_mod.made_here(board["kind"], env), render_bin=renderer_mod.binary(env),
                                    busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr))
     # The look at a clip after its upload (D180): the same priority and the same pause for transitions as the pictures
     from . import clipcheck as clipcheck_mod

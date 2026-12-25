@@ -1126,10 +1126,11 @@
   var NDI_PAD_GUEST = 'This pad plays an NDI source. Ask an operator to start it.';
   var RENDER_PAD_GUEST = 'This pad cues a render node. Ask an operator to start it.';
   var PADS_UNREAD = 'Pads could not be read. Trying again.';
-  var P = { banks: [], ndi: {}, render: {}, thumbs: {}, bank: 0, sheet: null, holding: null, failed: false };
+  var P = { banks: [], ndi: {}, render: {}, thumbs: {}, shaderThumbs: {}, bank: 0, sheet: null, holding: null, failed: false };
   function padsGot(d) {
     P.banks = Array.isArray(d.banks) ? d.banks : []; P.ndi = d.ndi || {}; P.render = d.render || {};
     P.thumbs = d.thumbs && typeof d.thumbs === 'object' ? d.thumbs : {};
+    P.shaderThumbs = d.shader_thumbs && typeof d.shader_thumbs === 'object' ? d.shader_thumbs : {};
     if (P.bank >= P.banks.length) P.bank = 0;
     picRetry();
   }
@@ -1167,9 +1168,14 @@
     img.src = src;
     holder.insertBefore(img, holder.firstChild);
   }
-  function picBox(file, key) {             // the picture's own box at the start of a row of clips or stills
+  // A shader's picture (D181): the same, by its id and the key that GET /api/pads (`shader_thumbs`) or GET
+  // /api/shaders (`thumb` of each shader) gave.
+  function shaderSrc(id, key) {
+    return id && typeof key === 'string' && /^[0-9a-f]{32}$/.test(key) ? '/api/shaders/thumb?id=' + encodeURIComponent(id) + '&v=' + key : '';
+  }
+  function picBox(file, key, shader) {     // the picture's own box at the start of a row of clips, stills or shaders
     var box = el('span', 'nx-lt', null, { 'aria-hidden': 'true' });
-    picSet(box, thumbSrc(file, key));
+    picSet(box, shader ? shaderSrc(file, key) : thumbSrc(file, key));
     return box;
   }
   function padShader(pad) { return !pad.file && typeof pad.shader === 'string' && pad.shader ? pad.shader : ''; }
@@ -1330,7 +1336,8 @@
       var btn = box.children[i];
       if (!btn) return;
       var on = !padEmpty(pad) && padPlaying(pad, pl), label = btn.getAttribute('data-says') + (on ? ', playing' : '') + (mayAssign() ? '. Hold to assign.' : '.');
-      picSet(btn, pad.file ? thumbSrc(pad.file, P.thumbs[pad.file]) : '');      // a clip or a still only: a shader, NDI and a cue keep the plain tile
+      // a clip, a still or a shader (D181); NDI and a cue keep the plain tile
+      picSet(btn, pad.file ? thumbSrc(pad.file, P.thumbs[pad.file]) : padShader(pad) ? shaderSrc(padShader(pad), P.shaderThumbs[padShader(pad)]) : '');
       btn.classList.toggle('nx-on', on);
       if (btn.getAttribute('aria-pressed') !== (on ? 'true' : 'false')) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       if (btn.getAttribute('aria-label') !== label) btn.setAttribute('aria-label', label);
@@ -1392,7 +1399,7 @@
       if (!s.shaders.ok) return sentence(s.shaders.data.error || 'The shaders could not be read') + '.';
       if (s.shaders.data.enabled === false) return 'Shaders are off on this node.';
       var all = (s.shaders.data.shaders || []).filter(function (x) { return x && !x.error; });
-      return all.length ? all.map(function (x) { return { id: x.id, name: shaderNice(x.id), meta: x.presets && x.presets.length ? x.presets.length + (x.presets.length === 1 ? ' preset' : ' presets') : '', presets: x.presets || [] }; })
+      return all.length ? all.map(function (x) { return { id: x.id, name: shaderNice(x.id), pic: typeof x.thumb === 'string' ? x.thumb : '', shader: true, meta: x.presets && x.presets.length ? x.presets.length + (x.presets.length === 1 ? ' preset' : ' presets') : '', presets: x.presets || [] }; })
         : 'No shaders on the node yet.';
     }
     if (!s.ndi) return 'Looking for NDI sources...';
@@ -1444,7 +1451,7 @@
     rows.forEach(function (x, at) {
       var on = !!s.pick && s.pick.kind === s.kind && s.pick.id === x.id, here = !!was && was.kind === s.kind && was.id === x.id;
       var row = el('button', 'nx-row' + (on ? ' nx-sel' : '') + (x.ndi ? ' nx-ndi' : ''), null, { type: 'button', 'aria-pressed': on ? 'true' : 'false', 'data-id': x.id, disabled: x.off ? '' : null });
-      if (x.pic !== undefined) row.appendChild(picBox(x.id, x.pic));
+      if (x.pic !== undefined) row.appendChild(picBox(x.id, x.pic, x.shader));
       row.appendChild(words([[x.ndi ? ndiSplit(x.name)[0] : x.name, '', x.ndi ? x.name : ''], [x.meta, 'nx-m']]));
       row.appendChild(here ? el('span', 'nx-chip nx-on', 'On this pad') : el('span', 'nx-chev', on ? 'Selected' : 'Select'));
       row.addEventListener('click', function () {
@@ -3129,7 +3136,7 @@
       var on = libPlaying(x, pl);
       var ndi = x.kind === 'ndi';
       var row = el('button', 'nx-row' + (ndi ? ' nx-ndi' : ''), null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
-      if (x.kind === 'clips' || x.kind === 'stills') row.appendChild(picBox(x.id, x.raw && x.raw.thumb));
+      if (x.kind === 'clips' || x.kind === 'stills' || x.kind === 'shaders') row.appendChild(picBox(x.id, x.raw && x.raw.thumb, x.kind === 'shaders'));
       row.appendChild(words([[ndi ? ndiSplit(x.name)[0] : x.name, '', ndi ? x.name : ''], [x.meta, 'nx-m']]));
       row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
       row.addEventListener('click', function () { itemOpen(x, row); });

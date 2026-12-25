@@ -566,7 +566,8 @@ From the route table in `mctl/api.py` and `policy.OUTSIDE` (a Guest's extra form
 - **Nobody** (before pairing): `GET /api/hello`, `POST /api/pair`, `/api/session`, `/api/logout`, `/api/support/login`.
 - **Guest (view)**: the reads the panel draws from: `GET /api/status`, `/media`, `/pads`, `/modules`, `/theme`, `/health`,
   `/projectors`, `/room`, `/schedule`, `/shaders`, `/effects`, `/overlay`, `/mapper`, `/audio`, `/autostart`, `/streams`,
-  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`, `/media/thumb` (D166; not for a
+  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`, `/media/thumb` (D166) and
+  `/shaders/thumb` (D181; neither for a
   controller or a support session below the Owner's, which are held to `policy.LEGACY_LIVE`); `POST /api/media/info`.
 - **Operator (live)**: playing and mixing (`/api/play`, `/control`, `/blackout`, `/fade`, `/fadein`, `/fadeout`, `/mix`,
   `/testpattern`, `/testtone`, `/player/restart`), shaders and effects (every POST), Vibes, pads, the overlay, the
@@ -842,7 +843,11 @@ Setup:
   pad's outline (and the hold's) is drawn over it. The node names the pictures it has made in `GET /api/pads` (`thumbs`,
   file to key) and the pad asks for `GET /api/media/thumb?name=&v=key`; the picture is placed over the whole pad and
   shown once it has loaded, so one that comes late moves nothing, and one that is missing or refused leaves the plain
-  tile; it is asked for once more after the next read of a list (on every pad that has it), then not again while the page is open. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
+  tile; it is asked for once more after the next read of a list (on every pad that has it), then not again while the page is open.
+  A shader pad shows its shader's picture the same way (D181): `GET /api/pads` names them in `shader_thumbs` (shader
+  id to key; not there on a node without shaders or without shader pictures) and the pad asks for
+  `GET /api/shaders/thumb?id=&v=key`; the SHADER kind and the name stay as they are. An NDI or cue pad and an empty
+  pad keep the plain tile. A tap plays it with the
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; from stopped (nothing on the screen) a
   Crossfade, a wipe or a slide brings the pad up from black over the Time (D173). An empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
@@ -858,7 +863,8 @@ Setup:
   the list (`#nxpadlist`), where a tap chooses a row; between the kinds and the list only the message line's one line
   of 16 px. Nothing is written before Save: one `POST /api/pads` in the form
   this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open. A row of Clips or
-  Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166).
+  Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166);
+  a row of Shaders starts with the shader's picture in the same box (D181, `thumb` of each shader in `GET /api/shaders`).
 - **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
   (`#nxfxslots`, each `#nxfx-N`): its number, the FX's name or Empty, a line with Mix and the FX's own numbers (or
   "Select an FX"), and On and Off (`#nxfxon-N`, `#nxfxoff-N`) for an Owner and an Operator, a chip for others; every
