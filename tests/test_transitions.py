@@ -3843,6 +3843,56 @@ class Stress(ServerBase):
         self.assertEqual(self.helper.running, 1 if piped else 0, "the live input's helper and what mpv plays disagree\n" + said)
         self.assertEqual(player.pipe_playing, piped, "the player's word for whether the pipe plays is not what mpv plays\n" + said)
 
+    def settled(self, seconds=2.0):
+        """Wait until the fader's ramps have ended (its label clears) and a little more."""
+        deadline = self.time.monotonic() + seconds
+        while self.time.monotonic() < deadline and self.api.fader.label is not None:
+            self.time.sleep(0.01)
+        self.time.sleep(0.05)
+
+    def test_seed_4242_round_40_a_vibes_dip_over_a_finished_fade_in_and_a_stream_that_took_the_screen(self):
+        # The order that left the level at two thirds with no label (CI, Python 3.9), made by hand and without
+        # timing: a stream is tapped (its level's mark), a Fade in runs to its end, Vibes' own dip writes its steps
+        # (it did so without the fader), the stream loads and leaves the level alone (the Fade in took the fader
+        # since its mark), and Vibes' way up finds the screen gone and did not put the level back (not its carrier).
+        api, vibes = self.api, self.api.vibes
+        self.settings.data["mix"] = T.stored("cut", 0.3)
+        api.play({"file": "a.mp4"}, None, "stress")
+        api.shaders.show(self.sid)                                  # a generator, as while Vibes rotates
+        self.settled()
+        mark = api._level_mark()                                    # the stream's tap
+        api.fadein({"seconds": 0.3}, None, "stress")
+        self.settled()
+        self.assertEqual(self.brightness(), 0)
+        vibes.running, vibes.epoch = True, self.player.source_epoch
+        self.assertTrue(vibes._fade(vibes._level(), False, 0.3))   # Vibes' way down, to black
+        with api._player_lock():                                    # the stream loads: the screen is no longer Vibes'
+            self.player.play(["rtsp://192.168.1.60/live"], False, None, False, False)
+        api._show_level(mark)                                       # its own level: a newer wish took the fader since
+        if not vibes._fade(0, True, 0.3):                           # the way up: the screen is gone
+            vibes._undip()
+        vibes.running = False
+        self.settled()
+        self.assertEqual(self.brightness(), 0, "the level was left where Vibes' dip had it: brightness %s" % self.brightness())
+
+    def test_a_vibes_dip_gives_way_to_a_newer_wish_for_the_level(self):
+        # whoever takes the fader after the dip did has the last word: the dip's later steps do not land over it
+        api, vibes = self.api, self.api.vibes
+        self.settings.data["mix"] = T.stored("cut", 0.3)
+        api.play({"file": "a.mp4"}, None, "stress")
+        api.shaders.show(self.sid)
+        self.settled()
+        vibes.running, vibes.epoch = True, self.player.source_epoch
+        down = self.threading.Thread(target=lambda: vibes._fade(vibes._level(), False, 0.6))
+        down.start()
+        self.time.sleep(0.02)
+        api.control({"action": "opacity", "value": 40}, None, "stress")
+        down.join(5)
+        self.assertTrue(vibes._fade(0, True, 0.3))
+        vibes.running = False
+        self.settled()
+        self.assertEqual(self.brightness(), int(round(-100 * (1 - 102 / 255.0))))
+
     def replay(self, seed, number, times=20):
         """Run one round again, `times` times: its actions and delays are the same, the interleaving is not."""
         for _ in range(times):
