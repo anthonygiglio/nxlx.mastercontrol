@@ -649,6 +649,13 @@ class Api:
             return False
         return True
 
+    def screen_quiet_for_pictures(self):
+        """True only when the player says nothing is on the screen, the gate of the shader pictures (D181): see
+        thumbs.screen_quiet, one connection with a short wait; any doubt is False. Not `_screen_empty`, which the fades
+        from black (D173) use and which takes a player that cannot be reached as an empty screen."""
+        from . import thumbs as thumbs_mod
+        return thumbs_mod.screen_quiet(self.player.ipc.batch)
+
     def _black_start(self, status=None):
         """Seconds over which a new picture comes up from black, or None (D173). With a Crossfade, a wipe or a slide
         chosen and nothing on the screen (stopped, black, at power-up) there is nothing to blend from: the clip, the
@@ -1605,6 +1612,8 @@ class Api:
                 t = self.thumb_token(d["name"], root)
                 if t:
                     d["thumb"] = made[d["name"]] = t
+                elif self._thumb_gave_up(d["name"], root):
+                    d["thumb_failed"] = True    # none comes soon: the panel stops looking for it
             for g in groups or ():
                 for f in g["files"]:
                     if f["name"] in made:
@@ -1782,6 +1791,10 @@ class Api:
         """What an upload's answer says of the file (D180): {name, size, kind} and, for a clip on a node that checks
         clips, {verdict, notes, info}. Never raises: the file is stored whatever the look finds."""
         out = {"name": name, "size": size, "kind": self._upload_kind(name)}
+        if self.thumbs is not None and out["kind"] in ("clip", "still", "shader") and not os.path.islink(path):
+            # its picture at the front of the queue (D166, D181): a clip's during playback, between transitions
+            from .shaders import upload_thumb
+            out.update(upload_thumb(self.thumbs, os.path.realpath(path)))
         if out["kind"] != "clip" or self.clipcheck is None:
             return out
         try:
@@ -1931,6 +1944,14 @@ class Api:
         except ApiError:
             return None
 
+    def _thumb_gave_up(self, name, root=None):
+        if not self._thumb_kind(name):
+            return False
+        try:
+            return self.thumbs.gave_up(os.path.realpath(self.resolve_media(name, os.path.realpath(root) if root else None)))
+        except ApiError:
+            return False
+
     @staticmethod
     def _thumb_kind(name):
         return isinstance(name, str) and name.lower().endswith(VIDEO_EXTENSIONS + IMAGE_EXTENSIONS)
@@ -1943,6 +1964,29 @@ class Api:
         if not self._thumb_kind(name):
             raise bad("only clips and stills have thumbnails")
         path = os.path.realpath(self.resolve_media(name))
+        got = self.thumbs.read(path)
+        if got is None:
+            raise ApiError(404, "no thumbnail yet")
+        return got
+
+    def shader_thumb_token(self, sid):
+        """The key of the picture of the shader `sid` (D181) when it is made, else None (and it is asked for). None
+        on a node whose shaders are off or not there, or that draws no shader pictures."""
+        shaders = getattr(self, "shaders", None)
+        if self.thumbs is None or not self.thumbs.shaders or shaders is None or not shaders.enabled():
+            return None
+        try:
+            return self.thumbs.token(os.path.realpath(shaders._path(sid)[0]))
+        except ApiError:
+            return None
+
+    def shader_thumb(self, sid):
+        """(jpeg bytes, key) of the picture of a shader of the library (GET /api/shaders/thumb, D181). The id is
+        found as a play finds it (Engine._path): a file of the shader folders only, never a path."""
+        shaders = getattr(self, "shaders", None)
+        if self.thumbs is None or not self.thumbs.shaders or shaders is None or not shaders.enabled():
+            raise ApiError(404, "this node makes no shader thumbnails")
+        path = os.path.realpath(shaders._path(sid)[0])
         got = self.thumbs.read(path)
         if got is None:
             raise ApiError(404, "no thumbnail yet")
@@ -2166,6 +2210,15 @@ class Api:
                     if f and f not in thumbs:
                         thumbs[f] = self.thumb_token(f, root)
             out["thumbs"] = {f: t for f, t in thumbs.items() if t}
+            # D181: {shader id: key} for each shader pad whose picture is made (none where shaders are off or absent)
+            pics = {}
+            for b in out["banks"]:
+                for p in b.get("pads", []):
+                    sid = (self.pad_shader(p) or (None,))[0]
+                    if isinstance(sid, str) and sid and sid not in pics:
+                        pics[sid] = self.shader_thumb_token(sid)
+            if any(pics.values()):
+                out["shader_thumbs"] = {s: t for s, t in pics.items() if t}
         if not policy.is_guest(device):
             from . import ndi as ndi_mod
             held = {self.pad_ndi(p) for b in out["banks"] for p in b["pads"]} - {None}

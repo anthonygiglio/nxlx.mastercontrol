@@ -452,10 +452,10 @@ jobs:
           fi
           grep -q -E "^Ran [1-9]" /tmp/render.txt || { echo "::error::no test ran"; exit 1; }
           exit "${code:-0}"
-      - name: mctl-render's own shader programs (D106), against libmpv's drawing of every bundled shader (a skip is a failure)
+      - name: mctl-render's own shader programs (D106), against libmpv's drawing of every bundled shader, and the shader pictures (D181) (a skip is a failure)
         timeout-minutes: 12
         run: |
-          run="NXLX_RENDER_TEST=1 LIBGL_ALWAYS_SOFTWARE=1 python3 -X faulthandler -m unittest -v tests.test_native_shaders"
+          run="NXLX_RENDER_TEST=1 LIBGL_ALWAYS_SOFTWARE=1 python3 -X faulthandler -m unittest -v tests.test_native_shaders tests.test_shader_thumbs.RealRenderTest"
           if [ -n "${{ matrix.container }}" ]; then su ci -c "$run" > /tmp/native.txt 2>&1 || code=$?
           else sh -c "$run" > /tmp/native.txt 2>&1 || code=$?; fi
           cat /tmp/native.txt

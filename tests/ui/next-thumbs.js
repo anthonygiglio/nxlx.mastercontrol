@@ -14,8 +14,8 @@
 // shows it over the whole pad, under its number, its kind and its name, each on a flat band of the page's colour (no
 // gradient, no shadow), and the name is on top where it is; a picture that comes late moves nothing (every pad, number
 // and name measured before and after), and one that is missing (refused, or a file the node cannot read) leaves the
-// plain tile and moves nothing; the live pad keeps its outline over the picture, in the live colour; an empty pad, a
-// shader's pad and a broken clip's pad have no picture; all of it at a phone, a tablet both ways and a laptop, in the
+// plain tile and moves nothing; the live pad keeps its outline over the picture, in the live colour; an empty pad and a
+// broken clip's pad have no picture (a shader's pad: next-shader-thumbs.js); all of it at a phone, a tablet both ways and a laptop, in the
 // dark, light and night looks. The Library's rows of clips and stills and the pad's source selector show the same
 // picture in a box of its own size, there with or without it. The Volume's thumb is 20 px tall in the area's colour,
 // not the old 28 px block of the text colour. With More open on an upright tablet, a row of pads the box reaches is
@@ -303,7 +303,7 @@ async function check(o) {
             assert(contrast(word.colour, word.band) >= 4.5, at('pad ' + (i + 1) + ' ' + word.sel + ' reads on its band') + ': ' + contrast(word.colour, word.band).toFixed(2));
           }
         }
-        for (const [i, why] of [[BROKEN, 'a clip with no picture'], [EMPTY, 'an empty pad']].concat(shader ? [[SHADER, 'a shader\'s pad']] : [])) {
+        for (const [i, why] of [[BROKEN, 'a clip with no picture'], [EMPTY, 'an empty pad']]) {     // (a shader's picture: next-shader-thumbs.js, D181)
           const l = await page.evaluate(padLook, i);
           assert.deepStrictEqual([l.pic, l.img], [false, false], at(why + ' keeps the plain tile'));
         }

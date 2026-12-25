@@ -566,7 +566,8 @@ From the route table in `mctl/api.py` and `policy.OUTSIDE` (a Guest's extra form
 - **Nobody** (before pairing): `GET /api/hello`, `POST /api/pair`, `/api/session`, `/api/logout`, `/api/support/login`.
 - **Guest (view)**: the reads the panel draws from: `GET /api/status`, `/media`, `/pads`, `/modules`, `/theme`, `/health`,
   `/projectors`, `/room`, `/schedule`, `/shaders`, `/effects`, `/overlay`, `/mapper`, `/audio`, `/autostart`, `/streams`,
-  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`, `/media/thumb` (D166; not for a
+  `/sync`, `/support`, `/system`, `/inputs`, `/osc`, `/media/import`, `/preview.jpg`, `/media/thumb` (D166) and
+  `/shaders/thumb` (D181; neither for a
   controller or a support session below the Owner's, which are held to `policy.LEGACY_LIVE`); `POST /api/media/info`.
 - **Operator (live)**: playing and mixing (`/api/play`, `/control`, `/blackout`, `/fade`, `/fadein`, `/fadeout`, `/mix`,
   `/testpattern`, `/testtone`, `/player/restart`), shaders and effects (every POST), Vibes, pads, the overlay, the
@@ -842,7 +843,11 @@ Setup:
   pad's outline (and the hold's) is drawn over it. The node names the pictures it has made in `GET /api/pads` (`thumbs`,
   file to key) and the pad asks for `GET /api/media/thumb?name=&v=key`; the picture is placed over the whole pad and
   shown once it has loaded, so one that comes late moves nothing, and one that is missing or refused leaves the plain
-  tile; it is asked for once more after the next read of a list (on every pad that has it), then not again while the page is open. A shader, NDI or cue pad and an empty pad keep the plain tile. A tap plays it with the
+  tile; it is asked for once more after the next read of a list (on every pad that has it), then not again while the page is open.
+  A shader pad shows its shader's picture the same way (D181): `GET /api/pads` names them in `shader_thumbs` (shader
+  id to key; not there on a node without shaders or without shader pictures) and the pad asks for
+  `GET /api/shaders/thumb?id=&v=key`; the SHADER kind and the name stay as they are. An NDI or cue pad and an empty
+  pad keep the plain tile. A tap plays it with the
   transition in use (`POST /api/play` `{pad: [bank, index]}`) and says so; from stopped (nothing on the screen) a
   Crossfade, a wipe or a slide brings the pad up from black over the Time (D173). An empty pad says to hold it. A hold of
   450 ms (ended by a move of more than 10 px, by the finger leaving and by the browser taking the press away; Space
@@ -858,7 +863,8 @@ Setup:
   the list (`#nxpadlist`), where a tap chooses a row; between the kinds and the list only the message line's one line
   of 16 px. Nothing is written before Save: one `POST /api/pads` in the form
   this panel's pad editor sends. A refusal is said in the selector (`#nxpadmsg`), which stays open. A row of Clips or
-  Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166).
+  Stills starts with the file's picture in a box of 64 by 36 px (`.nx-lt`) that is there with or without one (D166);
+  a row of Shaders starts with the shader's picture in the same box (D181, `thumb` of each shader in `GET /api/shaders`).
 - **Play, FX** (`#nxm-fx`, D160): the FX over source 1, one row a slot in the order the node applies them
   (`#nxfxslots`, each `#nxfx-N`): its number, the FX's name or Empty, a line with Mix and the FX's own numbers (or
   "Select an FX"), and On and Off (`#nxfxon-N`, `#nxfxoff-N`) for an Owner and an Operator, a chip for others; every
@@ -1380,3 +1386,35 @@ max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes
 the new panel too (D179): what making them costs there is not measured (its 1 GB is shared with the graphics chip,
 and the peaks above were measured on x86 only). Nor does a smaller Pi (pi-other) or an ARM board not known by name
 (arm-other). `NXLX_THUMBNAILS=on` switches them on for one of those, to measure it.
+
+A shader's picture (D181) is made only while the screen shows nothing, for 10 seconds, with no transition running and
+400 MB free (MemAvailable). "Nothing" is asked of the player in one connection with a 0.5 s wait (`thumbs.screen_quiet`):
+its pid, no file loaded, idle, every source of the renderer idle (`mctl-sources`) and no generator in any source,
+Source 1 too (`mctl-shaders`); any error, no reply or answer not understood counts as showing. It is not
+`_screen_empty` (the fades from black, D173), which takes a player that cannot be reached as an empty screen and asks
+the renderer about Sources 2 and up only. While a picture is made the question is asked every 250 ms, and the job is
+stopped within about a quarter of a second of something starting (its process group killed at once; measured 0.24 to
+0.26 s with a stand-in) and done later; such stops are not failures. A refusal by the GPU ("the GPU refused") is the
+one file's failure for good; a build out of time, a file mctl-render cannot open or any other refusal is passing.
+After 3 jobs of one shader whose mctl-render could not start or draw, that shader is failed; after 3 different shaders
+in a row so, no more are made until the panel starts again, and the pictures made already are still served.
+`OOMPolicy=continue` in nxlx-web.service: an OOM kill of a picture job (clip or shader) ends that job only.
+An upload (`POST /api/shaders` upload, `POST /api/media/upload`, which a USB copy uses too) asks for its picture with
+`Thumbs.upload`: first in the queue, ahead of the bundled backlog (one already waiting moves to the front), and an
+uploaded shader needs no quiet time, only an empty screen, no transition and the memory floor, until it is first
+stopped or has waited for the screen (then the 10 s rule holds for it too); the stop on play holds. A look at the
+screen older than 2 s (`LOOK_GAP`) counts for nothing: the quiet time starts again. After making stops (3 shaders in
+a row), shaders already queued are not started. The Library's look is one chain at a time (a new Add moves its end)
+and reads only while the Library is shown and the page is not hidden. It ends for an upload as soon as its row has
+the key, its row is gone, or the list says `thumb_failed: true` (GET /api/media `details`, GET /api/shaders: no
+picture comes soon, failed for good or waiting for a later try, `Thumbs.gave_up`); a `made` or `pending` answer
+starts none.
+The answer's `thumb` is `made`, `making` (it starts once the job running now ends), or for a shader that cannot start
+now `pending` with `thumb_when: "not playing"`; no `thumb` when no picture is made of it (a sound, a failed file). A
+clip's is `making` (clips are made during playback, between transitions). The Library's Add reads the lists again
+every 2 s for up to 20 s until each `making` upload's row has its key (`picLook`), then the usual reads; the picture
+fills the box the row already has. The line under Add says "Picture when the node is not playing." only for `pending`. Clip pictures keep their rule (made during playback, between transitions), and
+shaders waiting never keep a clip out of the queue (50 clips and 100 shaders wait at most). At the panel's start every
+shader of the library is asked for, so the bundled ones come at the first quiet moments; the upload answer carries
+`thumb: "pending"` with `thumb_when: "not playing"` until then. `NXLX_SHADER_THUMBS=always` in `/etc/nxlx/nxlx.env`
+makes them during playback too, to measure it (`tools/shader-thumb-cost.py`); the memory floor still holds.

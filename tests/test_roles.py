@@ -56,6 +56,8 @@ ROWS = {
     # D166: the picture of a clip or a still, for whoever lists the library (a Guest too, also locked: the pads show it);
     # not a controller, and not a support session below the Owner's: those are held to what a presenter had before D80
     ("GET", "/api/media/thumb"): (401, 200, 200, 200, 200,  403, 403, 200,  403, 403, 403, 403),
+    # D181: the picture of a shader, for the same people as the picture of a clip (the pads show both)
+    ("GET", "/api/shaders/thumb"): (401, 200, 200, 200, 200,  403, 403, 200,  403, 403, 403, 403),
     ("GET", "/api/pads"): KINDS["read"],
     ("GET", "/api/modules"): KINDS["read"],
     ("GET", "/api/theme"): KINDS["read"],

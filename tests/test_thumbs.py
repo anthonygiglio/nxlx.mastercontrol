@@ -1104,6 +1104,40 @@ class RouteTest(ServerBase):
         st, _b, r = self.call("GET", "/api/media/thumb?name=a.mp4", token=guest, headers={"If-None-Match": '"%s"' % key})
         self.assertEqual(st, 304)
 
+    def test_a_list_says_when_no_picture_comes_soon(self):
+        self.mpv.ok = False                                   # mpv cannot read it: no picture for good
+        self.api.thumb_token("a.mp4")
+        self.assertTrue(until(self.api.thumbs.idle))
+        st, body, _ = self.call("GET", "/api/media", token=self.full)
+        self.assertEqual(st, 200, body)
+        rows = {d["name"]: d for d in body["details"]}
+        self.assertIs(rows["a.mp4"].get("thumb_failed"), True, rows["a.mp4"])
+        self.assertNotIn("thumb", rows["a.mp4"])
+        self.assertNotIn("thumb_failed", rows["song.mp3"], "a sound has no picture to fail")
+        self.mpv.ok = True
+        self.assertNotIn("thumb_failed", rows.get("s.png", {}), "one that is made or waiting says nothing")
+
+    def test_an_upload_asks_for_its_picture_at_the_front(self):
+        self.mpv.gate = threading.Event()
+        self.addCleanup(self.mpv.gate.set)
+        for n in ("a.mp4", "s.png"):
+            self.api.thumb_token(n)
+        self.assertTrue(until(lambda: len(self.mpv.calls) == 1, 5))
+        st, body, _ = self.call("POST", "/api/media/upload?name=new.mp4", raw=b"clip bytes", token=self.full,
+                                headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual(st, 200, body)
+        up = body["uploaded"]
+        self.assertEqual(up["thumb"], "making")               # clips are made during playback, between transitions
+        self.assertNotIn("thumb_when", up)
+        with self.api.thumbs._lock:
+            self.assertEqual(os.path.basename(self.api.thumbs._queue[0][0]), up["name"])
+        self.mpv.gate.set()
+        self.assertTrue(until(lambda: self.api.thumb_token(up["name"]) is not None, 10))
+        st, body, _ = self.call("POST", "/api/media/upload?name=song2.mp3", raw=b"sound", token=self.full,
+                                headers={"Content-Type": "application/octet-stream"})
+        self.assertEqual(st, 200, body)
+        self.assertNotIn("thumb", body["uploaded"], "a sound has no picture")
+
     def test_nobody_unpaired(self):
         self.ready("a.mp4")
         self.assertEqual(self.call("GET", "/api/media/thumb?name=a.mp4")[0], 401)

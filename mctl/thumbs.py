@@ -49,12 +49,43 @@ been measured. A Pi 3's 1 GB is shared with the graphics chip, and the one memor
 playing, and the peaks above were measured on an x86 node only. NXLX_THUMBNAILS=on in the node's environment file
 (/etc/nxlx/nxlx.env) switches them on for one of those, to measure that; NXLX_THUMBNAILS=off switches them off on any
 node (`switched_on`).
+
+Shaders (D181). A generator (an ISF .fs file: bundled, uploaded or on the media drive) gets a picture too, in the same
+queue and by the same one worker, so clips and shaders are made one at a time between them, under the same rules
+(transitions, stop, the retries, the bounds of the folder). What makes it is a second mctl-render of its own, started
+for the one job and ended after it: headless (EGL surfaceless, no screen, no display device), on Mesa's software GPU
+(LIBGL_ALWAYS_SOFTWARE, one rasteriser thread), at the same lowest priority and first for the OOM killer as mpv, with
+no real-time priority (its RLIMIT_RTPRIO is 0, so its render thread cannot ask for SCHED_RR). It draws the program
+the node writes for the New renderer (translate_native, its passes too) at SHADER_SIZE with TIME held at SHADER_TIME
+and every input at its default, over the black carrier, and writes one JPEG of its own picture. The node's output and
+its renderer, classic mpv or mctl-render, are only asked whether they show something (screen_quiet: reads, one
+connection, a short wait), never told anything, so nothing on any layer changes and no frame of the output waits for
+it; neither renderer can build a program without drawing it (D177), which is why a process of
+its own is used. Where mctl-render is not built, no shader gets a picture and its pad keeps the plain tile.
+
+Only while the screen shows nothing. A shader's picture is made only while the player says the output is empty (screen_quiet:
+nothing loaded and nothing on any source, Source 1 too; any doubt counts as showing), has been for
+SHADER_IDLE_SECONDS (an upload's own picture needs no quiet time until it is first stopped or waits), no transition
+runs, and the node has SHADER_MEMORY_FLOOR of memory free; a job running when something starts playing is stopped
+(its process group killed) within about a quarter of a second when the player answers, up to about 0.85 s when it
+is stalled, and done later, and such stops are not failures. Beside a playing 1080p picture on this
+software GPU, one run in three dropped 66 frames and each picture took 4.3 to 4.7 s (D181), and nothing has been
+measured on a Pi yet. NXLX_SHADER_THUMBS=always in the node's environment file lets them be made during playback too,
+to measure that (`shader_always`); the memory floor still holds. The bundled shaders are queued once at the panel's
+start (the server does it), so their pictures come at the node's first quiet moments; an upload's comes the next time
+the node shows nothing. Clip pictures keep their own rule: they are made during playback, between transitions.
+
+A shader's key is a hash of its bytes and SHADER_VERSION, not of its path: a corrected or edited upload gets a new
+picture, and a release that changes how the picture is drawn raises SHADER_VERSION, so every shader is drawn again
+and its failures are tried again. A shader the software GPU refuses gets no picture for good (until its bytes change).
 """
 import hashlib
 import json
 import os
+import resource
 import shutil
 import signal
+import socket
 import subprocess
 import tempfile
 import threading
@@ -70,6 +101,7 @@ BUSY_WAIT = 0.25                    # while transitions run: how often to look a
 POLL_SECONDS = 0.1                  # while mpv runs: how often to look for a transition or a stop
 STOPS_BEFORE_BACK = 2               # a job stopped by transitions this often goes to the back of the queue
 MAX_QUEUE = 50                      # files waiting; more are queued by later listings
+MAX_SHADER_QUEUE = 100              # shaders waiting, beside them (the library has 46 bundled)
 MAX_FILES = 3000
 MAX_BYTES = 48 * 1024 * 1024
 MAX_FAILED = 5000                   # failures kept; the oldest are forgotten (and so tried once more)
@@ -92,6 +124,18 @@ INDEX = "index.json"
 
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mpg", ".mpeg", ".ts", ".wmv")
 IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".bmp", ".gif")
+SHADER_EXTENSION = ".fs"
+SHADER_VERSION = 1                  # raised by a release that draws shader pictures another way: all are drawn again
+SHADER_SIZE = (320, 180)            # the picture of a shader, drawn at this size (the screen's usual shape)
+SHADER_TIME = 3.0                   # seconds of TIME the picture is drawn at: past a shader's start, and the same each time
+SHADER_MAX_BYTES = 64 * 1024        # a shader file bigger than this is not read (the library takes 32 KB)
+CONTENT_CACHE = 1000                # shader files whose key is remembered by their size and times
+RENDER_FAULTS = 3                   # shader jobs in a row whose mctl-render could not start or draw: no more this run
+SHADER_IDLE_SECONDS = 10.0          # a shader's picture starts only once the screen has shown nothing this long
+SHADER_WAIT = 1.0                   # while only shaders wait for a quiet screen: how often the player is asked
+LOOK_GAP = 2.0                      # a look at the screen longer ago than this counts for nothing: the quiet starts again
+SHOWING_EVERY = 0.25                # while a shader's picture is made: how often to ask whether the screen shows something
+SHADER_MEMORY_FLOOR = 400 * 1024 * 1024     # MemAvailable needed to start one (a job peaked at 183 to 189 MB)
 OFF_WORDS = ("0", "off", "no", "false")
 ON_WORDS = ("1", "on", "yes", "true")
 
@@ -100,6 +144,72 @@ def switched_on(env=None):
     """False when the node's environment says NXLX_THUMBNAILS=off (or 0, no, false); on by default."""
     env = os.environ if env is None else env
     return str(env.get("NXLX_THUMBNAILS", "on")).strip().lower() not in OFF_WORDS
+
+
+def shader_always(env=None):
+    """True when NXLX_SHADER_THUMBS=always: shader pictures are made during playback too (to measure it; off by
+    default, D181)."""
+    env = os.environ if env is None else env
+    return str(env.get("NXLX_SHADER_THUMBS", "")).strip().lower() == "always"
+
+
+def memory_available():
+    """MemAvailable of /proc/meminfo in bytes, or None where it cannot be read."""
+    try:
+        with open("/proc/meminfo") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+QUESTION_SECONDS = 0.5              # the gate's question to the player waits this long at most
+ABSENT = ("property unavailable", "property not found")     # nothing loaded; a classic mpv has no layers
+
+
+def screen_quiet(batch, wait=QUESTION_SECONDS):
+    """True only when the player says, in one connection (`batch(commands, wait=)`, as Ipc.batch) and within `wait`
+    seconds, that nothing is on the screen: it answers its pid, has no file loaded and is idle, no source of the
+    renderer plays (`mctl-sources`) and no generator (or slot of an unknown kind) is drawn in any source, Source 1 too (`mctl-shaders`: a shader
+    put up before a restart of the panel is known to the renderer only). Any error, a missing answer or anything not
+    understood is False, so a player that is stalled or cannot be reached counts as showing. An effect over an empty
+    source (a "filter") draws nothing of its own and is not counted; a logo or other graphic over the empty screen is not asked
+    about."""
+    try:
+        got = batch([("get_property", "pid"), ("get_property", "path"), ("get_property", "idle-active"),
+                     ("get_property", "mctl-sources"), ("get_property", "mctl-shaders")], wait=wait)
+    except Exception:
+        return False
+    if not isinstance(got, list) or len(got) != 5:
+        return False
+    try:
+        (pid_ok, pid), (path_ok, path), (idle_ok, idle), (src_ok, rows), (sh_ok, shaders) = got
+    except (TypeError, ValueError):
+        return False
+    if not pid_ok or not isinstance(pid, int) or isinstance(pid, bool):
+        return False
+    if (path_ok and path) or (not path_ok and path not in ABSENT):
+        return False
+    if not idle_ok or idle is not True:
+        return False
+    if src_ok:
+        if not isinstance(rows, list) or any(not isinstance(r, dict) or r.get("idle") is not True for r in rows):
+            return False
+    elif rows != "property not found":
+        return False
+    if sh_ok:
+        if not isinstance(shaders, list):
+            return False
+        for r in shaders:
+            if not isinstance(r, dict):
+                return False
+            if r.get("kind") != "filter" and r.get("state") not in (None, "", "off"):
+                return False                    # a generator, or a slot of a kind not known here
+    elif shaders != "property not found":
+        return False
+    return True
 
 
 NOT_MEASURED = ("pi3", "pi-other", "arm-other")
@@ -117,6 +227,26 @@ def made_here(board_kind, env=None):
 def wanted(name):
     """True for a clip or a still (a sound has no picture)."""
     return isinstance(name, str) and name.lower().endswith(VIDEO_EXTENSIONS + IMAGE_EXTENSIONS)
+
+
+def is_shader(name):
+    """True for a shader file (a generator of the shader library)."""
+    return isinstance(name, str) and name.lower().endswith(SHADER_EXTENSION)
+
+
+def shader_key(data):
+    """The cache name of a shader's picture: its bytes and SHADER_VERSION, wherever the file is."""
+    return hashlib.sha256(b"shader\0%d\0" % SHADER_VERSION + data).hexdigest()[:32]
+
+
+def read_shader(path):
+    """A shader file's bytes (a link is never followed). Raises OSError, also for a file over SHADER_MAX_BYTES."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(SHADER_MAX_BYTES + 1)
+    if len(data) > SHADER_MAX_BYTES:
+        raise OSError("the shader file is too large")
+    return data
 
 
 def key_of(path, st):
@@ -239,6 +369,34 @@ def _child_setup():
         pass
 
 
+def _render_child_setup():
+    """As _child_setup, for the mctl-render that draws a shader's picture, and no real-time priority at all: its
+    render thread asks for SCHED_RR where the limit allows it, and this one must never run before the output."""
+    _child_setup()
+    try:
+        os.setsid()                     # a process group of its own, so a stop kills all of it (_kill)
+    except OSError:
+        pass
+    try:
+        resource.setrlimit(resource.RLIMIT_RTPRIO, (0, 0))
+    except (OSError, ValueError):
+        pass
+
+
+# The environment of that mctl-render: Mesa's software GPU with one rasteriser thread, no shader cache on disk, and the
+# job's own folder as HOME. The web service is not allowed the display devices anyway (install/nxlx-web.service).
+RENDER_ENV = {"PATH": "/usr/bin:/bin", "MALLOC_ARENA_MAX": "2", "LIBGL_ALWAYS_SOFTWARE": "1", "LP_NUM_THREADS": "1",
+              "MESA_SHADER_CACHE_DISABLE": "true", "MESA_GLSL_CACHE_DISABLE": "true"}
+
+
+class _Halt(Exception):
+    """A shader job ends early: `why` is the runner's word for it."""
+
+    def __init__(self, why):
+        Exception.__init__(self, why)
+        self.why = why
+
+
 # Fit the stored frame first (cheap), make its pixels square (sar is 1 when the file says nothing), then fit again,
 # so the display size the image output writes is within THUMB_SIDE x THUMB_SIDE.
 GRAPH = ("scale={s}:{s}:force_original_aspect_ratio=decrease,scale=iw*sar:ih,setsar=1,"
@@ -261,11 +419,25 @@ def mpv_args(mpv_bin, path, outdir, start=True):
     return args + ["--", path]
 
 
-def _readable(path, key):
+def _kill(child):
+    """Kill a job's program: its whole process group when it leads one of its own (a shader's mctl-render), else it."""
+    try:
+        if os.getpgid(child.pid) == child.pid:
+            os.killpg(child.pid, signal.SIGKILL)
+            return
+    except OSError:
+        pass
+    try:
+        child.kill()
+    except OSError:
+        pass
+
+
+def _readable(path, key, key_now=key_of):
     """True when the file is there as it was queued (same key) and its first byte can be read."""
     try:
         st = os.stat(path)
-        if key_of(path, st) != key:
+        if key_now(path, st) != key:
             return False
         with open(path, "rb") as f:
             f.read(1)
@@ -274,11 +446,11 @@ def _readable(path, key):
         return False
 
 
-def _there(path, key):
+def _there(path, key, key_now=key_of):
     """True when the file of a picture is there as it was (False when it is gone or changed; True when it cannot
     be told, so a picture is never removed for room on a doubt)."""
     try:
-        return key_of(path, os.stat(path)) == key
+        return key_now(path, os.stat(path)) == key
     except FileNotFoundError:
         return False
     except OSError:
@@ -301,15 +473,36 @@ MADE, FAILED, PASSING, AGAIN, DROPPED = "made", "failed", "passing", "again", "d
 class Thumbs:
     """The thumbnail cache and its one worker. `run(args, timeout)` runs mpv (tests give their own) and answers "ok",
     "failed" (mpv's error), "timeout", "stopped", "again" (a transition began) or "error" (mpv could not start); True
-    and False stand for "ok" and "failed". `busy()` is True while a transition runs."""
+    and False stand for "ok" and "failed". `busy()` is True while a transition runs. Shaders get pictures when
+    `render_bin` is an mctl-render that can be run, or `render` stands in for it (tests): `render(program, out,
+    timeout)` draws the program file into the JPEG `out` and answers as `run` does, or ("failed", the GPU's words).
+    `showing()` is True while the screen shows something: no shader picture is made then unless `always`;
+    `memory()` answers the bytes free (None: not known), and none starts under SHADER_MEMORY_FLOOR."""
 
     def __init__(self, folder, mpv_bin="mpv", enabled=True, busy=None, run=None, log=None, clock=time.monotonic,
-                 rest=REST_SECONDS, max_files=MAX_FILES, max_bytes=MAX_BYTES, quiet=QUIET_SECONDS):
+                 rest=REST_SECONDS, max_files=MAX_FILES, max_bytes=MAX_BYTES, quiet=QUIET_SECONDS, render_bin=None,
+                 render=None, showing=None, always=False, memory=memory_available, idle_quiet=None):
         self.folder = folder
+        self.showing = showing or (lambda: False)
+        self.always = bool(always)
+        self.memory = memory or (lambda: None)
+        self.idle_quiet = SHADER_IDLE_SECONDS if idle_quiet is None else idle_quiet
+        self._looked_at = 0.0               # when the screen was last asked about
+        self._quiet_since = None            # when the screen was first seen quiet since it last showed something (or
+                                            # since the start, which counts as showing: the first quiet comes later)
+        self._showing_asked = 0.0           # when showing() was last asked while a shader's picture was made
         self.mpv_bin = mpv_bin
         self.enabled = bool(enabled)
         self.busy = busy or (lambda: False)
         self._run_fn = run or self._run_mpv
+        self.render_bin = render_bin
+        self._render_fn = render or self._run_render
+        self.shaders = self.enabled and (render is not None or bool(
+            render_bin and os.path.isfile(render_bin) and os.access(render_bin, os.X_OK)))
+        self._content = {}              # shader path -> ((size, mtime, ctime, inode), key): its bytes are read once
+        self._making_shaders = self.shaders     # False after RENDER_FAULTS shaders in a row could not be drawn at all
+        self._faulted = set()           # keys of the shaders whose jobs failed so, since the last picture made
+        self._faults = {}               # key -> jobs of that shader whose mctl-render could not start or draw
         self.log = log or (lambda line: None)
         self.clock = clock
         self.rest = rest
@@ -334,6 +527,8 @@ class Thumbs:
         self._final = False             # stop() was called: nothing starts the worker again
         self._child = None              # the mpv working now, for stop()
         self._working = None            # the key being made
+        self._working_path = None       # the file of the job running now
+        self._uploads = set()           # keys of uploads' pictures: first in the queue, a shader's with no quiet time
         self._busy_at = None            # the last time (time.monotonic) a transition was seen running
         self._roomless_until = None     # (clock) full of pictures of files that are there: no room looked for till then
         self._swept = clock()
@@ -479,18 +674,71 @@ class Thumbs:
         return self._roomless_until is not None and self.clock() < self._roomless_until
 
     # --- what the panel asks ---------------------------------------------------------------------------------------
-    def token(self, path):
+    def _key_now(self, path, st):
+        """The key of the file as it is now: for a clip or a still its path, size and time (key_of); for a shader its
+        bytes (read again only when its size or times changed). Raises OSError. Never under the lock."""
+        if not is_shader(path):
+            return key_of(path, st)
+        stamp = (st.st_size, st.st_mtime_ns, st.st_ctime_ns, st.st_ino)
+        with self._lock:
+            hit = self._content.get(path)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+        key = shader_key(read_shader(path))
+        with self._lock:
+            if len(self._content) >= CONTENT_CACHE:
+                self._content.clear()
+            self._content[path] = (stamp, key)
+        return key
+
+    def upload(self, path):
+        """An upload's picture (D181): asked for at the front of the queue, ahead of every picture that waits, and an
+        uploaded shader's starts without the quiet time (the empty screen, the memory floor and the stop on play
+        still hold). Answers "made", "making" (it starts as soon as the job running now ends), "pending" (a shader
+        while the screen shows something, a transition runs or memory is short) or None (no picture: not made here,
+        failed for good or waiting for its next try). Asks the player once, with its short wait."""
+        key = self.token(path, front=True)
+        if key is not None:
+            return "made"
+        with self._lock:
+            queued = self._working_path == path or any(p == path for p, _k in self._queue)
+        if not queued:
+            return None
+        if not is_shader(path):
+            return "making"                     # clips and stills are made during playback, between transitions
+        if not self.always:
+            try:
+                shown = self.showing()
+            except Exception:
+                shown = True                    # in doubt: as showing
+            if shown:                           # it waits for the screen: then the quiet time holds for it too
+                with self._lock:
+                    for p, k in self._queue:
+                        if p == path:
+                            self._uploads.discard(k)
+                return "pending"
+            try:
+                if self.busy():
+                    return "pending"
+            except Exception:
+                return "pending"
+        try:
+            free = self.memory()
+        except Exception:
+            free = None
+        return "pending" if free is not None and free < SHADER_MEMORY_FLOOR else "making"
+
+    def token(self, path, front=False):
         """The key of the picture of the file at `path` (a real path the caller checked) if it is made, else None,
         and then it is queued unless the cache was stopped, it failed for good, waits for its next try, the queue is long or the cache is
         known to be full of pictures of files that are there. Never waits for mpv, and nothing is read or written on
         disk under the lock."""
-        if not self.enabled or not wanted(path):
+        if not self.enabled or not (wanted(path) or (self.shaders and is_shader(path))):
             return None
         try:
-            st = os.stat(path)
+            key = self._key_now(path, os.stat(path))
         except OSError:
             return None
-        key = key_of(path, st)
         gone = []
         with self._lock:
             if key in self._ready:
@@ -514,14 +762,52 @@ class Thumbs:
                     self._wake.notify()
                 retry = self._retry.get(key)
                 waiting = retry is not None and (retry[0] >= TRIES or self.clock() < retry[1])
-                if not (self._final or key in self._failed or key in self._queued or key == self._working or waiting
-                        or len(self._queue) >= MAX_QUEUE or (self._roomless() and self._full_now(1))):
-                    self._queue.append((path, key))
+                if front and key in self._queued and key != self._working:     # asked for already: to the front
+                    for i, (p, k) in enumerate(self._queue):
+                        if k == key:
+                            self._queue.insert(0, self._queue.pop(i))
+                            break
+                    self._mark_upload(key)
+                    self._wake.notify()
+                elif not (self._final or key in self._failed or key in self._queued or key == self._working or waiting
+                          or (is_shader(path) and not self._making_shaders)
+                          or (not front and self._queue_full(path)) or (self._roomless() and self._full_now(1))):
+                    if front:                       # an upload: ahead of every picture that waits
+                        self._queue.insert(0, (path, key))
+                        self._mark_upload(key)
+                    else:
+                        self._queue.append((path, key))
                     self._queued.add(key)
                     self._start()
                     self._wake.notify()
         _unlink(gone)
         return answer
+
+    def gave_up(self, path):
+        """True when no picture of the file at `path` comes soon: it failed for good, or it waits for a later try
+        (D181). A list says so (`thumb_failed`), so the panel stops looking for it."""
+        try:
+            key = self._key_now(path, os.stat(path))
+        except Exception:
+            return False
+        with self._lock:
+            if key in self._failed:
+                return True
+            retry = self._retry.get(key)
+            return retry is not None and key not in self._queued and key != self._working
+
+    def _mark_upload(self, key):
+        """(under the lock) The picture of an upload: its shader needs no quiet time."""
+        if len(self._uploads) >= MAX_SHADER_QUEUE:
+            self._uploads.clear()
+        self._uploads.add(key)
+
+    def _queue_full(self, path):
+        """(under the lock) True when the queue holds as many of this file's kind as it takes: MAX_QUEUE clips and
+        stills, MAX_SHADER_QUEUE shaders, so shaders that wait for a quiet screen never keep a clip out."""
+        shader = is_shader(path)
+        waiting = sum(1 for p, _k in self._queue if is_shader(p) == shader)
+        return waiting >= (MAX_SHADER_QUEUE if shader else MAX_QUEUE)
 
     def read(self, path):
         """(jpeg bytes, key) of the file's thumbnail as the file is now, or None."""
@@ -565,10 +851,7 @@ class Thumbs:
             self._wake.notify_all()
             child = self._child
         if child is not None:
-            try:
-                child.kill()
-            except OSError:
-                pass
+            _kill(child)
         t = self._thread
         ended = True
         if t is not None:
@@ -594,6 +877,41 @@ class Thumbs:
             self._busy_at = now
         return busy or (self._busy_at is not None and now - self._busy_at < self.quiet)
 
+    def _screen_showing(self):
+        """True when the screen shows something now (a fault of showing() counts as showing)."""
+        try:
+            shown = bool(self.showing())
+        except Exception as e:
+            self._say_once("showing", "thumbnails: could not tell whether the screen shows something: %s" % e)
+            shown = True
+        now = time.monotonic()
+        if shown:
+            self._quiet_since = None
+        elif self._quiet_since is None or now - self._looked_at > LOOK_GAP:
+            self._quiet_since = now             # nobody looked for a while: what came between is not known
+        self._looked_at = now
+        return shown
+
+    def _shader_gate(self):
+        """Which shaders' pictures may start: "all" when the screen has shown nothing for `idle_quiet` (or
+        `always`), "uploads" when it shows nothing now but not yet for that long (an upload's own picture needs no
+        quiet time), None when none may; and only with SHADER_MEMORY_FLOOR free (or that is not known)."""
+        gate = "all"
+        if not self.always:
+            if self._screen_showing():
+                return None
+            if time.monotonic() - self._quiet_since < self.idle_quiet:
+                gate = "uploads"                # the quiet time counts from the first look that saw it quiet
+        try:
+            free = self.memory()
+        except Exception:
+            free = None
+        if free is not None and free < SHADER_MEMORY_FLOOR:
+            self._say_once("memory", "thumbnails: %d MB free, under the %d MB a shader's picture needs: it waits"
+                           % (free // (1024 * 1024), SHADER_MEMORY_FLOOR // (1024 * 1024)))
+            return None
+        return gate
+
     def _work(self):
         while True:
             try:
@@ -604,7 +922,7 @@ class Thumbs:
                 with self._lock:
                     if self._working is not None:   # the job it was on can be queued again
                         self._queued.discard(self._working)
-                        self._working = None
+                        self._working = self._working_path = None
                     if self._stop:
                         return
                     self._wake.wait(1.0)
@@ -614,8 +932,8 @@ class Thumbs:
         with self._lock:
             if self._stop:
                 return True
-            if not self._queue:
-                self._wake.wait(SAVE_SECONDS if self._dirty else SWEEP_SECONDS)
+            if not self._queue and self.clock() - self._swept < SWEEP_SECONDS:     # (a sweep that is due: at once,
+                self._wake.wait(SAVE_SECONDS if self._dirty else SWEEP_SECONDS)     # not after a wait a wake missed)
                 if self._stop:
                     return True
             waiting = bool(self._queue)
@@ -631,16 +949,27 @@ class Thumbs:
         with self._lock:
             if self._stop or not self._queue:
                 return False
-            path, key = self._queue.pop(0)
-            self._working = key
+            shaders_waiting = self._making_shaders and any(is_shader(p) for p, _k in self._queue)
+        gate = self._shader_gate() if shaders_waiting else None     # (asked outside the lock: it asks the player)
+        with self._lock:
+            if self._stop or not self._queue:
+                return False
+            pick = next((i for i, (p, k) in enumerate(self._queue)
+                         if not is_shader(p) or (self._making_shaders and (gate == "all" or (gate == "uploads" and k in self._uploads)))), None)
+            if pick is None:                    # only shaders wait, and the screen shows something: asked again later
+                self._wake.wait(SHADER_WAIT)
+                return False
+            path, key = self._queue.pop(pick)
+            self._working, self._working_path = key, path
         try:
             outcome, size, why = self._make(path, key)
         except Exception as e:                  # passing, the worker goes on
             self._say_once("make:%s" % type(e).__name__, "thumbnails: %s: %s" % (os.path.basename(path), e))
             outcome, size, why = PASSING, 0, ""
         with self._lock:
-            self._working = None
+            self._working = self._working_path = None
             self._queued.discard(key)
+            self._uploads.discard(key)          # stopped once (or done): from now on the quiet time holds for it too
             gone = self._settle(path, key, outcome, size)
         if outcome == FAILED:
             self.log("thumbnails: no picture of %s: %s" % (os.path.basename(path), why))
@@ -707,7 +1036,7 @@ class Thumbs:
         files = []
         fits = False
         for _when, k, p in rows:
-            if p is not None and _there(p, k):
+            if p is not None and _there(p, k, self._key_now):
                 continue                            # a picture of a file that is there is never removed for room
             with self._lock:
                 if k in self._ready or k in self._orphans:
@@ -723,7 +1052,7 @@ class Thumbs:
 
     def _make(self, path, key):
         """Make one picture (nothing under the lock). Answers (outcome, bytes, why it failed for good)."""
-        if not _readable(path, key):                # gone, changed, a drive pulled: a later listing says what it is now
+        if not _readable(path, key, self._key_now):     # gone, changed, a drive pulled: a later listing says what it is now
             return PASSING, 0, ""
         with self._lock:
             if self._stop:
@@ -746,30 +1075,9 @@ class Thumbs:
             self._say_once("folder", "thumbnails: the folder cannot be written: %s" % e)
             return PASSING, 0, ""
         try:
-            # a clip a tenth of the way in, then from its start when that gave no picture; a still once
-            starts = (True, False) if path.lower().endswith(VIDEO_EXTENSIONS) else (False,)
-            for start in starts:
-                for name in os.listdir(work):       # what the first try left
-                    _unlink([os.path.join(work, name)])
-                ran = self._run_fn(mpv_args(self.mpv_bin, path, work, start=start), JOB_SECONDS)
-                ran = {True: "ok", False: "failed"}.get(ran, ran)
-                if ran == "stopped":
-                    return DROPPED, 0, ""
-                if ran == "again":
-                    return AGAIN, 0, ""
-                if ran == "failed":
-                    if not _readable(path, key):
-                        return PASSING, 0, ""
-                    outcome = (FAILED, 0, "mpv could not read it")
-                    continue
-                if ran != "ok":                     # out of time, could not start
-                    return PASSING, 0, ""
-                data = self._result(work)
-                if data is not None:
-                    break
-                outcome = (FAILED, 0, "mpv wrote no small JPEG")
-            else:
-                return outcome
+            data = self._make_shader(path, key, work) if is_shader(path) else self._make_clip(path, key, work)
+            if not isinstance(data, bytes):
+                return data
             try:
                 tmp = os.path.join(work, "thumb.jpg")
                 with open(tmp, "wb") as f:
@@ -782,6 +1090,93 @@ class Thumbs:
             return MADE, len(data), ""
         finally:
             shutil.rmtree(work, ignore_errors=True)
+
+    def _make_clip(self, path, key, work):
+        """The JPEG of a clip or a still (bytes), or what the job came to (outcome, bytes, why)."""
+        # a clip a tenth of the way in, then from its start when that gave no picture; a still once
+        starts = (True, False) if path.lower().endswith(VIDEO_EXTENSIONS) else (False,)
+        outcome = (PASSING, 0, "")
+        for start in starts:
+            for name in os.listdir(work):       # what the first try left
+                _unlink([os.path.join(work, name)])
+            ran = self._run_fn(mpv_args(self.mpv_bin, path, work, start=start), JOB_SECONDS)
+            ran = {True: "ok", False: "failed"}.get(ran, ran)
+            if ran == "stopped":
+                return DROPPED, 0, ""
+            if ran == "again":
+                return AGAIN, 0, ""
+            if ran == "failed":
+                if not _readable(path, key, self._key_now):
+                    return PASSING, 0, ""
+                outcome = (FAILED, 0, "mpv could not read it")
+                continue
+            if ran != "ok":                     # out of time, could not start
+                return PASSING, 0, ""
+            data = self._result(work)
+            if data is not None:
+                return data
+            outcome = (FAILED, 0, "mpv wrote no small JPEG")
+        return outcome
+
+    def _make_shader(self, path, key, work):
+        """The JPEG of a shader (bytes), or what the job came to (outcome, bytes, why). The program file is the one
+        the node writes for the New renderer, at SHADER_SIZE, every input at its default, TIME held at SHADER_TIME."""
+        from . import shaders as shaders_mod       # here: the shader library imports much that a clip never needs
+        try:
+            data = read_shader(path)
+        except OSError:
+            return PASSING, 0, ""
+        if shader_key(data) != key:                 # changed since it was queued: a later listing queues it again
+            return PASSING, 0, ""
+        try:
+            parsed = shaders_mod.parse(data, passes=True)
+            text = shaders_mod.translate_native(parsed, SHADER_SIZE, offset=SHADER_TIME, speed=0.0)
+        except shaders_mod.ShaderError as e:
+            return FAILED, 0, "the node cannot read it (%s)" % e
+        program = os.path.join(work, "shader.prog")
+        out = os.path.join(work, "shader.jpg")
+        with open(program, "w", encoding="utf-8") as f:
+            f.write(text)
+        os.chmod(program, 0o640)
+        ran = self._render_fn(program, out, JOB_SECONDS)
+        words = ""
+        if isinstance(ran, tuple):
+            ran, words = ran[0], str(ran[1] if len(ran) > 1 else "")
+        ran = {True: "ok", False: "failed"}.get(ran, ran)
+        if ran == "stopped":
+            return DROPPED, 0, ""
+        if ran == "again":
+            return AGAIN, 0, ""
+        if ran == "failed" and "GPU refused" in words:     # the program itself: this file, for good
+            return FAILED, 0, "the GPU refused it: " + " ".join(words.replace("the GPU refused the shader:", "").split())[:200]
+        if ran == "failed":                         # a build out of time, memory, a file it could not open: later
+            self._say_once("render-load", "thumbnails: mctl-render did not take %s: %s" % (os.path.basename(path), words))
+            return PASSING, 0, ""
+        if ran == "error":                          # mctl-render could not start, or could not draw here at all
+            return self._render_fault(key)
+        if ran == "ok":
+            self._faulted.clear()
+        if ran != "ok":                             # out of time
+            return PASSING, 0, ""
+        got = self._result(work)
+        return got if got is not None else (FAILED, 0, "mctl-render wrote no small JPEG")
+
+    def _render_fault(self, key):
+        """A job whose mctl-render could not start or draw. The one shader gets no picture for good after TRIES such
+        jobs; after RENDER_FAULTS different shaders in a row so, no more are made until the panel starts again (the
+        pictures made already are still served)."""
+        n = self._faults.get(key, 0) + 1
+        self._faults[key] = n
+        while len(self._faults) > MAX_RETRY:
+            del self._faults[next(iter(self._faults))]
+        self._faulted.add(key)
+        if len(self._faulted) >= RENDER_FAULTS and self._making_shaders:
+            self._making_shaders = False
+            self.log("thumbnails: mctl-render could not draw the pictures of %d shaders in a row; no more are made until "
+                     "the panel starts again" % len(self._faulted))
+        if n >= TRIES:
+            return FAILED, 0, "mctl-render could not draw it (%d tries)" % n
+        return PASSING, 0, ""
 
     @staticmethod
     def _result(work):
@@ -855,6 +1250,134 @@ class Thumbs:
             return "timeout"
         return "ok" if child.returncode == 0 else "failed"
 
+    # --- a shader's picture: a headless mctl-render of its own -----------------------------------------------------
+    def _halted(self, child, end):
+        """Raise _Halt when the job must end now: the panel stops, a transition begins, the screen starts showing
+        something (unless `always`), time is up, or the program ended by itself."""
+        try:
+            if self._stop:
+                raise _Halt("stopped")
+            if self.busy():
+                self._busy_at = time.monotonic()
+                raise _Halt("again")
+            now = time.monotonic()
+            if not self.always and now - self._showing_asked >= SHOWING_EVERY:
+                self._showing_asked = now
+                if self._screen_showing():
+                    raise _Halt("again")
+        except _Halt:
+            raise
+        except Exception:                           # busy() failed: as for a transition; the worker says why
+            self._busy_at = time.monotonic()
+            raise _Halt("again")
+        if time.monotonic() > end:
+            raise _Halt("timeout")
+        if child.poll() is not None:
+            raise _Halt("error")
+
+    def _ask(self, sock_path, child, end, *command):
+        """One command to the job's mctl-render and its answer: (True, data) or (False, its words). Looks for a
+        stop, a transition and the deadline every POLL_SECONDS while it waits."""
+        while True:                                 # the socket is there once the program has started
+            self._halted(child, end)
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                s.settimeout(POLL_SECONDS)
+                s.connect(sock_path)
+                break
+            except OSError:
+                s.close()
+                time.sleep(0.05)
+        try:
+            s.sendall(json.dumps({"command": list(command), "request_id": 1}).encode() + b"\n")
+            buf = b""
+            while True:
+                self._halted(child, end)
+                try:
+                    got = s.recv(65536)
+                except socket.timeout:
+                    continue
+                if not got:
+                    raise _Halt("error")
+                buf += got
+                if len(buf) > 1024 * 1024:
+                    raise _Halt("error")
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    try:
+                        msg = json.loads(line.decode("utf-8", "replace"))
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict) and msg.get("request_id") == 1:
+                        if msg.get("error") == "success":
+                            return True, msg.get("data")
+                        return False, str(msg.get("error") or "")
+        finally:
+            s.close()
+
+    def _until(self, sock_path, child, end, test, *command):
+        """Ask again every 50 ms until test(answer) is true."""
+        while True:
+            ok, data = self._ask(sock_path, child, end, *command)
+            if ok and test(data):
+                return data
+            time.sleep(0.05)
+
+    def _run_render(self, program, out, timeout):
+        """Draw a program file into the JPEG `out` with a headless mctl-render of its own, then end it. Answers
+        "ok", ("failed", the GPU's words) when the program is refused, "timeout", "stopped", "again" (a transition
+        began) or "error" (it could not start, or ended, or answered what it should not)."""
+        from . import shaders as shaders_mod
+        work = os.path.dirname(program)
+        sock_path = os.path.join(work, "s")
+        args = [self.render_bin, "--socket=" + sock_path, "--headless=%dx%d" % SHADER_SIZE, "--sources=1"]
+        try:
+            child = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     preexec_fn=_render_child_setup, env=dict(RENDER_ENV, HOME=work), close_fds=True)
+        except OSError as e:
+            self._say_once("render-start", "thumbnails: mctl-render could not start: %s" % e)
+            return "error"
+        with self._lock:
+            self._child = child
+        end = time.monotonic() + timeout
+        quitting = False
+        try:
+            self._until(sock_path, child, end, lambda d: True, "get_property", "pid")
+            self._ask(sock_path, child, end, "set_property", "fbo-format", "rgba8")
+            ok, words = self._ask(sock_path, child, end, "loadfile", shaders_mod.carrier_url(SHADER_SIZE, False), "replace")
+            if not ok:
+                return "error"
+            self._until(sock_path, child, end, lambda d: bool(d), "get_property", "path")
+            ok, words = self._ask(sock_path, child, end, "mctl-shader", "load", 1, 0, program)
+            if not ok:
+                return "failed", words
+            self._until(sock_path, child, end, lambda d: isinstance(d, list) and d and isinstance(d[0], dict)
+                        and (d[0].get("runs") or 0) >= 1, "get_property", "mctl-shaders")
+            with open(out, "wb"):                   # the renderer writes only into a file that is there
+                pass
+            ok, words = self._ask(sock_path, child, end, "screenshot-to-file", out, "window")
+            if not ok:
+                return "error"
+            quitting = True
+            try:
+                self._ask(sock_path, child, min(end, time.monotonic() + 1.0), "quit")
+            except _Halt:
+                pass
+            return "ok"
+        except _Halt as h:
+            return h.why
+        finally:
+            if quitting and child.poll() is None:   # a picture made: it may end by itself a moment later
+                try:
+                    child.wait(1.0)
+                except subprocess.TimeoutExpired:
+                    pass
+            if child.poll() is None:                # every other way out kills it at once; none leaves one behind
+                _kill(child)
+                child.wait()
+            with self._lock:
+                self._child = None
+
     # --- the sweep -------------------------------------------------------------------------------------------------
     def sweep_now(self):
         """Retries of files that changed or went are forgotten (looked at outside the lock), and the cache looks for
@@ -863,7 +1386,7 @@ class Thumbs:
         with self._lock:
             retries = [(k, r[2]) for k, r in self._retry.items()]
             self._roomless_until = None
-        stale = [k for k, p in retries if not _there(p, k)]
+        stale = [k for k, p in retries if not _there(p, k, self._key_now)]
         with self._lock:
             for k in stale:
                 self._retry.pop(k, None)

@@ -1248,6 +1248,22 @@ def render_size(screen, height):
     return w, h
 
 
+def upload_thumb(thumbs, path):
+    """What an upload's answer says of its picture (D181): {"thumb": "made" | "making"} or, for a shader while the
+    screen shows something, {"thumb": "pending", "thumb_when": "not playing"}; {} when no picture is made of it."""
+    try:
+        state = thumbs.upload(path)
+    except Exception as e:                  # the file is stored whatever happens to its picture
+        print("nxlx-web: an upload's picture: %s" % e)
+        return {}
+    if state is None:
+        return {}
+    out = {"thumb": state}
+    if state == "pending":
+        out["thumb_when"] = "not playing"
+    return out
+
+
 def carrier_url(screen, counter=True):
     """The blank picture the shader is drawn over: RGB, 30 frames a second, in the screen's exact shape and as small
     as that shape allows (the shader sets its own size, so the carrier costs next to nothing). With `counter` each
@@ -2151,6 +2167,10 @@ class Engine:
                "controls": len(parsed["inputs"]), "gpu": "first play"}
         if skipped:
             out["not_corrected"] = skipped
+        thumbs = self._thumbs()
+        if thumbs is not None and not os.path.islink(final):
+            # D181: its picture is asked for at the front of the queue, made at once on a screen that shows nothing
+            out.update(upload_thumb(thumbs, os.path.realpath(final)))
         return out
 
     @staticmethod
@@ -2202,11 +2222,15 @@ class Engine:
             path = self._hidden_upload(sid)
             if not path:
                 raise ApiError(409, "a bundled shader cannot be deleted; switch it off for Vibes instead")
+        real = os.path.realpath(path)
         with self._lock:
             try:
                 os.unlink(path)
             except OSError as e:
                 raise ApiError(500, "could not delete: %s" % (e.strerror or e))
+            thumbs = self._thumbs()
+            if thumbs is not None:
+                thumbs.forget(real)                 # its picture goes with it (D181)
             if source != "drive":
                 self._keep_original(sid, None)
             if self.error and self.error["id"] == sid:      # a refusal of a file that is gone says nothing any more
@@ -2229,11 +2253,47 @@ class Engine:
                     playing["pass_ms"] = round(x["avg"] / 1e6, 2)
         vibes = getattr(self.api, "vibes", None)
         size = render_size(self.screen(), self.height_for(showing["id"] if showing else None, cfg))
-        return {"enabled": self.enabled(), "shaders": self.library() if self.enabled() else [], "playing": playing,
+        rows = self.library() if self.enabled() else []
+        self._with_thumbs(rows)
+        return {"enabled": self.enabled(), "shaders": rows, "playing": playing,
                 "error": self.error, "vibes": vibes.status() if vibes else {"running": False},
                 "config": {"dwell": cfg["dwell"], "vary": cfg["vary"], "height": cfg["height"]},
                 "render": {"width": size[0], "height": size[1], "fps": CARRIER_FPS, "heights": list(HEIGHTS)},
                 "limits": {"bytes": MAX_SOURCE, "inputs": MAX_INPUTS, "uploads": MAX_UPLOADS, "dwell": [DWELL_MIN, DWELL_MAX]}}
+
+    def _thumbs(self):
+        """The node's thumbnails when they draw shaders (D181), for a generator library; else None."""
+        thumbs = getattr(self.api, "thumbs", None)
+        return thumbs if self.KIND == GENERATOR and thumbs is not None and getattr(thumbs, "shaders", False) else None
+
+    def queue_thumbs(self):
+        """Ask for the picture of every shader of the library, at the panel's start (D181): they are made at the node's
+        first quiet moments (mctl/thumbs.py), so a node nobody has listed yet has them too. Answers how many were asked
+        for (0 when the module is off or there are no shader pictures here)."""
+        if self._thumbs() is None or not self.enabled():
+            return 0
+        rows = self.library()
+        self._with_thumbs(rows)
+        return len([r for r in rows if not r.get("error") and not r.get("refused")])
+
+    def _with_thumbs(self, rows):
+        """Put "thumb", the key of its picture, on each row whose picture is made (D181); the others are asked for.
+        A shader that cannot be shown, or that this node's GPU refused, has none."""
+        thumbs = self._thumbs()
+        if thumbs is None:
+            return
+        for r in rows:
+            if r.get("error") or r.get("refused"):
+                continue
+            try:
+                path = os.path.realpath(self._path(r["id"])[0])
+            except (ApiError, KeyError):
+                continue
+            key = thumbs.token(path)
+            if key:
+                r["thumb"] = key
+            elif thumbs.gave_up(path):
+                r["thumb_failed"] = True        # none comes soon: the panel stops looking for it
 
     def _need(self):
         if not self.enabled():
