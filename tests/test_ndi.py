@@ -992,6 +992,41 @@ class NdiApiTest(ServerBase):
         self.assertGreater(len(levels), 2, "it was cut to: %s" % levels)
         self.assertEqual(levels[-1], max(levels))
 
+    def test_from_stopped_any_error_after_the_level_went_to_0_gives_it_back(self):
+        # the review of trans-live: only an ApiError gave the level back
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.enable()
+        self.lib.frames.put(frame(64, 16))
+
+        def broken(*a, **k):
+            raise RuntimeError("something broke")
+        self.player.play_pipe = broken
+        self.assertEqual(self.call("POST", "/api/play", {"ndi": self.rid}, token=self.full)[0], 500)
+        levels = self.levels()
+        self.assertEqual(levels[0], 0, levels)
+        self.assertGreater(levels[-1], 0, "the screen was left dark: %s" % levels)
+
+    def risen(self):
+        import time as clock
+        deadline = clock.monotonic() + 5
+        while clock.monotonic() < deadline and not (self.api.fader.label is None and len(self.levels()) > 2):
+            clock.sleep(0.02)
+        clock.sleep(0.05)
+
+    def test_the_watch_reload_never_darkens(self):
+        self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
+        self.enable()
+        self.lib.frames.put(frame(64, 16))
+        self.call("POST", "/api/play", {"ndi": self.rid}, token=self.full)
+        self.risen()
+        self.player.running = False                    # the fake reads as down, which is "stopped": a reload must still not darken
+        n = len(self.levels())
+        self.lib.frames.put(frame(128, 16))
+        self.assertTrue(wait(lambda: self.service.receiver.state == "changed"))
+        threading.Timer(0.1, self.lib.frames.put, [frame(128, 16)]).start()
+        self.assertTrue(self.api.ndi_tick())           # the watch loads it again
+        self.assertNotIn(0, self.levels()[n:], self.levels())
+
     def test_from_stopped_a_source_that_sends_no_picture_leaves_the_level_alone(self):
         self.settings.data["mix"] = {"transition": "dip", "style": "crossfade", "duration": 0.3}
         self.enable()

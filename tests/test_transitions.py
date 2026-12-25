@@ -66,8 +66,12 @@ class Screen(FakePlayer):
         self._path_before, self._path_at = self.path, time.monotonic() + (self.lag("path") if self.lag else 0.0)
         self.path = path
 
+    opacity_fails = None                # opacity_fails(value) -> True: that write raises, as a player that stalls for a timeout
+
     def opacity(self, value):
         self._wait("opacity")
+        if self.opacity_fails and self.opacity_fails(value):
+            raise PlayerError("mpv: no answer in time")
         self.calls.append(("opacity", value))
 
     def playlist_step(self, forward):
@@ -1144,7 +1148,7 @@ class LiveFromStopped(Base):
         self.capture()
         clock.sleep(0.3)
         self.assertEqual(self.levels()[-1], 0, "the rise began before there was a picture")
-        self.assertEqual(self.api.fader.label, None)
+        self.assertEqual(self.api.fader.label, "in")              # the wait reads as a fade in at 0
         self.player.props.update({"time-pos": 0.04, "seeking": False})          # the first frame
         self.risen("play_pipe")
 
@@ -1199,6 +1203,138 @@ class LiveFromStopped(Base):
             start()
             self.assertNotIn(("opacity", 0), self.player.calls)
             self.assertNotIn("still", self.names())
+
+    def settle(self, until, seconds=5):
+        import time as clock
+        deadline = clock.monotonic() + seconds
+        while clock.monotonic() < deadline and not until():
+            clock.sleep(0.01)
+        clock.sleep(0.05)
+
+    def waiting(self):
+        """A capture from stopped whose first frame has not come: the level is at 0 and the rise waits."""
+        self.player.props.update({"time-pos": 0.0, "seeking": True})
+        self.capture()
+        self.assertEqual(self.levels()[-1], 0)
+
+    def framed(self):
+        self.player.props.update({"time-pos": 0.04, "seeking": False})
+
+    def test_with_a_running_idle_player_a_stream_comes_up_from_black(self):
+        # the player runs with nothing loaded (after Stop on a node): idle-active, no path
+        self.player.running = True
+        self.player.props["idle-active"] = True
+        self.stream()
+        self.risen("play")
+
+    def test_the_fade_button_while_it_waits_for_the_first_frame_keeps_the_screen_dark(self):
+        # the review of trans-live: the wait read as "up", so the button faded out from the Mix opacity (a flash)
+        self.waiting()
+        self.assertEqual(self.api.fader.label, "in")
+        self.assertEqual(self.api.fade({}, None, "t")["fade"], "out")
+        self.framed()
+        self.settle(lambda: False, 0.3)
+        self.assertEqual(set(self.levels()[self.levels().index(0):]), {0}, self.levels())
+        self.assertEqual(self.api.fader.label, "out")
+        self.assertEqual(self.api.fade({}, None, "t")["fade"], "in")            # the next press brings it up
+
+    def test_stop_fade_out_fade_in_and_a_second_start_while_it_waits(self):
+        for label, wish, level, fade in (
+                ("Stop", lambda: self.api.control({"action": "stop"}, None, "t"), 255, None),
+                ("Fade out", lambda: self.api.fadeout({"seconds": 0.1}, None, "t"), 0, "out"),
+                ("Fade in", lambda: self.api.fadein({"seconds": 0.1}, None, "t"), 255, None),
+                ("a clip", lambda: self.api.play({"file": "a.mp4"}, None, "t"), 255, None)):
+            self.api.mix.update(blackout=False, opacity=100)
+            self.api.fader.cancel()
+            self.player.running = False
+            del self.player.calls[:]
+            self.waiting()
+            wish()
+            self.framed()
+            self.settle(lambda: False, 0.3)
+            self.assertEqual((self.levels()[-1], self.api.fader.label), (level, fade), "%s: %s" % (label, self.levels()))
+            self.assertIsNone(self.api._black_rise if self.api._rising() else None, label)
+
+    def test_the_player_going_away_while_it_waits_does_not_leave_the_screen_dark(self):
+        self.api.LEVEL_RETRY = 0.02
+        self.waiting()
+        self.player.fail.add("ipc")                         # the player went away: nothing can be asked, nothing written
+        self.player.opacity_fails = lambda value: True
+        self.settle(lambda: False, 0.3)
+        self.player.fail.discard("ipc")
+        self.player.opacity_fails = None                    # it is back
+        self.settle(lambda: self.levels()[-1:] == [255])
+        self.assertEqual(self.levels()[-1], 255, self.levels())
+
+    def test_an_error_on_the_wait_thread_gives_the_level_back(self):
+        real = self.api._show_level
+
+        def broken(mark=None, rise=False, black=None):
+            if black is not None:
+                raise RuntimeError("something broke")
+            return real(mark, rise, black)
+        self.api._show_level = broken
+        self.stream()
+        self.settle(lambda: self.levels()[-1:] == [255])
+        self.assertEqual(self.levels()[-1], 255, self.levels())
+
+    def test_a_give_back_that_does_not_land_is_written_again(self):
+        # the review of trans-live: _level_back wrote once; a player that stalled for one timeout left the screen dark
+        from mctl import capture as capture_mod
+        self.api.LEVEL_RETRY = 0.02
+        fails = [1]
+
+        def once(value):
+            if value == 255 and fails[0]:
+                fails[0] -= 1
+                return True
+            return False
+        self.player.opacity_fails = once
+
+        def broken(device, mode):
+            raise capture_mod.CaptureError("no such device")
+        self.helper.start = broken
+        with self.assertRaises(ApiError):
+            self.capture()
+        self.assertEqual(self.levels(), [0])
+        self.settle(lambda: self.levels()[-1:] == [255])
+        self.assertEqual(self.levels(), [0, 255])
+
+    def test_a_newer_wish_during_the_retry_wins(self):
+        from mctl import capture as capture_mod
+        self.api.LEVEL_RETRY = 0.3
+        fails = [1]
+
+        def once(value):
+            if value == 255 and fails[0]:
+                fails[0] -= 1
+                return True
+            return False
+        self.player.opacity_fails = once
+
+        def broken(device, mode):
+            raise capture_mod.CaptureError("no such device")
+        self.helper.start = broken
+        with self.assertRaises(ApiError):
+            self.capture()
+        self.api.control({"action": "opacity", "value": 40}, None, "t")
+        self.settle(lambda: False, 0.6)
+        self.assertEqual(self.levels(), [0, 102])
+
+    def test_a_lost_last_step_of_the_rise_is_written_again(self):
+        self.api.LEVEL_RETRY = 0.02
+        fails = [1]
+
+        def once(value):
+            if value == 255 and fails[0]:
+                fails[0] -= 1
+                return True
+            return False
+        self.player.opacity_fails = once
+        self.stream()
+        self.settle(lambda: self.levels()[-1:] == [255])
+        self.assertEqual(self.levels()[-1], 255, self.levels())
+        self.assertEqual(fails, [0])
 
     def test_a_cut_from_stopped_is_still_a_cut_for_a_live_source(self):
         self.settings.data["mix"] = {"transition": "cut", "duration": 1.0}
