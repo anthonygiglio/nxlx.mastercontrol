@@ -65,7 +65,7 @@ async function check({ browser, base, cookies, pin }) {
       assert.strictEqual(await pg.textContent('#nxcodehint'), 'The 6 digit code on the node\'s screen, or one an Owner shows you.');
       assert.strictEqual(await pg.inputValue('#nxdevname'), 'Device', at + 'a browser that says nothing of itself is a Device');
       assert.strictEqual(await pg.textContent('#nxconnectgo'), 'Connect');
-      assert.strictEqual(await pg.locator('#nxcform button').count(), 3, at + 'Connect, Ask to join and Locked out? are the only buttons of the form (D175)');
+      assert.strictEqual(await pg.locator('#nxcform button').count(), 3, at + 'Connect, Ask to join and Locked out? are the only buttons of the form (D176)');
       assert.strictEqual(await pg.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), true, at + 'nothing is wider than the window');
       // the bottom safe area (the home indicator, Safari's own bar): the last row stays above it when scrolled down
       await pg.evaluate(() => document.documentElement.style.setProperty('--nx-sa-b', '34px'));

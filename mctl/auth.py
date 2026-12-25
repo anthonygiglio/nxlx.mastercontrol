@@ -30,7 +30,7 @@
   field: one lock, one throttle; one scrypt per attempt whether a set exists or not, and the same answer for a wrong
   code as for no set. Burning the code and adding the device is one save, so two devices racing one code get one
   winner. `recovery` is a key an older release keeps and ignores (no schema change).
-* ASK TO JOIN (D175, mctl/asktojoin.py): an Owner lets in a device that asked; add_asked_device makes its record, as
+* ASK TO JOIN (D176, mctl/asktojoin.py): an Owner lets in a device that asked; add_asked_device makes its record, as
   a pairing by code does, with `via` "ask" and `by` the answering Owner device's name. A Guest let in so expires as a
   guest from a code does.
 * The PIN is stored as a salted scrypt hash. Because it is short, guessing is
@@ -735,7 +735,7 @@ class Auth:
         return token, self._public(device)
 
     def add_asked_device(self, name, role, by, secure=False):
-        """A device an Owner let in after it asked to join (D175, mctl/asktojoin.py): the record of a pairing by code,
+        """A device an Owner let in after it asked to join (D176, mctl/asktojoin.py): the record of a pairing by code,
         with `via` "ask", `by` the name of the Owner device that answered, and `secure` when the request was made and
         its token is handed over on the secure connection (D79). The only caller is AskToJoin.answer, for an Owner's
         answer; nothing the asker sent decides the role. Returns (token, public record)."""
@@ -1017,7 +1017,7 @@ class Auth:
         out["role"] = Auth.role_of(device)
         if device.get("via"):               # how it came in ("code", "controller", "recovery", "stick", "ask"): owners read it on People and codes
             out["via"] = device["via"]
-        if device.get("via") == "ask" and isinstance(device.get("by"), str):     # the Owner device that let it in (D175)
+        if device.get("via") == "ask" and isinstance(device.get("by"), str):     # the Owner device that let it in (D176)
             out["by"] = device["by"]
         return out
 

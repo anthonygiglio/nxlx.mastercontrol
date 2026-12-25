@@ -85,7 +85,7 @@ class NextFilesTest(unittest.TestCase):
         self.assertIn(("POST", api_mod.Api.MODULE_ROUTE), {(m, p) for m, p in routes} | {("POST", "/api/modules/*")})
         asked.discard(module)
         self.assertEqual(asked, {("GET", "/api/hello"), ("POST", "/api/pair"),       # (Connect, D174)
-                                 # Ask to join, the asking side and the Owner's (D175)
+                                 # Ask to join, the asking side and the Owner's (D176)
                                  ("POST", "/api/access/ask"), ("POST", "/api/access/ask/wait"), ("POST", "/api/access/ask/cancel"),
                                  ("POST", "/api/access/asks/answer"), ("POST", "/api/access/asks/switch"), ("POST", "/api/access/asks/pause"),
                                  ("GET", "/api/status"), ("GET", "/api/health"), ("GET", "/api/nodes"), ("POST", "/api/handover/ticket"),

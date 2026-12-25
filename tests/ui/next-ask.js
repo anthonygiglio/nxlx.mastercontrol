@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Ask to join (D175) in the new panel, both sides. The asking device: under Connect, "or" and Ask to join, whose room is
+// Ask to join (D176) in the new panel, both sides. The asking device: under Connect, "or" and Ask to join, whose room is
 // kept before hello answers; tapping it shows the waiting view in the form's place (the title, the line, the two digit
 // number, WAITING, the name and the time left, Cancel), and nothing in it moves while it waits; let in as a Guest, an
 // Operator or an Owner it says "Connected as ..." and the panel opens; refused, run out, removed, stopped or cancelled it
@@ -27,8 +27,9 @@ const WORD = { view: 'Guest', live: 'Operator', full: 'Owner' };
 
 async function check({ browser, base, cookies }) {
   const problems = [];
-  // the 401 of a device that is not paired, and the 403 and 404 answers asked for below, are on purpose
-  const expected = /status of (401|403|404|409|429)/;
+  // the 401 of a device that is not paired, the 403 and 404 answers asked for below, and the reads made to fail for
+  // the away line, are on purpose
+  const expected = /status of (401|403|404|409|429)|net::ERR_FAILED/;
   const watch = (pg, who) => {
     pg.on('console', (m) => { if (['error', 'warning'].includes(m.type()) && !expected.test(m.text())) problems.push(who + ': ' + m.text()); });
     pg.on('pageerror', (e) => problems.push(who + ' pageerror: ' + e.message + ' ' + String(e.stack).split('\n').slice(1, 4).join(' ')));
@@ -366,6 +367,7 @@ async function check({ browser, base, cookies }) {
       await sheetGone(own.pg);
       assert.deepStrictEqual(answered[0], { id: 'a1', answer: 'view' });
       await textIs(own.pg, said, /^Let Phone A in as Guest\.$/);
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement && document.activeElement.id), 'nxnode', 'back to Open, which gives way: the focus is on the node button');
       assert.strictEqual(await own.pg.isVisible('#nxasknote'), false, 'what happened is read first');
       await noteUp(own.pg);
       await textIs(own.pg, '#nxasknotew', /^Phone B asks to join · Number 34$/);
@@ -403,6 +405,85 @@ async function check({ browser, base, cookies }) {
       await own.pg.waitForSelector('#nxaskfull', { state: 'visible' });
       assert.strictEqual(await own.pg.isVisible('#nxasksheet'), true, 'Escape ends the Owner question first');
       assert.strictEqual(answered.length, 2, 'only the two answers above were sent');
+      await own.ctx.close();
+    }
+
+    // -- the status line stays readable while a request waits: a fresh line, an error that stays, the away line and
+    // the new release each hide the notice while they are read; the node button keeps its word; the focus on Open
+    // goes to the node button; the whole bar opens the sheet; a screen reader hears each request once --
+    {
+      const own = await ownerPage(390, 844);
+      const R = (id, name, number) => ({ id, name, browser: 'Safari', where: 'on this network', number, seconds_left: 100, owner: true });
+      let fake = { open: [R('f6', 'Phone F', 21)], done: [] }, build = null, away = false;
+      await own.pg.route('**/api/status', async (route) => {
+        if (away) return route.abort();
+        const resp = await route.fetch();
+        const j = await resp.json();
+        j.asks = fake;
+        if (build) j.build = build;
+        return route.fulfill({ response: resp, json: j });
+      });
+      const noteHidden = () => own.pg.evaluate(() => document.getElementById('nxasknote').hidden);
+      const joinWord = async () => /^Join · /.test(await own.pg.textContent('#nxnode'));
+      await noteUp(own.pg);
+      await textIs(own.pg, '#nxasktell', /^Phone F asks to join, number 21\.$/);
+      await own.pg.evaluate(() => { window.__told = 0; new MutationObserver((m) => { window.__told += m.length; }).observe(document.getElementById('nxasktell'), { childList: true, characterData: true, subtree: true }); });
+      await pause(3500);                              // (a few polls with the same request)
+      assert.strictEqual(await own.pg.evaluate(() => window.__told), 0, 'the same request is not said again');
+      fake = { open: [R('f6', 'Phone F', 21), R('g7', 'Phone G', 43)], done: [] };
+      await textIs(own.pg, '#nxasktell', /^Phone G asks to join, number 43\.$/);
+      await pause(3000);
+      assert.strictEqual(await own.pg.evaluate(() => window.__told), 1, 'a new request is said once');
+      fake = { open: [R('f6', 'Phone F', 21)], done: [] };
+      await textIs(own.pg, '#nxasknotew', /^Phone F asks to join · Number 21$/);
+      // a fresh line: Blackout tapped and not held says to hold it; the notice gives way for its reading time
+      await own.pg.click('#nxblack');
+      assert.strictEqual(await noteHidden(), true, 'a fresh line is not hidden under the notice');
+      assert((await own.pg.textContent(said)).length > 0, 'and it is there to read');
+      assert.strictEqual(await joinWord(), true, 'the node button still says a device asks');
+      await noteUp(own.pg);
+      // an error that stays: a press the node refuses; the notice stays away while it stands, a laid error included
+      await own.pg.route('**/api/blackout', (route) => route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({ error: 'not now, test refusal' }) }));
+      const bb = await own.pg.locator('#nxblack').boundingBox();
+      await own.pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2);
+      await own.pg.mouse.down();
+      await pause(800);
+      await own.pg.mouse.up();
+      await textIs(own.pg, said, /^Not now, test refusal/);
+      assert.strictEqual(await noteHidden(), true, 'a refusal is not under the notice');
+      await pause(6000);
+      assert.strictEqual(await own.pg.getAttribute('#nxstatus', 'class').then((c) => / nx-err/.test(c)), true, 'the error stands');
+      assert.strictEqual(await noteHidden(), true, 'and the notice stays away while it does');
+      await own.pg.unroute('**/api/blackout');
+      await own.pg.click('#nxblack');                 // (a new line in its place: the error is gone)
+      await noteUp(own.pg);
+      // the away line: the requests of a node that does not answer are not known, so no notice and no word
+      away = true;
+      await textIs(own.pg, '#nxstatus', /^No connection to the node\. It keeps playing\. Reconnecting\.\.\.$/, 20000);
+      assert.strictEqual(await noteHidden(), true, 'the away line is not hidden');
+      assert.strictEqual(await joinWord(), false, 'a stale request is not carried while away');
+      away = false;
+      await textIs(own.pg, '#nxstatus', /^Connected again\.$/, 20000);
+      await noteUp(own.pg);
+      // the new release: said in full, then the node names its own build again before the page loads
+      build = 'another-build-for-the-test';
+      await textIs(own.pg, '#nxstatus', /^The node has a new release of the panel\. Loading it\.\.\.$/, 20000);
+      assert.strictEqual(await noteHidden(), true, 'the new release is not hidden');
+      build = null;
+      await noteUp(own.pg);
+      // the focus on Open goes to the node button when the notice goes
+      await own.pg.focus('#nxasknoteopen');
+      fake = { open: [], done: [] };
+      await noteGone(own.pg);
+      assert.strictEqual(await own.pg.evaluate(() => document.activeElement && document.activeElement.id), 'nxnode', 'the focus goes to the node button');
+      // the whole bar opens the sheet, its words as well as Open
+      fake = { open: [R('h8', 'Phone H', 65)], done: [] };
+      await noteUp(own.pg);
+      await own.pg.click('#nxasknotew');
+      await sheetUp(own.pg);
+      assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone H');
+      await own.pg.click('#nxasklater');
+      await sheetGone(own.pg);
       await own.ctx.close();
     }
 
@@ -463,6 +544,34 @@ async function check({ browser, base, cookies }) {
       assert.strictEqual(st, 403, 'the node refuses while off');
       await own.pg.click('#nxacaskseg button[data-v="true"]');
       await own.pg.waitForSelector('#nxacaskseg button[data-v="true"][aria-pressed="true"]', { timeout: 8000 });
+      // On, pressed while on, ends an Owner's 15 min; the row says the stop and the node's hold in its own room
+      assert.strictEqual((await post('/api/access/asks/pause', {})).status(), 200);
+      await own.pg.reload();
+      await own.pg.waitForSelector('#nxset-access', { state: 'visible', timeout: 10000 });
+      await own.pg.click('#nxset-access');
+      await textIs(own.pg, '#nxacjoin', /Requests stopped for 15 min/);
+      const rowAt = await boxes(own.pg, ['#nxacjoin']);
+      await own.pg.click('#nxacaskseg button[data-v="true"]');
+      await textIs(own.pg, '#nxacjoin', /A device with no code asks; an Owner lets it in/);
+      assert.strictEqual((await (await admin.request.get(base + '/api/access')).json()).ask.paused, 0, 'the stop is over');
+      const sent = [];
+      await own.pg.route('**/api/access', async (route) => {
+        if (route.request().method() !== 'GET') return route.continue();
+        const resp = await route.fetch();
+        const j = await resp.json();
+        j.ask = Object.assign({}, j.ask, { held: 480 });
+        return route.fulfill({ response: resp, json: j });
+      });
+      own.pg.on('request', (r) => { if (/\/api\/access\/asks\/switch$/.test(r.url())) sent.push(r.postDataJSON()); });
+      await own.pg.reload();
+      await own.pg.waitForSelector('#nxset-access', { state: 'visible', timeout: 10000 });
+      await own.pg.click('#nxset-access');
+      await textIs(own.pg, '#nxacjoin', /Held for 8 min after 3 requests nobody let in/);
+      assert.deepStrictEqual(await boxes(own.pg, ['#nxacjoin']), rowAt, 'the row keeps its room');
+      await own.pg.click('#nxacaskseg button[data-v="true"]');
+      await pause(800);
+      assert.deepStrictEqual(sent, [{ on: true }], 'On while on and held is sent: it ends the hold');
+      await own.pg.unroute('**/api/access');
       await ask.ctx.close();
       await own.ctx.close();
     }

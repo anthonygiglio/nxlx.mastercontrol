@@ -50,14 +50,14 @@
       <label class="nx-cfield" for="nxdevname"><span class="nx-cap">Device name</span><input type="text" id="nxdevname" maxlength="40" autocomplete="off" spellcheck="false" value="Device"></label>
       <button type="button" class="nx-btn nx-pri nx-cgo" id="nxconnectgo">Connect</button>
       <p class="nx-note nx-cmsg" id="nxconnectmsg" role="status" aria-live="polite"></p>
-      <!-- Ask to join (D175): its room is kept whether the node offers it or not, so nothing moves when hello answers -->
+      <!-- Ask to join (D176): its room is kept whether the node offers it or not, so nothing moves when hello answers -->
       <div class="nx-caskbox" id="nxcaskbox">
         <div class="nx-cor" aria-hidden="true">or</div>
         <button type="button" class="nx-btn nx-cgo nx-cask" id="nxaskgo">Ask to join</button>
       </div>
       <button type="button" class="nx-row nx-clocked" id="nxlockedopen" aria-expanded="false" aria-controls="nxlocked"><span class="nx-n"><b>Locked out?</b></span><span class="nx-chev" aria-hidden="true">&#8250;</span></button>
     </div>
-    <!-- Ask to join, waiting (D175): in the place of the form, in the same frame. The number is for the two people to
+    <!-- Ask to join, waiting (D176): in the place of the form, in the same frame. The number is for the two people to
          compare; every line keeps its room. -->
     <div class="nx-cform nx-cwait" id="nxcwait" role="group" aria-labelledby="nxcwaithead" hidden>
       <h2 class="nx-et" id="nxcwaithead">Waiting for an Owner</h2>
@@ -69,7 +69,7 @@
     </div>
   </section>
   <div class="nx-status" id="nxstatus" role="status" aria-live="polite">Connecting to the node...</div>
-  <div class="nx-askbar"><div class="nx-asknote" id="nxasknote" hidden><span class="nx-asknotew" id="nxasknotew"></span><button type="button" class="nx-btn nx-asknoteopen" id="nxasknoteopen" aria-controls="nxasksheet">Open</button></div></div>
+  <div class="nx-askbar"><span class="nx-asktell" id="nxasktell" aria-live="polite"></span><div class="nx-asknote" id="nxasknote" hidden><span class="nx-asknotew" id="nxasknotew"></span><button type="button" class="nx-btn nx-asknoteopen" id="nxasknoteopen" aria-controls="nxasksheet">Open</button></div></div>
   <main class="nx-main" id="nxmain">
     <section class="nx-screen" id="nx-play" role="tabpanel" aria-labelledby="nxtab-play" tabindex="-1">
       <div class="nx-now" id="nxnow">
@@ -957,7 +957,7 @@
       <div class="nx-rows nx-list" id="nxgpmembers" role="group" aria-labelledby="nxgpmemcap"></div>
     </div>
   </div>
-  <!-- A device asks to join (D175): on an Owner's panel only, opened from the notice in the status line (never by
+  <!-- A device asks to join (D176): on an Owner's panel only, opened from the notice in the status line (never by
        itself), one request at a time. What it shows of the device comes from the node. Owner asks once more, in the
        place of its row, so nothing moves. -->
   <div class="nx-sheet" id="nxasksheet" role="dialog" aria-modal="true" aria-labelledby="nxaskhead" hidden>

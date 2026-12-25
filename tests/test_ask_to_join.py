@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Ask to join (D175, mctl/asktojoin.py): a device with no code asks, an Owner lets it in.
+"""Ask to join (D176, mctl/asktojoin.py): a device with no code asks, an Owner lets it in.
 
 Each security rule has its test here: a request alone grants nothing; only an Owner answers (an Operator, a Guest, a
 device that is not signed in and a support session are refused); the request secret, never the two digit number, is
@@ -346,6 +346,36 @@ class Core(unittest.TestCase):
         self.ask(client="192.168.8.9")                         # not held
         self.assertEqual(self.asks._streak, 2)
 
+    def test_an_owner_sees_the_hold_and_switching_on_ends_it(self):
+        for i in range(A.STREAK):
+            self.ask(client="192.168.9.%d" % i)
+            self.asks.answer(self.only()["id"], "refuse", OWNER)
+        held = self.asks.for_owners()["held"]
+        self.assertGreater(held, A.STREAK_PAUSE - 5)
+        self.assertEqual(self.asks.held_for(), held)
+        with self.assertRaises(A.AskLimit):
+            self.ask(client="192.168.9.20")
+        self.asks.set_enabled(True)                            # (on while on: the Setup switch pressed again)
+        self.assertEqual((self.asks.held_for(), self.asks.for_owners()["held"], self.asks._streak), (0, 0, 0))
+        s, _ = self.ask(client="192.168.9.20")                 # taken again
+        self.asks.cancel(s)
+
+    def test_on_while_on_ends_a_15_minute_stop(self):
+        self.asks.pause("Owner phone")
+        self.assertGreater(self.asks.paused_for(), 0)
+        self.asks.set_enabled(True)
+        self.assertEqual(self.asks.paused_for(), 0)
+        self.assertTrue(self.asks.offered())
+
+    def test_while_off_there_is_nothing_to_see_or_answer(self):
+        self.ask()
+        ident = self.only()["id"]
+        self.asks.set_enabled(False)
+        self.assertEqual(self.asks.for_owners(), {"open": [], "done": [], "paused": 0, "held": 0})
+        with self.assertRaises(A.AskOff):
+            self.asks.answer(ident, "view", OWNER)
+        self.assertEqual(self.asks.for_owners()["open"], [])
+
     # --- removed before the token is collected, reset, an Owner removed while answering -------------
     def test_a_device_removed_before_it_collects_its_token_is_not_handed_one(self):
         secret, _ = self.ask()
@@ -521,13 +551,13 @@ class OverHttp(ServerBase):
 
     def test_switched_off_the_route_refuses_and_hello_says_so(self):
         st, out, _ = self.call("POST", "/api/access/asks/switch", {"on": False}, token=self.owner)
-        self.assertEqual((st, out["ask"]), (200, {"enabled": False, "paused": 0}), out)
+        self.assertEqual((st, out["ask"]), (200, {"enabled": False, "paused": 0, "held": 0}), out)
         self.assertIs(self.call("GET", "/api/hello")[1]["ask"], False)
         st, out, _ = self.call("POST", "/api/access/ask", {"name": "x"})
         self.assertEqual(st, 403, out)
         self.assertTrue(any("switched off" in l for l in self.lines))
         st, out, _ = self.call("GET", "/api/access", token=self.owner)
-        self.assertEqual(out["ask"], {"enabled": False, "paused": 0})
+        self.assertEqual(out["ask"], {"enabled": False, "paused": 0, "held": 0})
         st, out, _ = self.call("POST", "/api/access/asks/switch", {"on": "yes"}, token=self.owner)
         self.assertEqual(st, 400)
 

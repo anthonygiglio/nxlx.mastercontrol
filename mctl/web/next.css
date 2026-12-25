@@ -872,7 +872,7 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 .nx-chelp { color: var(--nx-text-2); }
 .nx-nb { white-space: nowrap; }        /* (a file or a command is never broken at its dash) */
 
-/* -- Ask to join (D175). Under Connect: "or" and a secondary button, their room kept while the node does not offer it
+/* -- Ask to join (D176). Under Connect: "or" and a secondary button, their room kept while the node does not offer it
       (hidden, not gone, so nothing moves when hello answers). Waiting: in the form's place, every line of a fixed height.
       On an Owner's panel: a notice in the status line's own room (laid over its words, the line keeps its height) and
       a mark on the node button; the sheet from the top opens from the notice only, with who asks, the number, the three
@@ -901,7 +901,9 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 .nx-askbar { flex: none; position: relative; z-index: 2; height: 0; padding-top: 0; padding-bottom: 0; }
 .nx-asknote { position: absolute; right: 0; bottom: 1px; left: 0; height: 32px; display: flex; align-items: center; gap: 8px; min-width: 0;
   padding-left: inherit; padding-right: inherit; background: var(--nx-raised); color: var(--nx-text); font: 500 12px/16px var(--nx-mono); }
-@media (max-height: 439.98px) { .nx-asknote { height: 24px; } }      /* (the short window's status line, 25 px) */
+@media (max-height: 439.98px) { .nx-asknote { height: 24px; } }
+.nx-asknote { cursor: pointer; }                           /* (the whole bar opens the sheet) */
+.nx-asktell { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }      /* (the short window's status line, 25 px) */
 .nx-asknote[hidden] { display: none; }
 .nx-asknotew { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx .nx-btn.nx-asknoteopen { flex: none; min-height: 0; height: 22px; padding: 0 12px; font: 600 12px/16px var(--nx-sans); }

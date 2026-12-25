@@ -299,7 +299,7 @@ class Api:
         self.recovery = None      # recovery.Recovery or None: the stick way in (D81)
         from . import controllercode as controllercode_mod
         self.controller_codes = controllercode_mod.ControllerCodes(self, log=lambda line: self.log(line))   # a code on the display from a MIDI controller (D61)
-        # Ask to join (D175): requests from devices with no code, answered by an Owner; memory only. An Owner is let in only
+        # Ask to join (D176): requests from devices with no code, answered by an Owner; memory only. An Owner is let in only
         # for a request made where the PIN would be taken (D79)
         self.asks = asktojoin_mod.AskToJoin(auth, settings, owner_ok=self._ask_owner_ok, log=lambda line: self.log(line))
         self.sysd = None         # SysdClient or None (reboot, power off, set the clock)
@@ -936,7 +936,7 @@ class Api:
         the https address, so the pairing page does not send an owner code over plain http (D81; review of #122, M2)."""
         out = {"name": "nxlx.mastercontrol", "paired": bool(device), "board": self.board["kind"],
                "remote": self.support.is_remote(client)}
-        out["ask"] = self.asks.offered() and not out["remote"]       # Ask to join is offered (D175): an Owner's switch, not stopped for a while
+        out["ask"] = self.asks.offered() and not out["remote"]       # Ask to join is offered (D176): an Owner's switch, not stopped for a while
         box = getattr(self, "https", None)
         if box is not None and box.effective():
             out["owner_https_only"] = True
@@ -972,7 +972,7 @@ class Api:
             out["timezone"] = zone
         return out
 
-    # --- Ask to join (D175, mctl/asktojoin.py) ----------------------------------------------------
+    # --- Ask to join (D176, mctl/asktojoin.py) ----------------------------------------------------
     # The asker's three routes take no login (it has none yet) and hold the request only by its secret; the Owner's two
     # are the Owner's. Every /api/access route is refused through the support tunnel (support.REMOTE_DENY_PREFIX), and
     # an Owner's request over plain http while owner access is https-only is refused by the gate (D79).
@@ -1285,7 +1285,7 @@ class Api:
         if last:
             mix["last"] = dict(last)
         out = self._status_out(player, mix, temps, device)
-        # Ask to join (D175): the requests that wait and how the recent ones ended, for an Owner's panel only, and never
+        # Ask to join (D176): the requests that wait and how the recent ones ended, for an Owner's panel only, and never
         # through remote support. (An Owner over plain http while owner access is https-only never gets here: D79's gate.)
         if Auth.allows(device, "full") and not self.through_support(device, client):
             out["asks"] = self.asks.for_owners()
@@ -6656,7 +6656,7 @@ class Api:
         out = {"codes": codes, "screen": screen, "screen_available": self.pinscreen is not None}
         if Auth.allows(device, "full"):       # the code a MIDI controller can put on the display (D61): never its digits
             out["controller"] = self.controller_codes.state()
-            out["ask"] = {"enabled": self.asks.enabled(), "paused": self.asks.paused_for()}       # the switch for Ask to join (D175)
+            out["ask"] = {"enabled": self.asks.enabled(), "paused": self.asks.paused_for(), "held": self.asks.held_for()}       # the switch for Ask to join (D176)
         return out
 
     def set_controller_code(self, body, device, client):
@@ -7214,7 +7214,7 @@ class Api:
             ("POST", "/api/access/cancel"): ("live", self.cancel_join_code),
             ("POST", "/api/access/screen"): ("live", self.show_access),
             ("POST", "/api/access/controller"): ("full", self.set_controller_code),      # the switches and Cancel only (D61)
-            # Ask to join (D175): the asker has no login and holds its request by the secret alone; only an Owner answers
+            # Ask to join (D176): the asker has no login and holds its request by the secret alone; only an Owner answers
             ("POST", "/api/access/ask"): (None, self.ask_join),
             ("POST", "/api/access/ask/wait"): (None, self.ask_wait),
             ("POST", "/api/access/ask/cancel"): (None, self.ask_cancel),

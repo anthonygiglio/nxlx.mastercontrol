@@ -702,7 +702,7 @@ Setup:
   digit PIN typed by hand over http:// in that case reaches the node, which refuses it and makes a new one (D79 kept:
   the PIN that crossed the network in the clear is dead); the line says so with the address. After a pairing the
   typed code and recovery code are cleared. Through the support tunnel the page goes to the classic panel's Remote support.
-- **Ask to join** (D175): under Connect and its line, "or" and **Ask to join** (`#nxcaskbox`, `#nxaskgo`), with the
+- **Ask to join** (D176): under Connect and its line, "or" and **Ask to join** (`#nxcaskbox`, `#nxaskgo`), with the
   Device name above. Its room is kept (`visibility: hidden`, `data-off`) until hello says the node offers it
   (`ask: true`: the Owner's switch is on, requests are not stopped for a while, and the page is not on the support tunnel), so nothing moves. Tapping it
   asks the node (POST `/api/access/ask {name, tz}`), which answers with a two digit number and a long request secret.
@@ -717,13 +717,19 @@ Setup:
   and says "You stopped asking.". A refusal of the node (too many asking, a wait after a refusal, the pause after requests in a row that were not
   let in) is said on the
   form's line with how long to wait. The heights of the waiting view's parts are fixed, so nothing in it moves.
-- **A device asks to join** (D175): on an Owner's panel only (the status carries `asks` for an Owner and never through
+- **A device asks to join** (D176): on an Owner's panel only (the status carries `asks` for an Owner and never through
   remote support). Nothing opens by itself. A waiting request is a notice in the status line's own room
   (`#nxasknote`, laid over the line's words, so the line keeps its height and nothing moves): "iPhone asks to join ·
   Number 47" (or "2 devices ask to join") and **Open**; the node button starts with "Join · ", and the Nodes sheet has
   an entry at its top for an Owner ("1 device asks to join: Open", "No device asks to join" when none, so nothing
   moves). The notice takes no focus and no press, so a held Strobe, a pad or a key goes on as it was; it is reached
-  with Tab. After a request ended the line's words are read first: the notice comes back 4 s later.
+  with Tab, and the whole bar is its tap. The line's own words come first: anything new on it (a confirmation, the
+  new release) is read for 4 s before the notice comes back, an error hides the notice for as long as it stands, and
+  while the node does not answer (the away line) its requests are not known, so there is no notice and no word on the
+  node button. When the notice goes while Open has the focus, the focus goes to the node button. A screen reader hears
+  each request once (`#nxasktell`, polite), not at every read. The Setup row says an Owner's stop ("Requests stopped
+  for 15 min") or the node's hold ("Held for 8 min after 3 requests nobody let in"), and On, pressed while on, ends
+  either.
   **Open** opens the sheet (`#nxasksheet`) from the top over the whole window, with the focus on its heading, a guard
   of 0.8 s against a tap and the keys still down swallowed until let go (as the pad, FX and shader sheets do): "A
   device asks to join", "1 of N", Later; the device's name, what the node knows of it (the browser from its user agent,

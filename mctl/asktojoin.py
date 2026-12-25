@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Ask to join (D175): a device with no code asks, and an Owner lets it in from the panel.
+"""Ask to join (D176): a device with no code asks, and an Owner lets it in from the panel.
 
 The way it goes:
 
@@ -83,7 +83,7 @@ class AskAnswered(AuthError):
 
 
 def stored_on(section):
-    """The switch as it is read everywhere: on only when the file says exactly true. Off by default (D175): on a new
+    """The switch as it is read everywhere: on only when the file says exactly true. Off by default (D176): on a new
     node and after a factory reset nobody can send notices to an Owner's panel until an Owner switches it on."""
     return isinstance(section, dict) and section.get("enabled") is True
 
@@ -145,6 +145,10 @@ class AskToJoin:
         """Seconds an Owner's "15 min" still holds new requests off (0: not paused)."""
         return max(0, int(self._paused_until - self._clock() + 0.999))
 
+    def held_for(self):
+        """Seconds the streak's hold (STREAK requests in a row nobody let in) still keeps new requests off (0: none)."""
+        return max(0, int(self._held_until - self._clock() + 0.999))
+
     def offered(self):
         """Whether the Connect screen offers it: switched on and not stopped by an Owner for a while."""
         return self.enabled() and self.paused_for() == 0
@@ -177,7 +181,8 @@ class AskToJoin:
                 self.auth.revoke(ident)
 
     def set_enabled(self, on, by=None):
-        """Switch the feature. Off ends every waiting request ("switched off"); on ends an Owner's "15 min". Returns the new state."""
+        """Switch the feature. Off ends every waiting request ("switched off"); on (even when it is on already) ends an
+        Owner's "15 min" and the streak's hold, and starts the count again. Returns the new state."""
         if not isinstance(on, bool):
             raise AuthError('"on" must be true or false')
         with self._lock:
@@ -197,7 +202,8 @@ class AskToJoin:
                     if rec["state"] == "waiting":
                         self._end(rec, "switched off")
             else:
-                self._paused_until = 0.0          # (switched on again: an Owner's "15 min" is over)
+                self._paused_until = self._held_until = 0.0      # (switched on again: an Owner's "15 min" and the hold are over)
+                self._streak = 0
         return on
 
     # --- inside the lock ------------------------------------------------------------------------
@@ -349,7 +355,10 @@ class AskToJoin:
     # --- the Owners -----------------------------------------------------------------------------
     def for_owners(self):
         """The waiting requests, oldest first, and how the recent ones ended: what an Owner's panel shows. Only what the
-        node knows or made; the name is the cleaned one, the browser and the network are fixed words."""
+        node knows or made; the name is the cleaned one, the browser and the network are fixed words. While the feature
+        is off: nothing (no request can be answered then)."""
+        if not self.enabled():
+            return {"open": [], "done": [], "paused": 0, "held": 0}
         with self._lock:
             lines = self._prune()
             t = self._clock()
@@ -358,7 +367,8 @@ class AskToJoin:
                              "seconds_left": max(0, int(r["expires"] - t)), "owner": bool(self._owner_ok(r["secure"]))}
                             for r in waiting],
                    "done": [{k: v for k, v in d.items() if k != "at"} for d in self._done],
-                   "paused": max(0, int(self._paused_until - t + 0.999))}
+                   "paused": max(0, int(self._paused_until - t + 0.999)),
+                   "held": max(0, int(self._held_until - t + 0.999))}
         self._flush(lines)
         return out
 
@@ -369,6 +379,8 @@ class AskToJoin:
         was removed meanwhile is taken back (as `invite` does). Returns {"how", "name", "role"?, "device"?}."""
         if choice not in ROLES + ("refuse",):
             raise AuthError("answer view, live, full or refuse")
+        if not self.enabled():
+            raise AskOff("Ask to join is switched off on this node")
         by = auth_mod.clean_name((owner or {}).get("name"))
         with self._lock:
             lines = self._prune()
