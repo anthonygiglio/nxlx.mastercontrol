@@ -3752,9 +3752,19 @@ class Stress(ServerBase):
         vibes = self.api.vibes
         if self.player.source_shader is None:
             return
-        vibes.running, vibes.epoch = True, self.player.source_epoch
-        if not (vibes._fade(vibes._level(), False, 0.3) and vibes._fade(0, True, 0.3)):
-            vibes._undip()
+        # One change at a time, as Vibes itself makes them: `tick` and the worker take `_work` without waiting and
+        # give up if it is taken. Two of these at once on the one Vibes (two "vibes dip" actions of a round that
+        # began together, as in seed 4242 round 40) is an order Vibes never makes: the second dip took the fader
+        # from the first and its end cleared the first one's token, and the first then wrote a step that nobody
+        # answered for (test_two_auto_dips_at_once_and_a_stream_that_took_the_screen).
+        if not vibes._work.acquire(blocking=False):
+            return
+        try:
+            vibes.running, vibes.epoch = True, self.player.source_epoch
+            if not (vibes._fade(vibes._level(), False, 0.3) and vibes._fade(0, True, 0.3)):
+                vibes._undip()
+        finally:
+            vibes._work.release()
 
     def act(self, kind, index):
         from mctl.midi import MIDI_DEVICE
@@ -3999,6 +4009,58 @@ class Stress(ServerBase):
         self.settled()
         self.assertEqual(written[n:], [102], "the dip wrote over the newer wish: %s" % written)
         self.assertEqual(self.brightness(), int(round(-100 * (1 - 102 / 255.0))))
+
+    def test_two_auto_dips_at_once_and_a_stream_that_took_the_screen(self):
+        # Seed 4242 round 40 failed once more after #364 (CI, Python 3.9): its two "vibes dip" actions began at the
+        # same moment on the one Vibes. Made by hand: dip B takes the fader and writes a step; dip A, run beside it,
+        # took the fader from B and ran down and up to its end, which cleared the dip's token; B then wrote its next
+        # step with no token to check it against, the stream took the screen and left the level alone (its mark
+        # was older than both takings), and B, finding the screen gone, had no dip of its own to put back: the level
+        # stayed part way (brightness -33 here, with the stress helper as it was). Vibes never runs two changes at
+        # once (`_work`); the stress helper now takes `_work` as `tick` does, so dip A gives up, and B, still the
+        # fader's owner when it loses the screen, puts the level back.
+        api, vibes, player = self.api, self.api.vibes, self.player
+        self.settings.data["mix"] = T.stored("cut", 0.3)
+        api.play({"file": "a.mp4"}, None, "stress")
+        api.shaders.show(self.sid)
+        self.settled()
+        mark = api._level_mark()                                    # the stream's tap
+        held, go, real, nap = self.threading.Event(), self.threading.Event(), player.source_opacity, vibes._sleep
+        b = {"steps": 0, "log": []}
+
+        def opacity(value, epoch):
+            mine = self.threading.current_thread() is b.get("thread")
+            if mine:
+                b["steps"] += 1
+            done = real(value, epoch)
+            b["log"].append(("B" if mine else "A", value, done))
+            if mine and b["steps"] == 2:
+                player.source_epoch += 1                    # the stream's tap takes the screen (the player's lock is held here)
+            return done
+
+        def sleep(seconds):
+            if self.threading.current_thread() is b.get("thread") and b["steps"] == 1 and not held.is_set():
+                held.set()                                  # after B's first step, dip A is asked for
+                go.wait(5)
+            return nap(seconds)
+        player.source_opacity, vibes._sleep = opacity, sleep
+        try:
+            b["thread"] = self.threading.Thread(target=self.vibes_dip)
+            b["thread"].start()
+            self.assertTrue(held.wait(5))
+            self.vibes_dip()                                        # dip A, beside B
+            self.assertEqual([e for e in b["log"] if e[0] == "A"], [], "a second dip ran beside the first")
+            go.set()
+            b["thread"].join(5)
+            with api._player_lock():
+                player.play(["rtsp://192.168.1.60/live"], False, None, False, False)     # the stream loads
+            api._show_level(mark)                                   # its own level: its mark is older than the dip's taking
+        finally:
+            player.source_opacity, vibes._sleep = real, nap
+            go.set()
+        vibes.running = False
+        self.settled()
+        self.assertEqual(self.brightness(), 0, "the level was left at brightness %s: %s" % (self.brightness(), b["log"]))
 
     def replay(self, seed, number, times=20):
         """Run one round again, `times` times: its actions and delays are the same, the interleaving is not."""
