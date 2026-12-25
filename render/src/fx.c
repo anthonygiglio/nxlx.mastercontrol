@@ -363,8 +363,8 @@ typedef struct {
     double time, last_run, last_frame, last_build;
     long frames, seen_values;
     int dirty;                          // values moved since the last run
-    int held;                           // a generator whose source was paused at its last turn (TIME stood)
-    double ahead;                       // a generator: what its TIME moved on since the picture it last drew
+    int held;                           // its picture stood (paused) at its last turn: its TIME stood
+    double ahead;                       // what its TIME moved on since the picture it last drew
     int rebuild;                        // a program with constants: its values moved since it was built
     FxValue val[FX_MAX_INPUTS];         // this frame's copy
     float ctl[FXC_N];
@@ -1133,7 +1133,17 @@ GLuint fx_source(int s, GLuint picture, int fresh, int paused, double now)
         double dt = eff->last_frame > 0 ? now - eff->last_frame : 0;
         if (dt > FX_DT_MAX) dt = FX_DT_MAX;
         eff->last_frame = now;
-        if (!still) eff->time += dt * eff->ctl[FXC_SPEED];
+        if (still) {
+            if (!eff->held) {
+                eff->time -= eff->ahead;        // the TIME of its picture on the screen, as a generator's (D175)
+                eff->ahead = 0;
+                eff->held = 1;
+            }
+        } else {
+            eff->held = 0;
+            eff->time += dt * eff->ctl[FXC_SPEED];
+            eff->ahead += dt * eff->ctl[FXC_SPEED];
+        }
         if (eff->ctl[FXC_AMOUNT] <= 0.0f) {
             eff->out = pic;                     // amount 0: the picture as it is, and nothing drawn
         } else {
@@ -1146,6 +1156,7 @@ GLuint fx_source(int s, GLuint picture, int fresh, int paused, double now)
                 fx_draw(eff, pic, eff->last_run > 0 ? since * eff->ctl[FXC_SPEED] : 0);
                 eff->last_in = pic;
                 eff->last_run = now;
+                eff->ahead = 0;
                 eff->dirty = 0;
                 eff->out = eff->tex;
                 new_pic = 1;                    // the next effect in the chain reads a new picture
