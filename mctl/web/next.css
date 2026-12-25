@@ -404,7 +404,6 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-q b { height: 18px; font: 600 14px/18px var(--nx-sans); }
 .nx-q i { height: 16px; font: 500 12px/16px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
 .nx .nx-hd .nx-btn.nx-keep { min-width: 96px; }
-.nx-sl.nx-off { visibility: hidden; }      /* (a choice that does not apply now: its room is kept, so nothing moves) */
 /* (the preset of a shader stands in the row of a clip's ending, which a shader does not have: no room is kept for it) */
 #nxpadpresetrow { flex: 1 1 auto; min-width: 0; }
 #nxpadpresetrow span { width: auto; }
@@ -606,8 +605,9 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 
 /* -- Setup (D162): Basics and Advanced in plain view. On a phone a page opens in the place of the lists; from 760 px
       the lists stand on the left and the open page beside them. Every line of a page keeps its height whatever it
-      says, the options of a choice stand in a box that keeps the room of the most a choice has, and a question stands
-      in the row of the control that asked it -- */
+      says; the options of a choice stand directly under it, only the ones it has, and no room is kept for the others
+      (D182: the parts under them move up, a blank gap would read as a fault); a message line keeps its room; a
+      question stands in the row of the control that asked it -- */
 .nx-set { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .nx-setlist, .nx-setpage, .nx-pg { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .nx-set.nx-open .nx-setlist { display: none; }
@@ -625,9 +625,8 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
   font: 500 16px/20px var(--nx-mono); color: var(--nx-text);
 }
 .nx input[type="time"]:disabled, .nx input[type="text"]:disabled { opacity: .5; }
-/* (Startup: a slideshow has the most options, four; a schedule entry's action needs one at most) */
-.nx-opts { display: flex; flex-direction: column; gap: 4px; min-width: 0; min-height: 188px; }
-.nx-opts.nx-opts1 { min-height: 44px; }
+/* (the options of a choice: as tall as the ones shown, and not in the layout when it has none, D182) */
+.nx-opts { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .nx-opts .nx-note { min-height: 44px; }
 .nx-note.nx-warn, .nx-n i.nx-warn { color: var(--nx-attention); }
 .nx .nx-row.nx-act { gap: 8px; }
@@ -654,9 +653,6 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 }
 @media (min-width: 1200px) { .nx-set { grid-template-columns: 360px minmax(0, 1fr); } }
 /* -- Projectors, Presets, Users and access, Network (D163): the same rows, popups and questions as the other pages -- */
-.nx-opts.nx-opts2 { min-height: 92px; }
-.nx-opts.nx-opts3 { min-height: 140px; }
-.nx-opts.nx-optswifi { min-height: 478px; }   /* (the network's fields keep the room of the most a connection has: 4 for a cable, the 188 above, 10 for Wi-Fi) */
 .nx-note.nx-two { min-height: 40px; }
 .nx-note.nx-three { min-height: 60px; }
 .nx .nx-row.nx-noterow { min-height: 72px; align-items: flex-start; }
@@ -761,8 +757,7 @@ html[data-home="phone"] .nx { position: relative; top: auto; right: auto; bottom
 html[data-home="phone"] .nx-place { position: sticky; top: 0; }
 html[data-home="phone"] .nx-sbar { display: none; }
 /* -- Setup, Advanced (D169): Output and effects, Audio and tempo, Shaders and Auto. A row that does not apply to the
-      choice above it keeps its room, so nothing moves when the choice changes -- */
-.nx .nx-row.nx-off { visibility: hidden; }
+      choice above it is hidden, and the rows under it move up (D182) -- */
 .nx .nx-row.nx-advsl .nx-n { flex: 0 0 96px; }
 .nx .nx-row.nx-advsl .nx-sl output { width: 48px; }
 .nx .nx-advrot .nx-seg button { min-width: 48px; padding: 0 6px; }
@@ -828,8 +823,7 @@ html[data-home="phone"] .nx-sbar { display: none; }
   .nx .nx-row.nx-stack > .nx-qover .nx-btn { align-self: flex-end; }
 }
 /* -- Setup, Advanced (D170): Inputs, Controllers and This node, drawn as the three above. A menu of a row that does
-      not apply to the choice above it keeps its room (the bank of a pad of the controllers' bank) -- */
-.nx .nx-row select.nx-off { visibility: hidden; }
+      not apply to the choice above it is hidden (the bank of a pad of the controllers' bank, D182) -- */
 /* -- Connect (D174): the screen of a device that is not paired, and its Locked out? popup. The place bar says Connect
       and the node's name; the status line, the open screen and the foot are not there. One column of a phone's width
       at every width, the bars full width. Every line keeps its room whatever it says (the hint, the message line, the

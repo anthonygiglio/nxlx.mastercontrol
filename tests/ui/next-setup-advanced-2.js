@@ -19,8 +19,8 @@
 // or the tab (never mapped later), a mapping removed, Remove all, Back to the standard, MIDI off and on, a standard
 // layout, the lights,
 // the screen mode tried and kept, the renderer, the stats and their corner). Add stands at the top of Inputs and
-// Controllers. A state change moves nothing: the rows that do not apply keep their room (bounding boxes before and
-// after). What stops, restarts or removes something is asked in place: the confirming button first, Keep where the
+// Controllers. A state change moves nothing above the control that changed: the rows that do not apply are hidden and
+// the rows under it stand directly under it, with no room kept (D182; bounding boxes before and after). What stops, restarts or removes something is asked in place: the confirming button first, Keep where the
 // pressed button was, no tap for half a second, Keep is a no; a long question is read whole at 320, 390, 600 and 820 px.
 // An Operator plays a source and maps controls, and is told in one line what is the Owner's; a Guest and remote
 // support as an Operator do not open Inputs and Controllers, and This node is the Owner's; remote support as the Owner
@@ -29,6 +29,7 @@
 'use strict';
 
 const assert = require('assert');
+const { gaps, stacked, near } = require('./gaps');
 const fs = require('fs');
 const path = require('path');
 
@@ -36,6 +37,14 @@ const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /* eslint-disable no-undef */
+// where each part is, up to the control that changed and with it (D182: what is under it may move up or down)
+function boxesUpTo([sel, pivot]) {
+  const top = document.getElementById('nxmain').scrollTop, p = document.querySelector(pivot);
+  return Array.from(document.querySelectorAll(sel)).filter((e) => e.getClientRects().length && (e === p || e.contains(p) || (e.compareDocumentPosition(p) & Node.DOCUMENT_POSITION_FOLLOWING))).map((e) => {
+    const r = e.getBoundingClientRect();
+    return [Math.round(r.left), Math.round(r.top + top), Math.round(r.width), Math.round(r.height)];
+  });
+}
 function boxes(sel) {                      // where each part is on the page (the window plus what is scrolled)
   const top = document.getElementById('nxmain').scrollTop;
   return Array.from(document.querySelectorAll(sel)).filter((e) => e.getClientRects().length).map((e) => {
@@ -124,6 +133,8 @@ async function check(o) {
   const says = (pg, text, ms) => until(async () => (await status(pg)) === text || await status(pg), 'the status line should say ' + JSON.stringify(text), ms || 10000);
   const ready = (pg) => until(async () => await pg.evaluate(() => window.mctlNext === true && !!document.getElementById('nxnowstate').textContent) || 'not ready', 'the page starts', 10000);
   const at = (pg, sel) => pg.evaluate(boxes, sel);
+  const upTo = (pg, sel, pivot) => pg.evaluate(boxesUpTo, [sel, pivot]);
+  const shownKey = (pg, sel) => pg.evaluate((s) => { const r = document.querySelector(s); return r ? (r.getClientRects().length ? 'visible' : 'hidden') : 'none'; }, sel);
   const ROWS = (p) => '#nxpg-' + p + ' .nx-row, #nxpg-' + p + ' .nx-cap, #nxpg-' + p + ' .nx-padmsg, #nxpg-' + p + ' .nx-field';
   const open = async (pg, p) => {
     if (await pg.isVisible('#nxsetback')) await pg.click('#nxsetback');
@@ -389,16 +400,19 @@ async function check(o) {
     await page.click('#nxinuse-1');
     await says(page, 'NDI sound now comes from Room mic.');
     assert.deepStrictEqual(taken(), [['/api/ndi', { action: 'sound_from', id: 'mix1' }]]);
-    // the sound: the source and its delay apply only to "one source", their room is kept otherwise
+    // the sound: the source and its delay apply only to "one source", hidden otherwise with no room kept (D182)
     await until(async () => (await page.inputValue('#nxinsoundmode')) === 'one' || await page.inputValue('#nxinsoundmode'), 'one source');
-    const vis = () => page.evaluate(() => ['in-soundfrom', 'in-delay'].map((k) => { const r = document.querySelector('#nxinsound [data-key="' + k + '"]'); return r ? getComputedStyle(r).visibility : 'none'; }));
+    const vis = () => page.evaluate(() => ['in-soundfrom', 'in-delay'].map((k) => { const r = document.querySelector('#nxinsound [data-key="' + k + '"]'); return r ? (r.getClientRects().length ? 'visible' : 'hidden') : 'none'; }));
+    const soundPivot = '#nxinsound [data-key="in-sound"]';
     await until(async () => JSON.stringify(await vis()) === '["visible","visible"]' || await vis(), 'the source and the delay are shown');
-    box = await at(page, ROWS('inputs'));
+    box = await upTo(page, ROWS('inputs'), soundPivot);
+    near(await page.evaluate(stacked, '#nxinsound > *'), 'the source and the delay directly under Sound');
     await choose(page, '#nxinsoundmode', 'none');
     await says(page, 'NDI pictures play without sound.');
     assert.deepStrictEqual(taken(), [['/api/ndi', { action: 'sound', on: false }]]);
     await until(async () => JSON.stringify(await vis()) === '["hidden","hidden"]' || await vis(), 'the rows that do not apply are hidden');
-    assert.deepStrictEqual(await at(page, ROWS('inputs')), box, 'no sound moves nothing');
+    assert.deepStrictEqual(await upTo(page, ROWS('inputs'), soundPivot), box, 'no sound moves nothing above it');
+    near(await page.evaluate(gaps, ['#nxinsound', '#nxinsound ~ .nx-cap']), 'no sound: the next heading right after Sound');
     await choose(page, '#nxinsoundmode', 'own');
     await says(page, 'Each NDI picture plays its own sender\'s sound.');
     assert.deepStrictEqual(taken(), [['/api/ndi', { action: 'sound_from', id: '' }]]);
@@ -427,14 +441,18 @@ async function check(o) {
     assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxpg-controllers .nx-cap')).map((c) => c.textContent)),
       ['Add a mapping', 'MIDI', 'Controllers plugged in', 'Mappings', 'DMX and OSC']);
     await until(async () => (await text(page, '#nxmictl')).includes('Korg nanoKONTROL2') || await text(page, '#nxmictl'), 'the controllers are listed', 20000);
-    // the pad row applies only to a pad: its room is kept, so another action moves nothing
+    // the pad row applies only to a pad: hidden otherwise with no room kept, and another action moves nothing above it
     await until(async () => await page.$('#nxmilearn') !== null || 'not read', 'MIDI is read');
-    const padVis = () => page.evaluate(() => getComputedStyle(document.querySelector('#nxmiadd [data-key="mi-pad"]')).visibility);
+    const padVis = () => shownKey(page, '#nxmiadd [data-key="mi-pad"]');
     assert.strictEqual(await padVis(), 'hidden');
-    box = await at(page, ROWS('controllers'));
+    const actPivot = '#nxmiadd [data-key="mi-action"]';
+    box = await upTo(page, ROWS('controllers'), actPivot);
+    near(await page.evaluate(stacked, '#nxmiadd > *'), 'no pad: Learn directly under What it does');
     await choose(page, '#nxmiaction', 'pad');
     await until(async () => (await padVis()) === 'visible' || 'hidden', 'the pad row is shown for a pad');
-    assert.deepStrictEqual(await at(page, ROWS('controllers')), box, 'another action moves nothing');
+    assert.deepStrictEqual(await upTo(page, ROWS('controllers'), actPivot), box, 'another action moves nothing above it');
+    near(await page.evaluate(stacked, '#nxmiadd > *'), 'a pad: the pad directly under What it does');
+    assert.strictEqual(await shownKey(page, '#nxmibank'), 'visible', 'a pad of a bank: the bank too');
     await choose(page, '#nxmiaction', 'stop');
     await until(async () => (await padVis()) === 'hidden' || 'visible', 'the pad row is hidden again');
     assert.strictEqual(await text(page, '#nxmiadd [data-key="mi-learn"] i'), 'Then move or press it within 20 s', 'the node\'s own wait (midi.py LEARN_SECONDS)');
@@ -512,7 +530,7 @@ async function check(o) {
     await until(async () => (await text(page, '#nxmictl [data-key="mi-reset-nanoKONTROL2"] i')) === '1 control you changed' || await text(page, '#nxmictl [data-key="mi-reset-nanoKONTROL2"]'), 'the change is counted');
     // (the changed control is also one of the Mappings, so the reset takes it from that list: the rows above the
     // list must not move, and the list must lose it)
-    const aboveMaps = async () => { const all = await at(page, ROWS('controllers')); const n = await page.evaluate((s) => [...document.querySelectorAll(s)].findIndex((r) => r.textContent.trim() === 'Mappings'), ROWS('controllers')); assert(n > 0, 'the Mappings heading'); return all.slice(0, n + 1); };
+    const aboveMaps = async () => { const all = await at(page, ROWS('controllers')); const n = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((r) => r.getClientRects().length).findIndex((r) => r.textContent.trim() === 'Mappings'), ROWS('controllers')); assert(n > 0, 'the Mappings heading'); return all.slice(0, n + 1); };
     assert.strictEqual(await page.$$eval('#nxmimap [data-key^="mi-map-"]:not([data-key="mi-map-none"])', (r) => r.length), 1, 'the changed control is listed');
     box = await aboveMaps();
     await guarded(page, '#nxmireset-0', 'mi-reset-nanoKONTROL2');
@@ -574,18 +592,21 @@ async function check(o) {
     await keepIt(page, 'nd-mode');
     await says(page, 'The screen mode is as it was.');
     assert.deepStrictEqual(taken(), [], 'Keep sent nothing');
-    box = await at(page, ROWS('node'));
+    const tryPivot = '#nxndscreen [data-key="nd-mode"]';
+    box = await upTo(page, ROWS('node'), tryPivot);
+    assert.strictEqual(await shownKey(page, '#nxndscreen [data-key="nd-keep"]'), 'hidden', 'nothing waits: no keep row, and no room kept for it');
     await guarded(page, '#nxndscrtry', 'nd-mode');
     await yes(page, 'nd-mode');
     await until(async () => /^Trying .*\. Keep it if the picture is right\.$/.test(await status(page)) || await status(page), 'the mode is tried');
     assert.deepStrictEqual(taken(), [['/api/screen', { mode }]]);
     await until(async () => /^Goes back in 1[0-5] s unless kept$/.test(await text(page, '#nxndscreen [data-key="nd-keep"] i')) || await text(page, '#nxndscreen [data-key="nd-keep"] i'), 'the countdown');
-    assert.deepStrictEqual(await at(page, ROWS('node')), box, 'a try moves nothing');
+    assert.deepStrictEqual(await upTo(page, ROWS('node'), tryPivot), box, 'a try moves nothing above it');
+    near(await page.evaluate(stacked, '#nxndscreen > *'), 'the keep row directly under Try this mode');
     await page.click('#nxndscrkeep');
     await says(page, 'Kept.');
     assert.deepStrictEqual(taken(), [['/api/screen/confirm', {}]]);
-    await until(async () => (await page.evaluate(() => getComputedStyle(document.querySelector('#nxndscreen [data-key="nd-keep"]')).visibility)) === 'hidden' || 'shown', 'the keep row is hidden again');
-    assert.deepStrictEqual(await at(page, ROWS('node')), box, 'a keep moves nothing');
+    await until(async () => (await shownKey(page, '#nxndscreen [data-key="nd-keep"]')) === 'hidden' || 'shown', 'the keep row is hidden again');
+    assert.deepStrictEqual(await upTo(page, ROWS('node'), tryPivot), box, 'a keep moves nothing above it');
     // tried, then back at once
     await choose(page, '#nxndmode', 'auto');
     await guarded(page, '#nxndscrtry', 'nd-mode');
@@ -602,14 +623,17 @@ async function check(o) {
     await yes(page, 'oc-pick');
     await says(page, 'Output: HDMI 2. The player restarted with it.');
     assert.deepStrictEqual(taken(), [['/api/output', { output: 'HDMI-A-2' }]]);
-    // the renderer: the new renderer's settings apply only to it, their room is kept otherwise
+    // the renderer: the new renderer's settings apply only to it, hidden otherwise with no room kept
     await until(async () => await page.$('#nxndruse') !== null || await text(page, '#nxndrender'), 'the renderer is read');
-    const rVis = () => page.evaluate(() => getComputedStyle(document.querySelector('#nxndrender [data-key="nd-rdetail"]')).visibility);
+    const rVis = () => shownKey(page, '#nxndrender [data-key="nd-rdetail"]');
     assert.strictEqual(await rVis(), 'hidden');
-    box = await at(page, ROWS('node'));
+    const rPivot = '#nxndrender [data-key="nd-ruse"]';
+    box = await upTo(page, ROWS('node'), rPivot);
+    near(await page.evaluate(stacked, '#nxndrender > *'), 'classic: Use these settings directly under Renderer');
     await choose(page, '#nxndruse', 'new');
     await until(async () => (await rVis()) === 'visible' || 'hidden', 'the new renderer\'s settings are shown');
-    assert.deepStrictEqual(await at(page, ROWS('node')), box, 'another renderer moves nothing');
+    assert.deepStrictEqual(await upTo(page, ROWS('node'), rPivot), box, 'another renderer moves nothing above it');
+    near(await page.evaluate(stacked, '#nxndrender > *'), 'new: its settings directly under Renderer');
     await choose(page, '#nxndrdetail', '720');
     await guarded(page, '#nxndruse-go', 'nd-rapply');
     assert.match(await text(page, '#nxndrender .nx-ask'), /Restart the player\?The screen goes dark for a few seconds while the player starts with New \(mctl-render\)\./);
