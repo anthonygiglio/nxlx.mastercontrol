@@ -279,17 +279,36 @@ class IconFilesTest(unittest.TestCase):
         return [[raw[y * stride + 1 + 3 * x:y * stride + 4 + 3 * x] for x in range(size)] for y in range(size)]
 
     def test_a_mark_on_a_ground_with_smooth_edges_and_no_other_colour(self):
-        back, mark = bytes(icon.BACK), bytes(icon.MARK)
-        for size in (48, 180, 192, 512):
+        back, mark, lit = bytes(icon.BACK), bytes(icon.MARK), bytes(icon.LIT)
+        for size in (16, 32, 48, 180, 192, 512):
             rows = self.pixels(size, 1.0)
             colours = {p for row in rows for p in row}
-            self.assertIn(back, colours)
-            self.assertIn(mark, colours)
-            for p in colours:                                                   # every colour lies between the two
+            if size >= 48:
+                self.assertLessEqual({back, mark, lit}, colours)
+            for p in colours:                                                   # every colour is a mix of the three
                 for i in range(3):
-                    self.assertTrue(min(back[i], mark[i]) <= p[i] <= max(back[i], mark[i]), (size, p))
-            self.assertGreater(len(colours), 2, "the edges are smoothed")
+                    self.assertTrue(min(back[i], mark[i], lit[i]) <= p[i] <= max(back[i], mark[i], lit[i]), (size, p))
+            self.assertGreater(len(colours), 3, "the edges are smoothed")
             self.assertEqual(rows[0][0], back)                                  # corners are ground: a launcher cuts the corners
+
+    def test_the_stems_are_off_white_and_the_v_is_green_where_the_drawing_puts_them(self):
+        for _, shape in icon.SHAPES:                                            # the fill takes each shape as convex
+            turns = set()
+            for i in range(len(shape)):
+                (ax, ay), (bx, by), (cx, cy) = shape[i], shape[(i + 1) % len(shape)], shape[(i + 2) % len(shape)]
+                turns.add((bx - ax) * (cy - by) - (by - ay) * (cx - bx) > 0)
+            self.assertEqual(len(turns), 1, shape)
+        for size in (180, 512):
+            rows = self.pixels(size, 1.0)
+            at = lambda x, y: rows[int(y / icon.UNIT * size)][int(x / icon.UNIT * size)]   # a point of the 120 picture
+            self.assertEqual(at(37, 70), bytes(icon.MARK), size)                # low in the left stem
+            self.assertEqual(at(82, 70), bytes(icon.MARK), size)                # low in the right stem
+            self.assertEqual(at(60, 66), bytes(icon.LIT), size)                 # the V's point
+            self.assertEqual(at(38, 34), bytes(icon.LIT), size)                 # the V over the top of a stem
+            self.assertEqual(at(60, 40), bytes(icon.BACK), size)                # the notch above the V
+            self.assertEqual(at(60, 86), bytes(icon.BACK), size)                # between the stems, under the V
+            for x, y in ((1, 1), (118, 1), (1, 118), (118, 118)):
+                self.assertEqual(at(x, y), bytes(icon.BACK), (size, x, y))      # the corners are ground
 
     def test_the_maskable_icon_keeps_its_mark_inside_the_safe_circle(self):
         size = 512
