@@ -15,7 +15,8 @@
 // and says why on a tap; Startup and Schedule offer no Vibes; Setup has no Shaders and Auto, Inputs and Mapping and
 // graphics say "Not available on this node" for NDI and for projection mapping and keep the capture devices, the masks
 // and the graphics; This node says, once and in plain words, why classic draws; no controller mapping for what the
-// node has not got; nothing overlaps at 390 x 844, 852 x 393, 820 x 1180 and 1440 x 900; no console error; and no
+// node has not got; Ask to join (D176) works as on any node, from the Connect screen of a device not paired to an
+// Owner's notice and sheet; nothing overlaps at 390 x 844, 852 x 393, 820 x 1180 and 1440 x 900; no console error; and no
 // request goes to a route of a module the node does not have. On the standard node on the classic renderer: FX has
 // one slot, said as no fault, the chain is not asked for, and FX, Controls, the Library's Shaders and Setup's Shaders
 // and Auto are all offered.
@@ -274,6 +275,44 @@ async function check(o) {
         await pg.setViewportSize({ width: 390, height: 844 });
         await pg.click('#nxsetback');
         await pause(150);
+      }
+      // -- Ask to join (D176) on the lean node: the Connect screen of a device not paired, the Owner's notice and
+      // sheet; no module is needed for it --
+      {
+        // (an Owner's panel of its own, on Play: the Other nodes page read above stands refused over http in this
+        // harness, and a lasting error in the status line holds the notice back, as on any node)
+        const op = await pg.context().newPage();
+        op.on('pageerror', (e) => watch.errors.push('owner pageerror: ' + e.message));
+        await op.goto(base + '/next.html#play');
+        await op.waitForSelector('#nxnode', { state: 'visible', timeout: 10000 });
+        const on = await pg.request.post(base + '/api/access/asks/switch', { data: { on: true }, headers: HEADERS });
+        assert.strictEqual(on.status(), 200, 'Ask to join switched on');
+        const actx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+        try {
+          const ap = await actx.newPage();
+          ap.on('pageerror', (e) => watch.errors.push('asking device pageerror: ' + e.message));
+          await ap.goto(base + '/');
+          await ap.waitForURL((u) => u.pathname === '/next.html', { timeout: 10000 });
+          await ap.waitForSelector('#nxconnect:not([hidden])', { timeout: 10000 });
+          await ap.waitForSelector('#nxcaskbox:not([data-off])', { timeout: 8000 });
+          assert.deepStrictEqual(await ap.evaluate(overlaps), [], 'nothing overlaps on the Connect screen');
+          await ap.fill('#nxdevname', 'Lean asker');
+          await ap.click('#nxaskgo');
+          await ap.waitForSelector('#nxcwait:not([hidden])', { timeout: 8000 });
+          await op.waitForSelector('#nxasknote:not([hidden])', { timeout: 10000 });
+          assert(/^Lean asker asks to join · Number \d\d$/.test(await op.textContent('#nxasknotew')), await op.textContent('#nxasknotew'));
+          await op.click('#nxasknoteopen');
+          await op.waitForSelector('#nxasksheet:not([hidden])', { timeout: 8000 });
+          await pause(900);                  // (past the sheet's guard)
+          assert.strictEqual(await op.textContent('#nxasknum'), await ap.textContent('#nxcnum'), 'the same number on both');
+          await op.click('#nxaskrefuse');
+          await op.waitForSelector('#nxasksheet', { state: 'hidden', timeout: 8000 });
+          await ap.waitForSelector('#nxcform:not([hidden])', { timeout: 8000 });
+          await ap.waitForFunction(() => document.getElementById('nxconnectmsg').textContent === 'An Owner refused.', null, { timeout: 5000 });
+        } finally {
+          await actx.close().catch(() => {});
+          await op.close().catch(() => {});
+        }
       }
       // the status line said nothing alarming of the renderer
       assert(!/renderer|mctl-render|OpenGL/i.test(await pg.textContent('#nxstatus')), 'the status line says nothing of the renderer');
