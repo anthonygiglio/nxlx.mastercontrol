@@ -42,6 +42,12 @@ A paired phone is remembered until you remove it or it logs out (an operator or 
 
 There are three kinds of access, and the panel uses these names for them everywhere: **Guest (can watch)**, who can also play around while guest controls are open (scenes, pads, clips, shaders, projectors; see "What changes when you update" above); **Operator (runs the room)**: everything of the daily work, clips, pads, schedule, scenes, guests; and **Owner (everything)**: also the network, updates, the PIN, who may come in above a guest, and every other setting the box depends on. (In the API and the settings file they are `view`, `live` and `full`.)
 
+### Ask to join: a device with no code
+
+In the new panel, a phone with no code can tap **Ask to join** under Connect (with its Device name above). It shows a two digit number and WAITING. Every Owner's new panel then opens "A device asks to join" with the device's name, its browser, whether it is on this network, and the same number. Check that the number on their screen matches, then pick **Guest**, **Operator** or **Owner** (Owner asks once more), or **Refuse**. The phone then says "Connected as Guest." (or Operator, Owner) and opens the panel, or "An Owner refused.", or after 2 minutes "No Owner answered.". When several devices ask, the popup shows them one at a time ("1 of 3"); when another Owner answers first, the popup closes and the status line says who let whom in or refused.
+
+The rules: asking gives nothing by itself; only an Owner's answer pairs the device, as a code would, and its row under Paired devices says which Owner let it in. At most 3 devices ask at once, 1 from each address, each for 2 minutes; an address may ask 3 times in 5 minutes and the node 12 times in 10 minutes; a refused address waits a minute. A device that asked over http:// is not let in as an Owner while "Owner access only over the secure connection" is on. Operators and Guests never see the requests, and remote support can neither ask nor answer. An Owner switches it off under Setup > Users and access > **Ask to join**; it is on unless switched off. The classic panel does not have it.
+
 ### Letting other people in: codes and QR codes on the display
 
 For a studio or a gig, open Setup > People and codes. The first card is **Let someone in**:

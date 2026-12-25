@@ -870,3 +870,35 @@ html[data-area="connect"] .nx-sbar, html[data-area="connect"] body { background:
 .nx .nx-cpair .nx-btn.nx-cgo { min-height: 48px; }
 .nx-chelp { color: var(--nx-text-2); }
 .nx-nb { white-space: nowrap; }        /* (a file or a command is never broken at its dash) */
+
+/* -- Ask to join (D175). Under Connect: "or" and a secondary button, their room kept while the node does not offer it
+      (hidden, not gone, so nothing moves when hello answers). Waiting: in the form's place, every line of a fixed height.
+      On an Owner's panel: a popup from the top with who asks, the number, the three roles and Refuse; Owner's second
+      question stands in the place of its row, of the same height -- */
+.nx-caskbox { flex: none; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.nx-caskbox[data-off] { visibility: hidden; }
+.nx-cor { flex: none; display: flex; align-items: center; gap: 12px; height: 16px; font: 600 12px/16px var(--nx-sans); letter-spacing: .08em; text-transform: uppercase; color: var(--nx-text-3); }
+.nx-cor::before, .nx-cor::after { content: ""; flex: 1 1 0; height: 1px; background: var(--nx-line); }
+.nx-cwait > .nx-et { flex: none; height: 24px; }
+.nx-cnum { flex: none; height: 104px; font: 500 96px/104px var(--nx-mono); letter-spacing: .08em; text-align: center; color: var(--nx-text); }
+.nx-cchip { flex: none; height: 20px; display: flex; align-items: center; justify-content: center; }
+.nx-chip.nx-no { border-color: var(--nx-problem); color: var(--nx-problem); }
+.nx-cwline { flex: none; height: 40px; overflow: hidden; text-align: center; color: var(--nx-text-2); overflow-wrap: anywhere; }
+.nx-cwline.nx-err { color: var(--nx-problem); }
+.nx-askwho { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; height: 76px; padding: 0 14px; border: 1px solid var(--nx-line); border-radius: 3px; }
+.nx-askwho .nx-n { display: flex; flex-direction: column; min-width: 0; }
+.nx-askwho b, .nx-askwho i { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nx-askwho b { font: 600 16px/22px var(--nx-sans); }
+.nx-askwho i { font: 500 14px/20px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
+.nx-asknum { flex: none; font: 500 44px/48px var(--nx-mono); letter-spacing: .04em; color: var(--nx-text); }
+#nxaskhint { flex: none; height: 40px; overflow: hidden; }
+.nx-askroles { flex: none; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.nx-askroles > * { flex: none; height: 64px; min-width: 0; }
+.nx .nx-btn.nx-askrole { align-self: stretch; flex-direction: column; align-items: flex-start; justify-content: center; padding: 0 14px; text-align: left; }
+.nx-askrole b { font: 600 16px/20px var(--nx-sans); }
+.nx-askrole i { font: 500 14px/18px var(--nx-sans); font-style: normal; color: var(--nx-text-2); }
+.nx .nx-askroles .nx-ask { min-height: 0; padding: 0; border: 0; }
+.nx .nx-askroles .nx-ask .nx-btn { min-height: 64px; }
+.nx .nx-btn.nx-askno { flex: none; align-self: stretch; min-height: 56px; background: transparent; font-size: 16px; }
+.nx-askmsg { height: 40px; -webkit-line-clamp: 2; line-clamp: 2; }
+#nxasksheet .nx-hd .nx-et { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
