@@ -26,6 +26,17 @@ INPUTS = ("/*{\"INPUTS\": [{\"NAME\": \"level\", \"TYPE\": \"float\", \"DEFAULT\
 BROKEN = "/*{}*/\nvoid main() { gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0) }\n"     # no semicolon: the GPU refuses it
 
 
+def setUpModule():
+    # the wait for a quiet screen (D181) off for the tests of other things; GateTest sets its own
+    global _IDLE
+    _IDLE = thumbs_mod.SHADER_IDLE_SECONDS
+    thumbs_mod.SHADER_IDLE_SECONDS = 0.0
+
+
+def tearDownModule():
+    thumbs_mod.SHADER_IDLE_SECONDS = _IDLE
+
+
 def read(path):
     with open(path, "rb") as f:
         return f.read()
@@ -384,6 +395,154 @@ def _setup_without_idle():
 _REAL_SETUP = thumbs_mod._render_child_setup
 
 
+class GateTest(Base):
+    """A shader's picture only while the screen shows nothing (D181): not started while something plays, stopped
+    when a play starts and done later (not a failure), the opt-in, the first quiet moments after a start, the memory
+    floor. Clip pictures keep their rule."""
+
+    def setUp(self):
+        super().setUp()
+        self.shows = True
+        self.free = None
+
+    def gated(self, **kw):
+        kw.setdefault("showing", lambda: self.shows)
+        kw.setdefault("memory", lambda: self.free)
+        kw.setdefault("idle_quiet", 0.3)
+        return self.make(**kw)
+
+    def script(self, body):
+        path = os.path.join(self.tmp, "fake-render")
+        with open(path, "w") as f:
+            f.write("#!/bin/sh\n" + body)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_none_starts_while_something_plays_and_it_comes_once_the_screen_is_quiet(self):
+        t = self.gated()
+        path = self.shader("a.fs")
+        self.assertIsNone(t.token(path))
+        time.sleep(1.0)
+        self.assertEqual(self.render.calls, [], "nothing drawn while the screen shows something")
+        self.assertIsNone(t.token(path))
+        self.shows = False
+        stopped = time.monotonic()
+        self.assertTrue(until(lambda: t.token(path) is not None, 10), "made once the screen is quiet")
+        self.assertGreaterEqual(time.monotonic() - stopped, 0.25, "and only after the quiet time")
+
+    def test_a_clip_is_still_made_while_something_plays_and_a_shader_waits_beside_it(self):
+        t = self.gated()
+        media = os.path.join(self.tmp, "media")
+        os.makedirs(media)
+        clip = os.path.join(media, "c.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"clip")
+        clip = os.path.realpath(clip)
+        path = self.shader("a.fs")
+        t.token(path)
+        t.token(clip)
+        self.assertTrue(until(lambda: t.token(clip) is not None, 10), "the clip's picture is made during playback")
+        self.assertEqual(self.render.calls, [])
+        self.assertIsNone(t.token(path))
+
+    def test_queued_shaders_never_keep_a_clip_out_of_the_queue(self):
+        t = self.gated()
+        for i in range(thumbs_mod.MAX_QUEUE + 5):
+            t.token(self.shader("s%d.fs" % i, BRIGHT.replace("0.2", "0.%03d" % i)))
+        media = os.path.join(self.tmp, "media")
+        os.makedirs(media)
+        clip = os.path.join(media, "c.mp4")
+        with open(clip, "wb") as f:
+            f.write(b"clip")
+        clip = os.path.realpath(clip)
+        t.token(clip)
+        self.assertTrue(until(lambda: t.token(clip) is not None, 10))
+
+    def test_the_opt_in_makes_them_during_playback(self):
+        t = self.gated(always=True)
+        path = self.shader("a.fs")
+        t.token(path)
+        self.assertTrue(until(lambda: t.token(path) is not None, 10))
+        self.assertTrue(thumbs_mod.shader_always({"NXLX_SHADER_THUMBS": "always"}))
+        for words in ({}, {"NXLX_SHADER_THUMBS": ""}, {"NXLX_SHADER_THUMBS": "on"}, {"NXLX_THUMBNAILS": "on"}):
+            self.assertFalse(thumbs_mod.shader_always(words), words)
+
+    def test_after_a_start_the_first_ones_wait_for_the_quiet_time(self):
+        self.shows = False
+        t = self.gated(idle_quiet=0.8)
+        started = time.monotonic()
+        path = self.shader("a.fs")
+        t.token(path)
+        self.assertTrue(until(lambda: t.token(path) is not None, 10))
+        self.assertGreaterEqual(time.monotonic() - started, 0.75, "the screen counts as showing at the start")
+
+    def test_a_fault_of_the_question_counts_as_showing(self):
+        def broken():
+            raise RuntimeError("the player does not answer")
+        t = self.gated(showing=broken)
+        path = self.shader("a.fs")
+        t.token(path)
+        time.sleep(1.0)
+        self.assertEqual(self.render.calls, [])
+        self.assertTrue(any("could not tell whether the screen shows something" in line for line in self.log))
+
+    def test_under_the_memory_floor_it_waits_and_says_so_once(self):
+        self.shows = False
+        self.free = thumbs_mod.SHADER_MEMORY_FLOOR - 1
+        t = self.gated(idle_quiet=0.0)
+        path = self.shader("a.fs")
+        t.token(path)
+        time.sleep(1.0)
+        self.assertEqual(self.render.calls, [])
+        self.assertEqual(len([line for line in self.log if "a shader's picture needs" in line]), 1, self.log)
+        self.free = thumbs_mod.SHADER_MEMORY_FLOOR * 4
+        self.assertTrue(until(lambda: t.token(path) is not None, 10))
+        self.assertGreater(thumbs_mod.memory_available() or 1, 0)
+
+    def test_a_play_that_starts_stops_the_job_kills_its_group_and_it_is_done_later(self):
+        self.shows = False
+        starts = os.path.join(self.tmp, "starts")
+        helper = os.path.join(self.tmp, "helper")
+        # a program that never answers, with a second process in its group (as a renderer's helper would be)
+        bin_ = self.script("echo x >> %s\nsleep 60 &\necho $! > %s\nexec sleep 60\n" % (starts, helper))
+        t = Thumbs(self.folder, rest=0, quiet=0.0, render_bin=bin_, showing=lambda: self.shows, memory=lambda: None,
+                   idle_quiet=0.2, log=self.log.append)
+        self.addCleanup(t.stop)
+        path = self.shader("a.fs")
+        t.token(path)
+
+        def count():
+            try:
+                with open(starts) as f:
+                    return len(f.read().split())
+            except OSError:
+                return 0
+        for n in (1, 2, 3):                                 # three plays, three stops
+            self.assertTrue(until(lambda: count() >= n and t._child is not None, 10), "job %d started" % n)
+            with open(helper) as f:
+                pid = int(f.read())
+            self.shows = True
+            self.assertTrue(until(lambda: t._child is None, 3), "stopped at once")
+            self.assertTrue(until(lambda: not os.path.exists("/proc/%d" % pid) or _zombie(pid), 3), "its group is gone")
+            key = disk_key(path)
+            self.assertNotIn(key, t._failed)                # a stop is not a failure
+            self.assertNotIn(key, t._retry)
+            self.assertTrue(until(lambda: key in t._queued, 3), "queued again")
+            time.sleep(0.6)
+            self.assertEqual(count(), n, "not started again while something plays")
+            self.shows = False
+        self.assertTrue(until(lambda: count() >= 4, 10), "done later, when the screen is quiet again")
+        self.assertNotIn(disk_key(path), t._failed)
+
+
+def _zombie(pid):
+    try:
+        with open("/proc/%d/stat" % pid) as f:
+            return f.read().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return True
+
+
 class RealRenderTest(unittest.TestCase):
     """Real pictures by the real mctl-render, headless on Mesa's software GPU."""
 
@@ -522,6 +681,15 @@ class RouteTest(ServerBase):
         self.full = self.pair()[0]
         self.api.registry.set_enabled("shaders", True)
 
+    def test_every_shader_is_asked_for_at_the_start(self):
+        n = self.api.shaders.queue_thumbs()
+        bundled = [x for x in self.call("GET", "/api/shaders", token=self.full)[1]["shaders"] if not x.get("error")]
+        self.assertEqual(n, len(bundled))
+        self.assertGreater(n, 30)
+        self.assertTrue(until(lambda: len(self.render.calls) >= n, 30), (len(self.render.calls), n))
+        self.api.registry.set_enabled("shaders", False)
+        self.assertEqual(self.api.shaders.queue_thumbs(), 0)
+
     def guest(self):
         st, body, _ = self.call("POST", "/api/devices/invite", {"name": "g", "role": "view"}, token=self.full)
         self.assertEqual(st, 200, body)
@@ -541,6 +709,7 @@ class RouteTest(ServerBase):
     def test_an_upload_says_pending_and_the_list_then_carries_the_key(self):
         body = self.upload("glow.fs")
         self.assertEqual(body["uploaded"]["thumb"], "pending")
+        self.assertEqual(body["uploaded"]["thumb_when"], "not playing")     # made while the screen shows nothing
         self.assertTrue(until(self.api.thumbs.idle))
         key = self.keys()["glow.fs"]
         self.assertRegex(key, "^[0-9a-f]{32}$")
@@ -551,6 +720,10 @@ class RouteTest(ServerBase):
         self.assertEqual(r.getheader("Cache-Control"), "private, max-age=31536000, immutable")
         self.assertEqual(r.getheader("ETag"), '"%s"' % key)
         self.assertEqual(self.call("GET", "/api/shaders/thumb?id=glow.fs&v=" + key)[0], 401)
+
+    def test_with_the_opt_in_the_upload_does_not_say_when(self):
+        self.api.thumbs.always = True
+        self.assertNotIn("thumb_when", self.upload("glow.fs")["uploaded"])
 
     def test_bundled_shaders_are_asked_for_by_a_listing(self):
         self.keys()

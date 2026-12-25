@@ -1240,7 +1240,17 @@ def build(env=None, player=None):
     from . import renderer as renderer_mod, thumbs as thumbs_mod
     api.thumbs = thumbs_mod.Thumbs(os.path.join(state, "thumbs"), getattr(player, "mpv_bin", "mpv"),
                                    enabled=thumbs_mod.made_here(board["kind"], env), render_bin=renderer_mod.binary(env),
-                                   busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr))
+                                   busy=lambda: api.transitions.busy(), log=lambda m: print(m, file=sys.stderr),
+                                   showing=lambda: not api._screen_empty(), always=thumbs_mod.shader_always(env))
+    # A shader's picture is made only while the screen shows nothing (D181), unless NXLX_SHADER_THUMBS=always: every
+    # shader of the library is asked for now, so the bundled ones come at the first quiet moments after the start
+    def queue_shader_thumbs():
+        try:
+            api.shaders.queue_thumbs()
+        except Exception as e:
+            print("thumbnails: the shaders could not be listed for their pictures: %s" % e, file=sys.stderr)
+    if api.thumbs.shaders:
+        threading.Thread(target=queue_shader_thumbs, name="shader-thumbs-queue", daemon=True).start()
     # The look at a clip after its upload (D180): the same priority and the same pause for transitions as the pictures
     from . import clipcheck as clipcheck_mod
     api.clipcheck = clipcheck_mod.ClipCheck(getattr(player, "mpv_bin", "mpv"), busy=lambda: api.transitions.busy(),

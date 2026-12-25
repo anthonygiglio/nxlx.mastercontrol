@@ -2155,6 +2155,8 @@ class Engine:
         if thumbs is not None and not os.path.islink(final):
             # D181: its picture is asked for now and comes in a later list (or now, when these bytes had one)
             out["thumb"] = "made" if thumbs.token(os.path.realpath(final)) else "pending"
+            if out["thumb"] == "pending" and not getattr(thumbs, "always", False):
+                out["thumb_when"] = "not playing"   # made only while the screen shows nothing (D181)
         return out
 
     @staticmethod
@@ -2249,6 +2251,16 @@ class Engine:
         """The node's thumbnails when they draw shaders (D181), for a generator library; else None."""
         thumbs = getattr(self.api, "thumbs", None)
         return thumbs if self.KIND == GENERATOR and thumbs is not None and getattr(thumbs, "shaders", False) else None
+
+    def queue_thumbs(self):
+        """Ask for the picture of every shader of the library, at the panel's start (D181): they are made at the node's
+        first quiet moments (mctl/thumbs.py), so a node nobody has listed yet has them too. Answers how many were asked
+        for (0 when the module is off or there are no shader pictures here)."""
+        if self._thumbs() is None or not self.enabled():
+            return 0
+        rows = self.library()
+        self._with_thumbs(rows)
+        return len([r for r in rows if not r.get("error") and not r.get("refused")])
 
     def _with_thumbs(self, rows):
         """Put "thumb", the key of its picture, on each row whose picture is made (D181); the others are asked for.

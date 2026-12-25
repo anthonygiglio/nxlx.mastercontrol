@@ -1379,3 +1379,12 @@ max-age=31536000, immutable` (without it, `no-cache` with an ETag). A Pi 3 makes
 the new panel too (D179): what making them costs there is not measured (its 1 GB is shared with the graphics chip,
 and the peaks above were measured on x86 only). Nor does a smaller Pi (pi-other) or an ARM board not known by name
 (arm-other). `NXLX_THUMBNAILS=on` switches them on for one of those, to measure it.
+
+A shader's picture (D181) is made only while the screen shows nothing: nothing plays on any source, as the fade from
+black reads it (`_screen_empty`, D173), for 10 seconds, no transition runs and the node has 400 MB free
+(MemAvailable). A job running when something starts playing is stopped at once (its process group killed) and done
+later; such stops are not failures. Clip pictures keep their rule (made during playback, between transitions), and
+shaders waiting never keep a clip out of the queue (50 clips and 100 shaders wait at most). At the panel's start every
+shader of the library is asked for, so the bundled ones come at the first quiet moments; the upload answer carries
+`thumb: "pending"` with `thumb_when: "not playing"` until then. `NXLX_SHADER_THUMBS=always` in `/etc/nxlx/nxlx.env`
+makes them during playback too, to measure it (`tools/shader-thumb-cost.py`); the memory floor still holds.
