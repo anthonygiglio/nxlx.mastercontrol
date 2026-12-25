@@ -161,6 +161,53 @@ def memory_available():
     return None
 
 
+QUESTION_SECONDS = 0.5              # the gate's question to the player waits this long at most
+ABSENT = ("property unavailable", "property not found")     # nothing loaded; a classic mpv has no layers
+
+
+def screen_quiet(batch, wait=QUESTION_SECONDS):
+    """True only when the player says, in one connection (`batch(commands, wait=)`, as Ipc.batch) and within `wait`
+    seconds, that nothing is on the screen: it answers its pid, has no file loaded and is idle, no source of the
+    renderer plays (`mctl-sources`) and no generator (or slot of an unknown kind) is drawn in any source, Source 1 too (`mctl-shaders`: a shader
+    put up before a restart of the panel is known to the renderer only). Any error, a missing answer or anything not
+    understood is False, so a player that is stalled or cannot be reached counts as showing. An effect over an empty
+    source (a "filter") draws nothing of its own and is not counted; a logo or other graphic over the empty screen is not asked
+    about."""
+    try:
+        got = batch([("get_property", "pid"), ("get_property", "path"), ("get_property", "idle-active"),
+                     ("get_property", "mctl-sources"), ("get_property", "mctl-shaders")], wait=wait)
+    except Exception:
+        return False
+    if not isinstance(got, list) or len(got) != 5:
+        return False
+    try:
+        (pid_ok, pid), (path_ok, path), (idle_ok, idle), (src_ok, rows), (sh_ok, shaders) = got
+    except (TypeError, ValueError):
+        return False
+    if not pid_ok or not isinstance(pid, int) or isinstance(pid, bool):
+        return False
+    if (path_ok and path) or (not path_ok and path not in ABSENT):
+        return False
+    if not idle_ok or idle is not True:
+        return False
+    if src_ok:
+        if not isinstance(rows, list) or any(not isinstance(r, dict) or r.get("idle") is not True for r in rows):
+            return False
+    elif rows != "property not found":
+        return False
+    if sh_ok:
+        if not isinstance(shaders, list):
+            return False
+        for r in shaders:
+            if not isinstance(r, dict):
+                return False
+            if r.get("kind") != "filter" and r.get("state") not in (None, "", "off"):
+                return False                    # a generator, or a slot of a kind not known here
+    elif shaders != "property not found":
+        return False
+    return True
+
+
 NOT_MEASURED = ("pi3", "pi-other", "arm-other")
 
 
@@ -436,7 +483,8 @@ class Thumbs:
         self.always = bool(always)
         self.memory = memory or (lambda: None)
         self.idle_quiet = SHADER_IDLE_SECONDS if idle_quiet is None else idle_quiet
-        self._shown_at = time.monotonic()   # the screen counts as showing at the start: the first quiet comes later
+        self._quiet_since = None            # when the screen was first seen quiet since it last showed something (or
+                                            # since the start, which counts as showing: the first quiet comes later)
         self._showing_asked = 0.0           # when showing() was last asked while a shader's picture was made
         self.mpv_bin = mpv_bin
         self.enabled = bool(enabled)
@@ -447,7 +495,9 @@ class Thumbs:
         self.shaders = self.enabled and (render is not None or bool(
             render_bin and os.path.isfile(render_bin) and os.access(render_bin, os.X_OK)))
         self._content = {}              # shader path -> ((size, mtime, ctime, inode), key): its bytes are read once
-        self._render_faults = 0         # shader jobs in a row whose mctl-render could not start or draw
+        self._making_shaders = self.shaders     # False after RENDER_FAULTS shaders in a row could not be drawn at all
+        self._faulted = set()           # keys of the shaders whose jobs failed so, since the last picture made
+        self._faults = {}               # key -> jobs of that shader whose mctl-render could not start or draw
         self.log = log or (lambda line: None)
         self.clock = clock
         self.rest = rest
@@ -472,6 +522,8 @@ class Thumbs:
         self._final = False             # stop() was called: nothing starts the worker again
         self._child = None              # the mpv working now, for stop()
         self._working = None            # the key being made
+        self._working_path = None       # the file of the job running now
+        self._uploads = set()           # keys of uploads' pictures: first in the queue, a shader's with no quiet time
         self._busy_at = None            # the last time (time.monotonic) a transition was seen running
         self._roomless_until = None     # (clock) full of pictures of files that are there: no room looked for till then
         self._swept = clock()
@@ -634,7 +686,39 @@ class Thumbs:
             self._content[path] = (stamp, key)
         return key
 
-    def token(self, path):
+    def upload(self, path):
+        """An upload's picture (D181): asked for at the front of the queue, ahead of every picture that waits, and an
+        uploaded shader's starts without the quiet time (the empty screen, the memory floor and the stop on play
+        still hold). Answers "made", "making" (it starts as soon as the job running now ends), "pending" (a shader
+        while the screen shows something, a transition runs or memory is short) or None (no picture: not made here,
+        failed for good or waiting for its next try). Asks the player once, with its short wait."""
+        key = self.token(path, front=True)
+        if key is not None:
+            return "made"
+        with self._lock:
+            queued = self._working_path == path or any(p == path for p, _k in self._queue)
+        if not queued:
+            return None
+        if not is_shader(path):
+            return "making"                     # clips and stills are made during playback, between transitions
+        if not self.always:
+            try:
+                if self.showing():
+                    return "pending"
+            except Exception:
+                return "pending"                # in doubt: as showing
+            try:
+                if self.busy():
+                    return "pending"
+            except Exception:
+                return "pending"
+        try:
+            free = self.memory()
+        except Exception:
+            free = None
+        return "pending" if free is not None and free < SHADER_MEMORY_FLOOR else "making"
+
+    def token(self, path, front=False):
         """The key of the picture of the file at `path` (a real path the caller checked) if it is made, else None,
         and then it is queued unless the cache was stopped, it failed for good, waits for its next try, the queue is long or the cache is
         known to be full of pictures of files that are there. Never waits for mpv, and nothing is read or written on
@@ -668,14 +752,32 @@ class Thumbs:
                     self._wake.notify()
                 retry = self._retry.get(key)
                 waiting = retry is not None and (retry[0] >= TRIES or self.clock() < retry[1])
-                if not (self._final or key in self._failed or key in self._queued or key == self._working or waiting
-                        or self._queue_full(path) or (self._roomless() and self._full_now(1))):
-                    self._queue.append((path, key))
+                if front and key in self._queued and key != self._working:     # asked for already: to the front
+                    for i, (p, k) in enumerate(self._queue):
+                        if k == key:
+                            self._queue.insert(0, self._queue.pop(i))
+                            break
+                    self._mark_upload(key)
+                    self._wake.notify()
+                elif not (self._final or key in self._failed or key in self._queued or key == self._working or waiting
+                          or (is_shader(path) and not self._making_shaders)
+                          or (not front and self._queue_full(path)) or (self._roomless() and self._full_now(1))):
+                    if front:                       # an upload: ahead of every picture that waits
+                        self._queue.insert(0, (path, key))
+                        self._mark_upload(key)
+                    else:
+                        self._queue.append((path, key))
                     self._queued.add(key)
                     self._start()
                     self._wake.notify()
         _unlink(gone)
         return answer
+
+    def _mark_upload(self, key):
+        """(under the lock) The picture of an upload: its shader needs no quiet time."""
+        if len(self._uploads) >= MAX_SHADER_QUEUE:
+            self._uploads.clear()
+        self._uploads.add(key)
 
     def _queue_full(self, path):
         """(under the lock) True when the queue holds as many of this file's kind as it takes: MAX_QUEUE clips and
@@ -760,15 +862,21 @@ class Thumbs:
             self._say_once("showing", "thumbnails: could not tell whether the screen shows something: %s" % e)
             shown = True
         if shown:
-            self._shown_at = time.monotonic()
+            self._quiet_since = None
+        elif self._quiet_since is None:
+            self._quiet_since = time.monotonic()
         return shown
 
-    def _shader_may_start(self):
-        """True when a shader's picture may start: the screen has shown nothing for `idle_quiet` (or `always`), and
-        there is SHADER_MEMORY_FLOOR free (or that is not known)."""
+    def _shader_gate(self):
+        """Which shaders' pictures may start: "all" when the screen has shown nothing for `idle_quiet` (or
+        `always`), "uploads" when it shows nothing now but not yet for that long (an upload's own picture needs no
+        quiet time), None when none may; and only with SHADER_MEMORY_FLOOR free (or that is not known)."""
+        gate = "all"
         if not self.always:
-            if self._screen_showing() or time.monotonic() - self._shown_at < self.idle_quiet:
-                return False
+            if self._screen_showing():
+                return None
+            if time.monotonic() - self._quiet_since < self.idle_quiet:
+                gate = "uploads"                # the quiet time counts from the first look that saw it quiet
         try:
             free = self.memory()
         except Exception:
@@ -776,8 +884,8 @@ class Thumbs:
         if free is not None and free < SHADER_MEMORY_FLOOR:
             self._say_once("memory", "thumbnails: %d MB free, under the %d MB a shader's picture needs: it waits"
                            % (free // (1024 * 1024), SHADER_MEMORY_FLOOR // (1024 * 1024)))
-            return False
-        return True
+            return None
+        return gate
 
     def _work(self):
         while True:
@@ -789,7 +897,7 @@ class Thumbs:
                 with self._lock:
                     if self._working is not None:   # the job it was on can be queued again
                         self._queued.discard(self._working)
-                        self._working = None
+                        self._working = self._working_path = None
                     if self._stop:
                         return
                     self._wake.wait(1.0)
@@ -799,8 +907,8 @@ class Thumbs:
         with self._lock:
             if self._stop:
                 return True
-            if not self._queue:
-                self._wake.wait(SAVE_SECONDS if self._dirty else SWEEP_SECONDS)
+            if not self._queue and self.clock() - self._swept < SWEEP_SECONDS:     # (a sweep that is due: at once,
+                self._wake.wait(SAVE_SECONDS if self._dirty else SWEEP_SECONDS)     # not after a wait a wake missed)
                 if self._stop:
                     return True
             waiting = bool(self._queue)
@@ -817,24 +925,27 @@ class Thumbs:
             if self._stop or not self._queue:
                 return False
             shaders_waiting = any(is_shader(p) for p, _k in self._queue)
-        shaders_now = shaders_waiting and self._shader_may_start()    # (asked outside the lock: it asks the player)
+        gate = self._shader_gate() if shaders_waiting else None     # (asked outside the lock: it asks the player)
         with self._lock:
             if self._stop or not self._queue:
                 return False
-            pick = next((i for i, (p, _k) in enumerate(self._queue) if shaders_now or not is_shader(p)), None)
+            pick = next((i for i, (p, k) in enumerate(self._queue)
+                         if not is_shader(p) or gate == "all" or (gate == "uploads" and k in self._uploads)), None)
             if pick is None:                    # only shaders wait, and the screen shows something: asked again later
                 self._wake.wait(SHADER_WAIT)
                 return False
             path, key = self._queue.pop(pick)
-            self._working = key
+            self._working, self._working_path = key, path
         try:
             outcome, size, why = self._make(path, key)
         except Exception as e:                  # passing, the worker goes on
             self._say_once("make:%s" % type(e).__name__, "thumbnails: %s: %s" % (os.path.basename(path), e))
             outcome, size, why = PASSING, 0, ""
         with self._lock:
-            self._working = None
+            self._working = self._working_path = None
             self._queued.discard(key)
+            if outcome != AGAIN:
+                self._uploads.discard(key)
             gone = self._settle(path, key, outcome, size)
         if outcome == FAILED:
             self.log("thumbnails: no picture of %s: %s" % (os.path.basename(path), why))
@@ -1012,20 +1123,36 @@ class Thumbs:
             return DROPPED, 0, ""
         if ran == "again":
             return AGAIN, 0, ""
-        if ran == "failed":
-            return FAILED, 0, "the GPU refused it" + (": " + " ".join(words.split())[:200] if words.strip() else "")
-        if ran == "error":                          # mctl-render could not start, or could not draw here at all
-            self._render_faults += 1
-            if self._render_faults >= RENDER_FAULTS:
-                self.shaders = False
-                self.log("thumbnails: mctl-render could not draw a shader's picture %d times in a row; shaders get no "
-                         "pictures until the panel starts again" % self._render_faults)
+        if ran == "failed" and "GPU refused" in words:     # the program itself: this file, for good
+            return FAILED, 0, "the GPU refused it: " + " ".join(words.replace("the GPU refused the shader:", "").split())[:200]
+        if ran == "failed":                         # a build out of time, memory, a file it could not open: later
+            self._say_once("render-load", "thumbnails: mctl-render did not take %s: %s" % (os.path.basename(path), words))
             return PASSING, 0, ""
-        self._render_faults = 0
+        if ran == "error":                          # mctl-render could not start, or could not draw here at all
+            return self._render_fault(key)
+        if ran == "ok":
+            self._faulted.clear()
         if ran != "ok":                             # out of time
             return PASSING, 0, ""
         got = self._result(work)
         return got if got is not None else (FAILED, 0, "mctl-render wrote no small JPEG")
+
+    def _render_fault(self, key):
+        """A job whose mctl-render could not start or draw. The one shader gets no picture for good after TRIES such
+        jobs; after RENDER_FAULTS different shaders in a row so, no more are made until the panel starts again (the
+        pictures made already are still served)."""
+        n = self._faults.get(key, 0) + 1
+        self._faults[key] = n
+        while len(self._faults) > MAX_RETRY:
+            del self._faults[next(iter(self._faults))]
+        self._faulted.add(key)
+        if len(self._faulted) >= RENDER_FAULTS and self._making_shaders:
+            self._making_shaders = False
+            self.log("thumbnails: mctl-render could not draw the pictures of %d shaders in a row; no more are made until "
+                     "the panel starts again" % len(self._faulted))
+        if n >= TRIES:
+            return FAILED, 0, "mctl-render could not draw it (%d tries)" % n
+        return PASSING, 0, ""
 
     @staticmethod
     def _result(work):
@@ -1189,6 +1316,7 @@ class Thumbs:
         with self._lock:
             self._child = child
         end = time.monotonic() + timeout
+        quitting = False
         try:
             self._until(sock_path, child, end, lambda d: True, "get_property", "pid")
             self._ask(sock_path, child, end, "set_property", "fbo-format", "rgba8")
@@ -1206,6 +1334,7 @@ class Thumbs:
             ok, words = self._ask(sock_path, child, end, "screenshot-to-file", out, "window")
             if not ok:
                 return "error"
+            quitting = True
             try:
                 self._ask(sock_path, child, min(end, time.monotonic() + 1.0), "quit")
             except _Halt:
@@ -1214,12 +1343,12 @@ class Thumbs:
         except _Halt as h:
             return h.why
         finally:
-            if child.poll() is None:
+            if quitting and child.poll() is None:   # a picture made: it may end by itself a moment later
                 try:
                     child.wait(1.0)
                 except subprocess.TimeoutExpired:
                     pass
-            if child.poll() is None:                # every way out leaves no mctl-render behind
+            if child.poll() is None:                # every other way out kills it at once; none leaves one behind
                 _kill(child)
                 child.wait()
             with self._lock:

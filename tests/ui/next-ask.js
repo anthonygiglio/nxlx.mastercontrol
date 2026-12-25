@@ -346,6 +346,7 @@ async function check({ browser, base, cookies }) {
       const own = await ownerPage(390, 844);
       const R = (id, name, number, ownerOk) => ({ id, name, browser: 'Safari', where: 'on this network', number, seconds_left: 100, owner: ownerOk });
       let fake = { open: [R('a1', 'Phone A', 12, true), R('b2', 'Phone B', 34, false)], done: [] };
+      require('./routes').patchUnroute(own.pg);
       await own.pg.route('**/api/status', async (route) => {
         const resp = await route.fetch();
         const j = await resp.json();
@@ -405,6 +406,7 @@ async function check({ browser, base, cookies }) {
       await own.pg.waitForSelector('#nxaskfull', { state: 'visible' });
       assert.strictEqual(await own.pg.isVisible('#nxasksheet'), true, 'Escape ends the Owner question first');
       assert.strictEqual(answered.length, 2, 'only the two answers above were sent');
+      await own.pg.unroute('**/api/status');     // its calls in flight end first (tests/ui/routes.js)
       await own.ctx.close();
     }
 
@@ -414,6 +416,7 @@ async function check({ browser, base, cookies }) {
     {
       const own = await ownerPage(390, 844);
       const R = (id, name, number) => ({ id, name, browser: 'Safari', where: 'on this network', number, seconds_left: 100, owner: true });
+      require('./routes').patchUnroute(own.pg);
       let fake = { open: [R('f6', 'Phone F', 21)], done: [] }, build = null, away = false;
       await own.pg.route('**/api/status', async (route) => {
         if (away) return route.abort();
@@ -484,6 +487,7 @@ async function check({ browser, base, cookies }) {
       assert.strictEqual(await own.pg.textContent('#nxaskname'), 'Phone H');
       await own.pg.click('#nxasklater');
       await sheetGone(own.pg);
+      await own.pg.unroute('**/api/status');     // its calls in flight end first (tests/ui/routes.js)
       await own.ctx.close();
     }
 

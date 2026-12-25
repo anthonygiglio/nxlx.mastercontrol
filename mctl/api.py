@@ -649,6 +649,13 @@ class Api:
             return False
         return True
 
+    def screen_quiet_for_pictures(self):
+        """True only when the player says nothing is on the screen, the gate of the shader pictures (D181): see
+        thumbs.screen_quiet, one connection with a short wait; any doubt is False. Not `_screen_empty`, which the fades
+        from black (D173) use and which takes a player that cannot be reached as an empty screen."""
+        from . import thumbs as thumbs_mod
+        return thumbs_mod.screen_quiet(self.player.ipc.batch)
+
     def _black_start(self, status=None):
         """Seconds over which a new picture comes up from black, or None (D173). With a Crossfade, a wipe or a slide
         chosen and nothing on the screen (stopped, black, at power-up) there is nothing to blend from: the clip, the
@@ -1782,6 +1789,10 @@ class Api:
         """What an upload's answer says of the file (D180): {name, size, kind} and, for a clip on a node that checks
         clips, {verdict, notes, info}. Never raises: the file is stored whatever the look finds."""
         out = {"name": name, "size": size, "kind": self._upload_kind(name)}
+        if self.thumbs is not None and out["kind"] in ("clip", "still", "shader") and not os.path.islink(path):
+            # its picture at the front of the queue (D166, D181): a clip's during playback, between transitions
+            from .shaders import upload_thumb
+            out.update(upload_thumb(self.thumbs, os.path.realpath(path)))
         if out["kind"] != "clip" or self.clipcheck is None:
             return out
         try:

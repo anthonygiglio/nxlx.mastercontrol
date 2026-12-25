@@ -106,6 +106,7 @@ class InstallTest(unittest.TestCase):
         self.assertIn("SupplementaryGroups=audio", web)
         self.assertRegex(web, r"(?m)^DeviceAllow=char-alsa rw$")
         self.assertIn("DevicePolicy=closed", web)
+        self.assertRegex(web, r"(?m)^OOMPolicy=continue$")     # an OOM kill of a picture job ends that job only (D181)
         self.assertNotRegex(web, r"(?m)^DeviceAllow=char-alsa r$")
         self.assertNotRegex(web, r"(?m)^PrivateDevices=yes")
         self.assertIn("NoNewPrivileges=yes", web)

@@ -4,10 +4,12 @@
 """What a shader's picture (D181) costs beside what the node is playing: seconds each, the peak memory of the job,
 and the frames the output dropped while they were made, against the same time with nothing being made.
 
-  sudo -u nxlx-web python3 tools/shader-thumb-cost.py [--pictures 10] [--quiet 20] [--socket /run/nxlx/player/player.sock]
+  sudo -u nxlx-web python3 tools/shader-thumb-cost.py --yes [--pictures 10] [--quiet 20] [--socket PATH]
 
-Run it from the release folder on the node (the one with mctl/ and render/), with a clip playing on the screen
-(a 1080p clip for the open measurement of D181). It asks the player only for its counters: mpv's frame-drop-count
+Not during a show: it makes pictures beside what is playing, which the node itself never does (D181), and that may
+cost the output frames. Run it on a test node from the release folder (the one with mctl/ and render/), with a clip
+playing on the screen (a 1080p clip for the open measurement of D181). While the screen shows something it refuses
+to run without --yes. It never starts under the memory floor of the node's own pictures (SHADER_MEMORY_FLOOR). It asks the player only for its counters: mpv's frame-drop-count
 and mistimed-frame-count, and on the New renderer its own flips and drops (mctl-render). The pictures are made with
 the node's own code and settings (mctl/thumbs.py, the playback gate left open as NXLX_SHADER_THUMBS=always would),
 in a folder of their own under /tmp that is removed at the end; the node's thumbnail cache is not touched.
@@ -81,13 +83,22 @@ def main():
     ap.add_argument("--pictures", type=int, default=10, help="bundled shaders to draw (default 10)")
     ap.add_argument("--quiet", type=float, default=20.0, help="seconds counted with nothing being made first (default 20)")
     ap.add_argument("--socket", default=paths.player_socket(), help="the player's socket")
+    ap.add_argument("--yes", action="store_true", help="run while the screen shows something (a test node, never a show)")
     a = ap.parse_args()
+    print("Not during a show: this makes shader pictures beside what plays, and may cost the output frames.", flush=True)
     if not renderer.available():
         sys.exit("no mctl-render at %s: this release draws no shader pictures" % renderer.binary())
     if not counters(a.socket)[1]:
         sys.exit("the player at %s gives no counters (is it running, and may this user open its socket?)" % a.socket)
-    if ask(a.socket, "get_property", "idle-active") is True:
+    from mctl.player import Ipc
+    if thumbs.screen_quiet(Ipc(a.socket).batch):
         print("note: nothing is playing; start a clip on the screen to measure it beside playback")
+    elif not a.yes:
+        sys.exit("the screen shows something: run again with --yes on a test node, never during a show")
+    free = thumbs.memory_available()
+    if free is not None and free < thumbs.SHADER_MEMORY_FLOOR:
+        sys.exit("%d MB free, under the %d MB floor of the node's own pictures: not run"
+                 % (free // (1024 * 1024), thumbs.SHADER_MEMORY_FLOOR // (1024 * 1024)))
     files = sorted(glob.glob(os.path.join(HERE, "mctl", "shaders.d", "*.fs")))[:max(1, a.pictures)]
     work = tempfile.mkdtemp(prefix="shader-thumb-cost-")
     try:
@@ -95,7 +106,7 @@ def main():
         time.sleep(a.quiet)
         quiet = change(first, counters(a.socket))
         t = thumbs.Thumbs(os.path.join(work, "thumbs"), rest=0, quiet=0.0, render_bin=renderer.binary(), always=True,
-                          memory=lambda: None, log=print)
+                          log=print)
         start = counters(a.socket)
         for f in files:
             t.token(os.path.realpath(f))

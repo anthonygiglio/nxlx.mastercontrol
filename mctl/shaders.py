@@ -1248,6 +1248,22 @@ def render_size(screen, height):
     return w, h
 
 
+def upload_thumb(thumbs, path):
+    """What an upload's answer says of its picture (D181): {"thumb": "made" | "making"} or, for a shader while the
+    screen shows something, {"thumb": "pending", "thumb_when": "not playing"}; {} when no picture is made of it."""
+    try:
+        state = thumbs.upload(path)
+    except Exception as e:                  # the file is stored whatever happens to its picture
+        print("nxlx-web: an upload's picture: %s" % e)
+        return {}
+    if state is None:
+        return {}
+    out = {"thumb": state}
+    if state == "pending":
+        out["thumb_when"] = "not playing"
+    return out
+
+
 def carrier_url(screen, counter=True):
     """The blank picture the shader is drawn over: RGB, 30 frames a second, in the screen's exact shape and as small
     as that shape allows (the shader sets its own size, so the carrier costs next to nothing). With `counter` each
@@ -2153,10 +2169,8 @@ class Engine:
             out["not_corrected"] = skipped
         thumbs = self._thumbs()
         if thumbs is not None and not os.path.islink(final):
-            # D181: its picture is asked for now and comes in a later list (or now, when these bytes had one)
-            out["thumb"] = "made" if thumbs.token(os.path.realpath(final)) else "pending"
-            if out["thumb"] == "pending" and not getattr(thumbs, "always", False):
-                out["thumb_when"] = "not playing"   # made only while the screen shows nothing (D181)
+            # D181: its picture is asked for at the front of the queue, made at once on a screen that shows nothing
+            out.update(upload_thumb(thumbs, os.path.realpath(final)))
         return out
 
     @staticmethod

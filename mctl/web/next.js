@@ -161,8 +161,10 @@
     return ['Added ' + n + '.' + (c.length ? ' Corrected: ' + c.join('; ') + '.' : '') +
       (k > 0 ? ' ' + plural(k, 'control') + '.' : k === 0 ? ' No controls.' : '') +
       (up && up.not_corrected ? ' Not corrected: ' + up.not_corrected + '.' : '') +
-      (up && up.gpu === 'first play' ? ' Checked when first played.' : ''), false];
+      (up && up.gpu === 'first play' ? ' Checked when first played.' : '') + picLater(up), false];
   }
+  // An upload's picture (D181): said only when it waits for the screen to show nothing.
+  function picLater(up) { return up && up.thumb_when === 'not playing' ? ' Picture when the node is not playing.' : ''; }
   // ---- a clip upload: what the Library takes, and how each clip will play on this node (D180) ----
   // What Add takes, from the node's own lists and limit (GET /api/media, limits): '' until the node has said.
   function mediaNote(d, kind) {
@@ -183,7 +185,7 @@
     var v = up && up.verdict, n = shortNotes(up && up.notes);
     return [name + ' added.' + (v === 'fine' ? ' Plays well on this node.' : v === 'note' ? ' Note: ' + n
       : v === 'heavy' ? ' Heavy for this node. ' + n : v === 'unreadable' ? ' The node could not read it as a clip.'
-      : v === 'pending' ? ' Not checked yet; open it to see how it plays.' : ''), false];
+      : v === 'pending' ? ' Not checked yet; open it to see how it plays.' : '') + picLater(up), false];
   }
   // The answer of one upload of several files, one after another: the count first, then every file's result.
   function isfWords(results) {
@@ -3209,14 +3211,36 @@
       reader.readAsText(file);
     });
   }
+  // An upload whose picture is being made (`thumb: "making"`, D181): the lists are read again every PIC_LOOK_MS,
+  // for PIC_LOOK_FOR at most, until its row has the picture's key; then the usual reads. The row keeps its place
+  // and size: the picture fills the box it already has.
+  var PIC_LOOK_MS = 2000, PIC_LOOK_FOR = 20000;
+  function picHas(w) {
+    var list = w.shader ? (L.shaders && L.shaders.ok ? L.shaders.data.shaders : null)
+      : (L.media && L.media.ok ? L.media.data.details : null);
+    return (Array.isArray(list) ? list : []).some(function (x) { return x && (w.shader ? x.id : x.name) === w.name && typeof x.thumb === 'string' && x.thumb; });
+  }
+  function picLook(wait) {
+    if (!wait.length) return;
+    var end = Date.now() + PIC_LOOK_FOR;
+    (function next() {
+      setTimeout(function () {
+        wait = wait.filter(function (w) { return !picHas(w); });
+        if (!wait.length || Date.now() > end || !S.device || S.leaving) return;
+        libLoad();
+        next();
+      }, PIC_LOOK_MS);
+    })();
+  }
   function libAdd(files, kind) {
     L.adding = true;
     drawLib();
-    var results = [];
+    var results = [], wait = [];
     L.said = null;
     files.reduce(function (chain, file) {
       return chain.then(function () { L.up = null; return kind === 'shaders' ? addShader(file) : addFile(file); }).then(function (why) {
         results.push(kind === 'shaders' ? isfResult(file.name, L.up, why) : clipResult(file.name, L.up, why));
+        if (!why && L.up && L.up.thumb === 'making' && typeof L.up.name === 'string') wait.push({ shader: kind === 'shaders', name: L.up.name });
       });
     }, Promise.resolve()).then(function () {
       L.adding = false;
@@ -3227,6 +3251,7 @@
       say(words.list.join(' '), words[1]);
       drawLib();
       libLoad();
+      picLook(wait);
     });
   }
 

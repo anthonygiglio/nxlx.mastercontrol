@@ -15,7 +15,10 @@
 // shows it over the whole pad, its SHADER kind and its name still there, and no pad, number, kind or name moves; the
 // other shader's pad keeps the plain tile. The Library's Shaders and the pad's source selector put the picture in the
 // box of 64 by 36 px that every row has, with or without one: a picture that comes moves no row, the words of every
-// row start at one place, and the selector's rows keep one height. On a node without
+// row start at one place, and the selector's rows keep one height. An upload in the Library: when the node answers
+// that its picture is being made, the row shows it a few seconds later with no reload and nothing moves, and the
+// result line says nothing of the picture; when the node answers that it waits, the line says "Picture when the node
+// is not playing." On a node without
 // shaders nothing is asked for (next-lean.js holds that no /api/shaders route is asked there).
 'use strict';
 
@@ -168,6 +171,62 @@ async function check(o) {
       const twoRow = lib.filter((r) => r.id === 'shaders:' + two)[0];
       assert(twoRow && !twoRow.pic && !twoRow.img, at('a shader with no picture has the plain box'));
       await ctx.close();
+    }
+
+    // -- an upload in the Library: the picture comes with no reload; the line says when only when it waits --
+    {
+      const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+      await ctx.addCookies(cookies);
+      const page = await ctx.newPage();
+      require('./routes').patchUnroute(page);
+      watch(page, 'upload');
+      const UP = 'nxst-upload.fs', LATER = 'nxst-later.fs', SRC = '/*{}*/\nvoid main() { gl_FragColor = vec4(1.0, 0.8, 0.2, 1.0); }\n';
+      let madeAt = 0;
+      // the node's own answers; the upload's picture state is set here, and the key comes 3 s after the upload
+      await page.route('**/api/shaders', async (route) => {
+        const req = route.request();
+        if (req.method() === 'POST') {
+          const b = JSON.parse(req.postData() || '{}');
+          const r = await route.fetch(), d = await r.json();
+          if (b.action === 'upload' && d.uploaded) {
+            delete d.uploaded.thumb; delete d.uploaded.thumb_when;
+            if (b.name === UP) { d.uploaded.thumb = 'making'; madeAt = Date.now() + 3000; } else { d.uploaded.thumb = 'pending'; d.uploaded.thumb_when = 'not playing'; }
+          }
+          return route.fulfill({ response: r, json: d });
+        }
+        const r = await route.fetch(), d = await r.json();
+        (d.shaders || []).forEach((x) => { delete x.thumb; if (x.id === UP && madeAt && Date.now() >= madeAt) x.thumb = KEY; });
+        return route.fulfill({ response: r, json: d });
+      });
+      await page.route('**/api/shaders/thumb*', (route) => {
+        const u = new URL(route.request().url());
+        if (u.searchParams.get('id') === UP && u.searchParams.get('v') === KEY) return route.fulfill({ status: 200, contentType: 'image/jpeg', body: jpeg });
+        return route.fulfill({ status: 404, contentType: 'application/json', body: '{"error":"no thumbnail yet"}' });
+      });
+      await page.goto(base + '/next.html#library');
+      await page.waitForFunction(() => window.mctlNext === true, null, { timeout: 10000 });
+      await page.click('#nxlibkinds button[data-k="shaders"]');
+      await page.waitForFunction(() => document.querySelectorAll('#nxliblist .nx-row[data-key]').length >= 2, null, { timeout: 10000 });
+      const loads = [];
+      page.on('framenavigated', (f) => { if (f === page.mainFrame()) loads.push(f.url()); });
+      await page.setInputFiles('#nxlibfile', [{ name: UP, mimeType: 'text/plain', buffer: Buffer.from(SRC) }]);
+      await page.waitForFunction((id) => !!document.querySelector('#nxliblist [data-key="shaders:' + id + '"] .nx-lt'), UP, { timeout: 10000 });
+      const line = await page.textContent('#nxlibmsg');
+      assert(/Added nxst-upload/.test(line) && !/Picture when/.test(line), 'the line of an upload whose picture is being made says nothing of it: ' + line);
+      const bare = await page.evaluate(rows, '#nxliblist .nx-row[data-key]');
+      assert(!bare.some((r) => r.id === 'shaders:' + UP && r.pic), 'no picture before the node has made it');
+      await page.waitForFunction((id) => { const r = document.querySelector('#nxliblist [data-key="shaders:' + id + '"] .nx-lt'); return !!r && r.classList.contains('nx-pic'); }, UP, { timeout: 15000 })
+        .catch(() => { throw new Error('the uploaded shader\'s row shows its picture with no reload'); });
+      assert.deepStrictEqual(loads, [], 'the page was not loaded again');
+      const shown = await page.evaluate(rows, '#nxliblist .nx-row[data-key]');
+      assert.deepStrictEqual(shown.map((r) => [r.id, r.h, r.words]), bare.map((r) => [r.id, r.h, r.words]), 'the picture moves no row');
+      await page.setInputFiles('#nxlibfile', [{ name: LATER, mimeType: 'text/plain', buffer: Buffer.from(SRC.replace('0.8', '0.7')) }]);
+      await page.waitForFunction(() => /Added nxst-later/.test(document.getElementById('nxlibmsg').textContent), null, { timeout: 10000 });
+      const later = await page.textContent('#nxlibmsg');
+      assert(/Picture when the node is not playing\./.test(later), 'the line says when a waiting picture comes: ' + later);
+      for (const r of ['**/api/shaders', '**/api/shaders/thumb*']) await page.unroute(r);     // the look may still be reading
+      await ctx.close();
+      for (const id of [UP, LATER]) await post('/api/shaders', { action: 'delete', id });
     }
     assert.deepStrictEqual(problems, [], 'no errors on the pages');
   } finally {

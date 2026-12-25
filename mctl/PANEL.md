@@ -1387,10 +1387,26 @@ the new panel too (D179): what making them costs there is not measured (its 1 GB
 and the peaks above were measured on x86 only). Nor does a smaller Pi (pi-other) or an ARM board not known by name
 (arm-other). `NXLX_THUMBNAILS=on` switches them on for one of those, to measure it.
 
-A shader's picture (D181) is made only while the screen shows nothing: nothing plays on any source, as the fade from
-black reads it (`_screen_empty`, D173), for 10 seconds, no transition runs and the node has 400 MB free
-(MemAvailable). A job running when something starts playing is stopped at once (its process group killed) and done
-later; such stops are not failures. Clip pictures keep their rule (made during playback, between transitions), and
+A shader's picture (D181) is made only while the screen shows nothing, for 10 seconds, with no transition running and
+400 MB free (MemAvailable). "Nothing" is asked of the player in one connection with a 0.5 s wait (`thumbs.screen_quiet`):
+its pid, no file loaded, idle, every source of the renderer idle (`mctl-sources`) and no generator in any source,
+Source 1 too (`mctl-shaders`); any error, no reply or answer not understood counts as showing. It is not
+`_screen_empty` (the fades from black, D173), which takes a player that cannot be reached as an empty screen and asks
+the renderer about Sources 2 and up only. While a picture is made the question is asked every 250 ms, and the job is
+stopped within about a quarter of a second of something starting (its process group killed at once; measured 0.24 to
+0.26 s with a stand-in) and done later; such stops are not failures. A refusal by the GPU ("the GPU refused") is the
+one file's failure for good; a build out of time, a file mctl-render cannot open or any other refusal is passing.
+After 3 jobs of one shader whose mctl-render could not start or draw, that shader is failed; after 3 different shaders
+in a row so, no more are made until the panel starts again, and the pictures made already are still served.
+`OOMPolicy=continue` in nxlx-web.service: an OOM kill of a picture job (clip or shader) ends that job only.
+An upload (`POST /api/shaders` upload, `POST /api/media/upload`, which a USB copy uses too) asks for its picture with
+`Thumbs.upload`: first in the queue, ahead of the bundled backlog (one already waiting moves to the front), and an
+uploaded shader needs no quiet time, only an empty screen, no transition and the memory floor; the stop on play holds.
+The answer's `thumb` is `made`, `making` (it starts once the job running now ends), or for a shader that cannot start
+now `pending` with `thumb_when: "not playing"`; no `thumb` when no picture is made of it (a sound, a failed file). A
+clip's is `making` (clips are made during playback, between transitions). The Library's Add reads the lists again
+every 2 s for up to 20 s until each `making` upload's row has its key (`picLook`), then the usual reads; the picture
+fills the box the row already has. The line under Add says "Picture when the node is not playing." only for `pending`. Clip pictures keep their rule (made during playback, between transitions), and
 shaders waiting never keep a clip out of the queue (50 clips and 100 shaders wait at most). At the panel's start every
 shader of the library is asked for, so the bundled ones come at the first quiet moments; the upload answer carries
 `thumb: "pending"` with `thumb_when: "not playing"` until then. `NXLX_SHADER_THUMBS=always` in `/etc/nxlx/nxlx.env`
