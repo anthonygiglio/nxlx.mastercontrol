@@ -1494,7 +1494,7 @@ class FakeFader:
     def __init__(self, log):
         self.log = log
 
-    def ramp(self, start, end, seconds, then=None):
+    def ramp(self, start, end, seconds, then=None, **more):
         self.log.append(("ramp", start, end, seconds))
 
     def cancel(self):
@@ -1990,6 +1990,21 @@ class RealFaderTest(Base):
         # the test pattern is what plays (at the screen's size since D90, so not the fixed TEST_PATTERN text)
         self.assertEqual((self.player.path, self.vibes.running), (self.api._pattern_url(), False))
         self.assertTrue(self.api.is_test_pattern(self.player.path))
+
+    def test_a_blackout_while_the_gpu_takes_the_first_shader_stands(self):
+        # the review of #364: on an idle screen (no dip) the Mix opacity was written after the shader with no second
+        # look, and a Blackout pressed while the GPU took the shader was lit again
+        real = self.engine.show
+
+        def show(*a, **k):
+            out = real(*a, **k)
+            self.api.blackout({"on": True}, None, "t")
+            return out
+        self.engine.show = show
+        self.vibes.start()
+        self.assertTrue(self.vibes.tick())
+        self.assertTrue(self.api.mix["blackout"])
+        self.assertEqual([c for c in self.player.calls if c[0] == "opacity"][-1], ("opacity", 0))
 
     def test_vibes_never_ramps_the_panels_fader_and_takes_it_once_a_dip(self):
         # its own steps, never a ramp of the Fader; the dip takes the Fader at its start, so the level it leaves is

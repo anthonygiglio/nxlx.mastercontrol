@@ -265,9 +265,9 @@ class Vibes:
         return not self.started or self.engine.is_carrier(self._path())
 
     def _undip(self):
-        """After an end in the middle of our own dip to black: put the picture's opacity back, but only on a screen
-        that nobody else is fading (an idle player, or one still showing our carrier). A clip that took over sets its
-        own opacity."""
+        """After an end in the middle of our own dip to black: put the picture's opacity back while the fader is still
+        the one our dip took (nobody wrote a level since), whatever plays now; if somebody took it, their level
+        stands. Without a fader to go by (a stand-in), only on an idle player or one still showing our carrier."""
         dipped, self._dipped = self._dipped, False
         token, self._dip_token = self._dip_token, None
         if not dipped or self.api.mix["blackout"]:
@@ -327,16 +327,22 @@ class Vibes:
         current = getattr(fader, "current", None)
         levels = getattr(self.api, "_levels", None)
         if not up:
-            # Our dip takes the fader (D173 and the stress test's seed 4242 round 40): a step written here without it
+            # Our dip takes the fader (the stress test's seed 4242 round 40): a step written here without it
             # landed after a Fade in had finished, a stream that took the screen then found the fader taken (by the
             # Fade in) since its own mark and left the level alone, and the picture stayed at two thirds. Taken, the
             # fader makes every older mark stale and stops a ramp that runs; and whoever takes it after us (a
             # Blackout, a fade, a play's own level) has the last word, and our steps stop.
             if getattr(fader, "cancel", None) is not None:
-                with (levels() if levels else locks.make("fader.stepping")):
-                    if self.api.mix["blackout"] or getattr(fader, "label", None) == "out":
-                        return True
-                    self._dip_token = fader.cancel()
+                # under the player's lock with a look at the epoch, as each step: a dip that has already lost the
+                # screen never takes the fader from its new owner's ramp
+                players = getattr(self.api, "_player_lock", None)
+                with (players() if players else locks.make("player")):
+                    with (levels() if levels else locks.make("fader.stepping")):
+                        if self.api.mix["blackout"] or getattr(fader, "label", None) == "out":
+                            return True
+                        if getattr(self.api.player, "source_epoch", self.epoch) != self.epoch:
+                            return False
+                        self._dip_token = fader.cancel()
             self._dipped = True
         elif self._dip_token is None and current is not None and self._dipped is False:
             return True                             # somebody took the level during our dip: it is theirs
@@ -512,9 +518,11 @@ class Vibes:
         level = self._level()
         busy = self.started or bool(self._path())
         # A screen that is already dark (Blackout, or the operator's Fade out) stays dark: no dip, and no fade up
-        # that would flash the picture back.
+        # that would flash the picture back. While the operator's Fade in (or a rise) runs, no dip either: the
+        # change is a cut under the fade, which goes on.
         dark = api.mix["blackout"] or level <= 0.5
-        dip = busy and not dark
+        rising = getattr(getattr(api, "fader", None), "label", None) == "in"
+        dip = busy and not dark and not rising
         if dip and (not self._fade(level, False, half) or not self._ours()):
             return self._lost()
         shown = False
@@ -595,8 +603,15 @@ class Vibes:
             if not self._fade(0, True, max(half / 2.0, began + 2 * half - self._clock())):
                 self._undip()
         elif not dark:
+            # The Mix opacity on a screen that had no dip, looked at again at the moment of the write (one write of the
+            # level, under the player's lock and the level's, as each step of a dip): a Blackout or a Fade out pressed
+            # while the GPU took the shader stands, and so does a Fade in that runs.
+            levels, players = getattr(api, "_levels", None), getattr(api, "_player_lock", None)
             try:
-                api.player.source_opacity(int(round(api.mix["opacity"] * 2.55)), self.epoch)
+                with (players() if players else locks.make("player")):
+                    with (levels() if levels else locks.make("fader.stepping")):
+                        if not api.mix["blackout"] and getattr(getattr(api, "fader", None), "label", None) not in ("out", "in"):
+                            api.player.source_opacity(int(round(api.mix["opacity"] * 2.55)), self.epoch)
             except PlayerError:
                 pass
         return True
