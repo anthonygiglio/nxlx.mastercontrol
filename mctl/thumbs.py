@@ -68,12 +68,17 @@ nothing loaded and nothing on any source, Source 1 too; any doubt counts as show
 SHADER_IDLE_SECONDS (an upload's own picture needs no quiet time until it is first stopped or waits), no transition
 runs, and the node has SHADER_MEMORY_FLOOR of memory free; a job running when something starts playing is stopped
 (its process group killed) within about a quarter of a second when the player answers, up to about 0.85 s when it
-is stalled, and done later, and such stops are not failures. Beside a playing 1080p picture on this
-software GPU, one run in three dropped 66 frames and each picture took 4.3 to 4.7 s (D181), and nothing has been
-measured on a Pi yet. NXLX_SHADER_THUMBS=always in the node's environment file lets them be made during playback too,
-to measure that (`shader_always`); the memory floor still holds. The bundled shaders are queued once at the panel's
-start (the server does it), so their pictures come at the node's first quiet moments; an upload's comes the next time
-the node shows nothing. Clip pictures keep their own rule: they are made during playback, between transitions.
+is stalled, and done later, and such stops are not failures. Beside a playing 1080p picture on the PC's
+software GPU, one run in three dropped 66 frames and each picture took 4.3 to 4.7 s (D181). On a Pi 4 with a 1080p
+clip and one effect playing on the New renderer, none dropped (6.3 to 6.5 s a picture), so an uploaded shader's
+picture is made at once beside playback where `upload_beside_play` says so (a Pi 4, a Pi 5 or an x86 node with 4
+processors or more): as a clip's, between transitions, stopped by one and done again after it, and not stopped by a
+play; the bundled backlog and any other shader keep the quiet-screen gate. NXLX_SHADER_THUMBS=idle in the node's
+environment file makes every shader wait for the quiet screen, an upload's too (`shader_idle`);
+NXLX_SHADER_THUMBS=always lets them all be made during playback, to measure that (`shader_always`); the memory floor
+holds in every case. The bundled shaders are queued once at the panel's start (the server does it), so their pictures
+come at the node's first quiet moments; an upload's, on a board not on that list, comes the next time the node shows
+nothing. Clip pictures keep their own rule: they are made during playback, between transitions.
 
 A shader's key is a hash of its bytes and SHADER_VERSION, not of its path: a corrected or edited upload gets a new
 picture, and a release that changes how the picture is drawn raises SHADER_VERSION, so every shader is drawn again
@@ -151,6 +156,35 @@ def shader_always(env=None):
     default, D181)."""
     env = os.environ if env is None else env
     return str(env.get("NXLX_SHADER_THUMBS", "")).strip().lower() == "always"
+
+
+def shader_idle(env=None):
+    """True when NXLX_SHADER_THUMBS=idle: every shader's picture waits for a quiet screen, an upload's too (D181)."""
+    env = os.environ if env is None else env
+    return str(env.get("NXLX_SHADER_THUMBS", "")).strip().lower() == "idle"
+
+
+BESIDE_PLAY_TIERS = ("standard", "full")    # hardware.tier: a Pi 4; a Pi 5 and an x86 node
+BESIDE_PLAY_CPUS = 4                        # processors at least
+
+
+def _cpus():
+    try:
+        return len(os.sched_getaffinity(0))
+    except (AttributeError, OSError):
+        return os.cpu_count() or 1
+
+
+def upload_beside_play(board_kind, env=None, cpus=None):
+    """Whether an uploaded shader's picture is made at once beside playback (D181): on a Pi 4, a Pi 5 or an x86 node
+    (hardware.tier standard or full) with BESIDE_PLAY_CPUS processors or more, unless NXLX_SHADER_THUMBS=idle. Measured
+    on a Pi 4 with a 1080p clip and one effect playing on the New renderer: no frame dropped. The bundled backlog and
+    any other shader keep the quiet-screen gate."""
+    from . import hardware
+    if shader_idle(env):
+        return False
+    cpus = _cpus() if cpus is None else cpus
+    return hardware.tier(board_kind) in BESIDE_PLAY_TIERS and (cpus or 0) >= BESIDE_PLAY_CPUS
 
 
 def memory_available():
@@ -476,15 +510,19 @@ class Thumbs:
     and False stand for "ok" and "failed". `busy()` is True while a transition runs. Shaders get pictures when
     `render_bin` is an mctl-render that can be run, or `render` stands in for it (tests): `render(program, out,
     timeout)` draws the program file into the JPEG `out` and answers as `run` does, or ("failed", the GPU's words).
-    `showing()` is True while the screen shows something: no shader picture is made then unless `always`;
+    `showing()` is True while the screen shows something: no shader picture is made then unless `always`, or it is an
+    upload's and `beside_play` (upload_beside_play: the boards where that was measured safe);
     `memory()` answers the bytes free (None: not known), and none starts under SHADER_MEMORY_FLOOR."""
 
     def __init__(self, folder, mpv_bin="mpv", enabled=True, busy=None, run=None, log=None, clock=time.monotonic,
                  rest=REST_SECONDS, max_files=MAX_FILES, max_bytes=MAX_BYTES, quiet=QUIET_SECONDS, render_bin=None,
-                 render=None, showing=None, always=False, memory=memory_available, idle_quiet=None):
+                 render=None, showing=None, always=False, memory=memory_available, idle_quiet=None, beside_play=False):
         self.folder = folder
         self.showing = showing or (lambda: False)
         self.always = bool(always)
+        self.beside_play = bool(beside_play)
+        self._beside = set()                # keys of uploaded shaders whose pictures are made beside playback
+        self._job_beside = False            # the job running now is one of those: a play does not stop it
         self.memory = memory or (lambda: None)
         self.idle_quiet = SHADER_IDLE_SECONDS if idle_quiet is None else idle_quiet
         self._looked_at = 0.0               # when the screen was last asked about
@@ -694,19 +732,27 @@ class Thumbs:
     def upload(self, path):
         """An upload's picture (D181): asked for at the front of the queue, ahead of every picture that waits, and an
         uploaded shader's starts without the quiet time (the empty screen, the memory floor and the stop on play
-        still hold). Answers "made", "making" (it starts as soon as the job running now ends), "pending" (a shader
-        while the screen shows something, a transition runs or memory is short) or None (no picture: not made here,
-        failed for good or waiting for its next try). Asks the player once, with its short wait."""
+        still hold). With `beside_play` an uploaded shader's is made as a clip's is: during playback, between
+        transitions (never during one or in the `quiet` seconds after it, stopped when one begins and done again
+        after it), one job at a time and over the memory floor; a play neither holds it nor stops it.
+        Answers "made", "making" (it starts as soon as the job running now ends, or the transition), "pending" (a
+        shader while the screen shows something, a transition runs or memory is short; with `beside_play`, only
+        memory) or None (no picture: not made here, failed for good or waiting for its next try). Asks the player
+        once, with its short wait (not with `beside_play`)."""
         key = self.token(path, front=True)
         if key is not None:
             return "made"
         with self._lock:
-            queued = self._working_path == path or any(p == path for p, _k in self._queue)
+            working = self._working_path == path
+            queued = working or any(p == path for p, _k in self._queue)
+            if working and self.beside_play and is_shader(path):    # its bytes are being drawn already: now as an
+                self._mark_upload(self._working, path)              # upload's, so a play does not stop it
+                self._job_beside = True
         if not queued:
             return None
         if not is_shader(path):
             return "making"                     # clips and stills are made during playback, between transitions
-        if not self.always:
+        if not self.always and not self.beside_play:
             try:
                 shown = self.showing()
             except Exception:
@@ -767,14 +813,14 @@ class Thumbs:
                         if k == key:
                             self._queue.insert(0, self._queue.pop(i))
                             break
-                    self._mark_upload(key)
+                    self._mark_upload(key, path)
                     self._wake.notify()
                 elif not (self._final or key in self._failed or key in self._queued or key == self._working or waiting
                           or (is_shader(path) and not self._making_shaders)
                           or (not front and self._queue_full(path)) or (self._roomless() and self._full_now(1))):
                     if front:                       # an upload: ahead of every picture that waits
                         self._queue.insert(0, (path, key))
-                        self._mark_upload(key)
+                        self._mark_upload(key, path)
                     else:
                         self._queue.append((path, key))
                     self._queued.add(key)
@@ -796,11 +842,16 @@ class Thumbs:
             retry = self._retry.get(key)
             return retry is not None and key not in self._queued and key != self._working
 
-    def _mark_upload(self, key):
-        """(under the lock) The picture of an upload: its shader needs no quiet time."""
+    def _mark_upload(self, key, path):
+        """(under the lock) The picture of an upload: its shader needs no quiet time, and with `beside_play` it is
+        made beside playback (marked here, before the worker can take it, so it never starts as another's)."""
         if len(self._uploads) >= MAX_SHADER_QUEUE:
             self._uploads.clear()
         self._uploads.add(key)
+        if self.beside_play and is_shader(path):
+            if len(self._beside) >= MAX_SHADER_QUEUE:
+                self._beside.clear()
+            self._beside.add(key)
 
     def _queue_full(self, path):
         """(under the lock) True when the queue holds as many of this file's kind as it takes: MAX_QUEUE clips and
@@ -902,6 +953,10 @@ class Thumbs:
                 return None
             if time.monotonic() - self._quiet_since < self.idle_quiet:
                 gate = "uploads"                # the quiet time counts from the first look that saw it quiet
+        return gate if self._memory_ok() else None
+
+    def _memory_ok(self):
+        """True with SHADER_MEMORY_FLOOR free (or when that is not known); said once while it waits."""
         try:
             free = self.memory()
         except Exception:
@@ -909,8 +964,8 @@ class Thumbs:
         if free is not None and free < SHADER_MEMORY_FLOOR:
             self._say_once("memory", "thumbnails: %d MB free, under the %d MB a shader's picture needs: it waits"
                            % (free // (1024 * 1024), SHADER_MEMORY_FLOOR // (1024 * 1024)))
-            return None
-        return gate
+            return False
+        return True
 
     def _work(self):
         while True:
@@ -923,6 +978,7 @@ class Thumbs:
                     if self._working is not None:   # the job it was on can be queued again
                         self._queued.discard(self._working)
                         self._working = self._working_path = None
+                    self._job_beside = False
                     if self._stop:
                         return
                     self._wake.wait(1.0)
@@ -950,17 +1006,22 @@ class Thumbs:
             if self._stop or not self._queue:
                 return False
             shaders_waiting = self._making_shaders and any(is_shader(p) for p, _k in self._queue)
+            beside_waiting = shaders_waiting and any(k in self._beside for p, k in self._queue if is_shader(p))
         gate = self._shader_gate() if shaders_waiting else None     # (asked outside the lock: it asks the player)
+        # an upload's shader beside playback (beside_play): the memory floor only, as the transitions were looked at
+        beside = beside_waiting and (gate is not None or self._memory_ok())
         with self._lock:
             if self._stop or not self._queue:
                 return False
             pick = next((i for i, (p, k) in enumerate(self._queue)
-                         if not is_shader(p) or (self._making_shaders and (gate == "all" or (gate == "uploads" and k in self._uploads)))), None)
+                         if not is_shader(p) or (self._making_shaders and (gate == "all" or (gate == "uploads" and k in self._uploads)
+                                                                           or (beside and k in self._beside)))), None)
             if pick is None:                    # only shaders wait, and the screen shows something: asked again later
                 self._wake.wait(SHADER_WAIT)
                 return False
             path, key = self._queue.pop(pick)
             self._working, self._working_path = key, path
+            self._job_beside = is_shader(path) and key in self._beside
         try:
             outcome, size, why = self._make(path, key)
         except Exception as e:                  # passing, the worker goes on
@@ -968,8 +1029,11 @@ class Thumbs:
             outcome, size, why = PASSING, 0, ""
         with self._lock:
             self._working = self._working_path = None
+            self._job_beside = False
             self._queued.discard(key)
             self._uploads.discard(key)          # stopped once (or done): from now on the quiet time holds for it too
+            if outcome != AGAIN:                # beside playback: stopped by a transition, done again after it
+                self._beside.discard(key)
             gone = self._settle(path, key, outcome, size)
         if outcome == FAILED:
             self.log("thumbnails: no picture of %s: %s" % (os.path.basename(path), why))
@@ -1253,7 +1317,8 @@ class Thumbs:
     # --- a shader's picture: a headless mctl-render of its own -----------------------------------------------------
     def _halted(self, child, end):
         """Raise _Halt when the job must end now: the panel stops, a transition begins, the screen starts showing
-        something (unless `always`), time is up, or the program ended by itself."""
+        something (unless `always`, or the job is an upload's beside playback), time is up, or the program ended by
+        itself."""
         try:
             if self._stop:
                 raise _Halt("stopped")
@@ -1261,7 +1326,7 @@ class Thumbs:
                 self._busy_at = time.monotonic()
                 raise _Halt("again")
             now = time.monotonic()
-            if not self.always and now - self._showing_asked >= SHOWING_EVERY:
+            if not self.always and not self._job_beside and now - self._showing_asked >= SHOWING_EVERY:
                 self._showing_asked = now
                 if self._screen_showing():
                     raise _Halt("again")

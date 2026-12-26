@@ -1250,7 +1250,9 @@ def render_size(screen, height):
 
 def upload_thumb(thumbs, path):
     """What an upload's answer says of its picture (D181): {"thumb": "made" | "making"} or, for a shader while the
-    screen shows something, {"thumb": "pending", "thumb_when": "not playing"}; {} when no picture is made of it."""
+    screen shows something on a board where an upload's picture waits for that (not `beside_play`, not `always`),
+    {"thumb": "pending", "thumb_when": "not playing"}; a plain "pending" where only memory holds it; {} when no
+    picture is made of it."""
     try:
         state = thumbs.upload(path)
     except Exception as e:                  # the file is stored whatever happens to its picture
@@ -1259,7 +1261,7 @@ def upload_thumb(thumbs, path):
     if state is None:
         return {}
     out = {"thumb": state}
-    if state == "pending":
+    if state == "pending" and not getattr(thumbs, "beside_play", False) and not getattr(thumbs, "always", False):
         out["thumb_when"] = "not playing"
     return out
 

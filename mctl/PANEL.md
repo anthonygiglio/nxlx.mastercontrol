@@ -1402,19 +1402,27 @@ in a row so, no more are made until the panel starts again, and the pictures mad
 An upload (`POST /api/shaders` upload, `POST /api/media/upload`, which a USB copy uses too) asks for its picture with
 `Thumbs.upload`: first in the queue, ahead of the bundled backlog (one already waiting moves to the front), and an
 uploaded shader needs no quiet time, only an empty screen, no transition and the memory floor, until it is first
-stopped or has waited for the screen (then the 10 s rule holds for it too); the stop on play holds. A look at the
+stopped or has waited for the screen (then the 10 s rule holds for it too); the stop on play holds (on a board not
+on the list below). A look at the
 screen older than 2 s (`LOOK_GAP`) counts for nothing: the quiet time starts again. After making stops (3 shaders in
 a row), shaders already queued are not started. The Library's look is one chain at a time (a new Add moves its end)
 and reads only while the Library is shown and the page is not hidden. It ends for an upload as soon as its row has
 the key, its row is gone, or the list says `thumb_failed: true` (GET /api/media `details`, GET /api/shaders: no
 picture comes soon, failed for good or waiting for a later try, `Thumbs.gave_up`); a `made` or `pending` answer
 starts none.
-The answer's `thumb` is `made`, `making` (it starts once the job running now ends), or for a shader that cannot start
-now `pending` with `thumb_when: "not playing"`; no `thumb` when no picture is made of it (a sound, a failed file). A
+On a Pi 4, a Pi 5 or an x86 node with 4 processors or more (`thumbs.upload_beside_play`: hardware.tier standard or
+full; measured on a Pi 4 with a 1080p movie and one effect playing on the New renderer, no frame dropped, D181) an
+uploaded shader's picture is made at once even while something plays, as a clip's is: one job at a time, over the
+memory floor, never during a transition or in the 5 s after one, stopped when one begins and done again after it;
+a play neither holds it nor stops it. The bundled backlog and any other shader keep the quiet-screen gate.
+`NXLX_SHADER_THUMBS=idle` in `/etc/nxlx/nxlx.env` forces the old rule everywhere (an upload waits for the quiet
+screen too).
+The answer's `thumb` is `made`, `making` (it starts once the job running now ends, or the transition), or for a
+shader that cannot start now `pending`: with `thumb_when: "not playing"` only where the board is not on that list or
+`idle` is set, plain while only memory holds it; no `thumb` when no picture is made of it (a sound, a failed file). A
 clip's is `making` (clips are made during playback, between transitions). The Library's Add reads the lists again
 every 2 s for up to 20 s until each `making` upload's row has its key (`picLook`), then the usual reads; the picture
-fills the box the row already has. The line under Add says "Picture when the node is not playing." only for `pending`. Clip pictures keep their rule (made during playback, between transitions), and
+fills the box the row already has. The line under Add says "Picture when the node is not playing." only with `thumb_when: "not playing"`. Clip pictures keep their rule (made during playback, between transitions), and
 shaders waiting never keep a clip out of the queue (50 clips and 100 shaders wait at most). At the panel's start every
-shader of the library is asked for, so the bundled ones come at the first quiet moments; the upload answer carries
-`thumb: "pending"` with `thumb_when: "not playing"` until then. `NXLX_SHADER_THUMBS=always` in `/etc/nxlx/nxlx.env`
+shader of the library is asked for, so the bundled ones come at the first quiet moments. `NXLX_SHADER_THUMBS=always` in `/etc/nxlx/nxlx.env`
 makes them during playback too, to measure it (`tools/shader-thumb-cost.py`); the memory floor still holds.
