@@ -107,6 +107,16 @@ def main():
         quiet = change(first, counters(a.socket))
         t = thumbs.Thumbs(os.path.join(work, "thumbs"), rest=0, quiet=0.0, render_bin=renderer.binary(), always=True,
                           log=print)
+        jobs = {}                               # shader file -> [(what its job came to, seconds)]
+        draw = t._render_fn
+
+        def timed(program, out, timeout):
+            path, began = t._working_path, time.monotonic()
+            ran = draw(program, out, timeout)
+            jobs.setdefault(path, []).append((ran if not isinstance(ran, tuple) else " ".join(map(str, ran)),
+                                              time.monotonic() - began))
+            return ran
+        t._render_fn = timed
         start = counters(a.socket)
         for f in files:
             t.token(os.path.realpath(f))
@@ -115,6 +125,10 @@ def main():
         during = change(start, counters(a.socket))
         made = sum(1 for f in files if t.token(os.path.realpath(f)))
         t.stop()
+        for f in files:                         # each job, so a missing picture says why ("timeout": over 15 s)
+            p = os.path.realpath(f)
+            print("  %s: %s" % (os.path.basename(f), ", ".join("%s %.1f s" % j for j in jobs.get(p, [])) or "no job ran")
+                  + ("" if p in t._ready.values() else "  (no picture)"))
         peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss // 1024
         print("board: %s" % (open("/proc/device-tree/model").read().strip("\0\n") if os.path.exists("/proc/device-tree/model") else "not known"))
         print("quiet %.1f s: %s" % (quiet[0], ", ".join("%s +%g" % kv for kv in sorted(quiet[1].items()))))

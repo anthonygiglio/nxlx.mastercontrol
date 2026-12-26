@@ -697,6 +697,213 @@ class GateTest(Base):
         print("\n  a job stopped %.2f s at most after the screen showed something (%s)"
               % (max(self.stops), ", ".join("%.2f" % x for x in self.stops)))
 
+    # --- an upload beside playback, on the boards where that was measured safe ------------------------------------
+    def look(self):
+        """The screen question, counted: a negative check waits for the worker to have asked, not for a time."""
+        self.looks += 1
+        return self.shows
+
+    def busy_look(self):
+        self.busy_looks += 1
+        return self.busy
+
+    def after(self, attr, n=2, timeout=10):
+        """Wait until the worker has asked `attr` (looks, busy_looks) n times more."""
+        start = getattr(self, attr)
+        self.assertTrue(until(lambda: getattr(self, attr) >= start + n, timeout), "the worker asked again")
+
+    def beside(self, **kw):
+        self.looks = self.busy_looks = 0
+        kw.setdefault("showing", self.look)
+        kw.setdefault("busy", self.busy_look)
+        kw.setdefault("beside_play", True)
+        return self.gated(**kw)
+
+    def counted(self, quiet=0.3, idle_quiet=30.0, beside_play=True):
+        """A Thumbs with a stand-in mctl-render that never answers (so a job runs until it is stopped), and a count
+        of its starts."""
+        starts = os.path.join(self.tmp, "starts")
+        bin_ = self.script("echo x >> %s\nexec sleep 60\n" % starts)
+        self.looks = self.busy_looks = 0
+        t = Thumbs(self.folder, rest=0, quiet=quiet, render_bin=bin_, showing=self.look, memory=lambda: None,
+                   idle_quiet=idle_quiet, log=self.log.append, busy=self.busy_look, beside_play=beside_play)
+        self.addCleanup(t.stop)
+
+        def count():
+            try:
+                with open(starts) as f:
+                    return len(f.read().split())
+            except OSError:
+                return 0
+        return t, count
+
+    def test_the_boards_an_upload_is_made_beside_playback_on(self):
+        on = thumbs_mod.upload_beside_play
+        self.assertTrue(on("pi4", {}, cpus=4))
+        self.assertTrue(on("pi4", {}, cpus=8))
+        self.assertFalse(on("pi4", {}, cpus=3), "a Pi 4 with 3 processors")
+        for kind in ("pi5", "x86"):                           # not measured yet: the quiet-screen rule
+            self.assertFalse(on(kind, {}, cpus=16), kind)
+        for kind in ("pi3", "pi-other", "arm-other", None, "nothing"):
+            self.assertFalse(on(kind, {}, cpus=16), kind)
+        self.assertEqual(thumbs_mod.BESIDE_PLAY_KINDS, ("pi4",))
+        self.assertTrue(on("pi4", {"NXLX_SHADER_THUMBS": "always"}, cpus=4))
+        self.assertTrue(on("pi4", {"NXLX_SHADER_THUMBS": "on"}, cpus=4))
+        for words in ("idle", " IDLE ", "Idle"):
+            self.assertFalse(on("pi4", {"NXLX_SHADER_THUMBS": words}, cpus=16), "the switch forces the old way: %r" % words)
+            self.assertTrue(thumbs_mod.shader_idle({"NXLX_SHADER_THUMBS": words}))
+            self.assertFalse(thumbs_mod.shader_always({"NXLX_SHADER_THUMBS": words}))
+        self.assertFalse(thumbs_mod.shader_idle({}))
+        self.assertIsInstance(on("pi4", {}), bool)            # the processors of this machine
+
+    def test_on_a_listed_board_an_upload_while_something_plays_is_made_at_once(self):
+        t = self.beside(idle_quiet=30.0)                      # the screen shows something all along
+        backlog = self.shader("bundled.fs", CLOCK)
+        t.token(backlog)
+        path = self.shader("up.fs")
+        asked = time.monotonic()
+        self.assertEqual(t.upload(path), "making")
+        self.assertTrue(until(lambda: t.token(path) is not None, 5), "made beside playback")
+        self.assertLess(time.monotonic() - asked, 5)
+        self.after("looks")
+        self.assertEqual(len(self.render.calls), 1, "the backlog keeps the quiet-screen gate")
+        self.assertIsNone(t.token(backlog))
+        self.assertEqual(t.upload(path), "made")
+        self.free = thumbs_mod.SHADER_MEMORY_FLOOR - 1           # the memory floor holds beside playback too
+        low = self.shader("low.fs", INPUTS)
+        self.assertEqual(t.upload(low), "pending")
+        self.after("looks")
+        self.assertIsNone(t.token(low))
+        self.free = None
+        self.assertTrue(until(lambda: t.token(low) is not None, 5))
+
+    def test_a_usb_copy_keeps_the_quiet_screen_rule_on_a_listed_board(self):
+        t = self.beside(idle_quiet=0.3)
+        path = self.shader("copied.fs")
+        self.assertEqual(t.upload(path, beside=False), "pending")
+        self.after("looks")
+        self.assertEqual(self.render.calls, [], "not drawn while something plays")
+        with t._lock:
+            self.assertNotIn(disk_key(path), t._beside)
+        self.shows = False
+        self.assertTrue(until(lambda: t.token(path) is not None, 5), "made once the screen is quiet")
+
+    def test_on_a_listed_board_a_play_does_not_stop_it_and_a_transition_does(self):
+        self.shows = False
+        t, count = self.counted()
+        self.assertEqual(t.upload(self.shader("up.fs")), "making")
+        self.assertTrue(until(lambda: count() == 1 and t._child is not None, 5))
+        child = t._child
+        self.shows = True                                     # a clip starts: the job goes on beside it
+        self.after("busy_looks", 10)                          # the job looked for a stop ten times
+        self.assertIsNone(child.poll(), "not stopped by the play")
+        self.assertEqual(count(), 1)
+        self.busy = True                                      # a transition: stopped at once, as a clip's is
+        self.assertTrue(until(lambda: child.poll() is not None, 1.0), "stopped by the transition")
+        self.assertTrue(until(lambda: t._child is None, 3))
+        self.after("busy_looks", 3)
+        self.assertEqual(count(), 1, "nothing starts during a transition")
+        self.busy = False
+        ended = time.monotonic()
+        self.assertTrue(until(lambda: count() == 2, 5), "done again after it, still beside playback")
+        self.assertGreaterEqual(time.monotonic() - ended, 0.25, "after the clips' quiet seconds")
+        self.assertNotIn(disk_key(self.shader("up.fs")), t._failed)
+
+    def test_transitions_close_together_do_not_start_it_again_and_again(self):
+        """Transitions closer than the quiet seconds and a picture's time: after BESIDE_STOPS stops by a
+        transition the upload waits for the quiet screen, so 8 transitions do not give 8 starts."""
+        t, count = self.counted(quiet=0.0)
+        self.shows = True                                     # playing all show long
+        path = self.shader("up.fs")
+        self.assertEqual(t.upload(path), "making")
+        for n in range(8):
+            if n < thumbs_mod.BESIDE_STOPS:
+                self.assertTrue(until(lambda: count() == n + 1 and t._child is not None, 5), "start %d" % (n + 1))
+            child = t._child
+            self.busy = True
+            if child is not None:
+                self.assertTrue(until(lambda: child.poll() is not None and t._child is None, 3))
+            self.after("busy_looks", 2)
+            self.busy = False
+            self.after("looks", 1)                            # the worker looked at the screen after the transition
+        self.assertEqual(count(), thumbs_mod.BESIDE_STOPS, "started %d times, not 8" % count())
+        with t._lock:
+            self.assertNotIn(disk_key(path), t._beside)
+            self.assertIn(disk_key(path), t._queued, "still queued, for the quiet screen")
+        self.assertNotIn(disk_key(path), t._failed)
+
+    def test_on_a_listed_board_a_job_that_is_not_an_upload_is_still_stopped_by_a_play(self):
+        self.shows = False
+        t, count = self.counted(quiet=0.0, idle_quiet=0.2)
+        t.token(self.shader("bundled.fs"))
+        self.assertTrue(until(lambda: count() == 1 and t._child is not None, 5), "the backlog starts on a quiet screen")
+        child = t._child
+        self.shows = True
+        self.assertTrue(until(lambda: child.poll() is not None, 1.0), "stopped by the play")
+        self.assertTrue(until(lambda: t._child is None, 3))
+        self.after("looks", 3)
+        self.assertEqual(count(), 1, "not started again while something plays")
+
+    def test_replacing_a_shader_while_its_old_bytes_are_drawn_marks_only_the_new_bytes(self):
+        self.shows = False
+        t, count = self.counted(quiet=0.0, idle_quiet=0.2)
+        path = self.shader("glow.fs", BRIGHT)
+        old = disk_key(path)
+        t.token(path)                                         # its old bytes, from a listing
+        self.assertTrue(until(lambda: count() == 1 and t._child is not None, 5))
+        self.shader("glow.fs", CLOCK)                         # replaced by an upload while the old bytes are drawn
+        new = disk_key(path)
+        self.assertEqual(t.upload(path), "making")
+        with t._lock:
+            self.assertIn(new, t._beside)
+            self.assertNotIn(old, t._beside, "the stale job is not an upload's")
+        self.assertFalse(t._job_beside)
+        child = t._child
+        self.shows = True
+        self.assertTrue(until(lambda: child.poll() is not None, 1.0), "the stale job is stopped by a play")
+        self.assertTrue(until(lambda: count() == 2, 5), "the new bytes are drawn beside playback")
+        t.forget(path)                                        # a delete: no pass is left behind
+        with t._lock:
+            self.assertNotIn(new, t._beside)
+        self.assertFalse(t._job_beside)
+
+    def test_a_failed_upload_retry_returns_to_the_quiet_screen_rule(self):
+        now = [1000.0]
+        t = self.beside(clock=lambda: now[0], idle_quiet=0.3)
+        self.render.ok = "error"                              # passing: tried again later
+        path = self.shader("up.fs")
+        self.assertEqual(t.upload(path), "making")
+        self.assertTrue(until(lambda: disk_key(path) in t._retry, 5))
+        with t._lock:
+            self.assertNotIn(disk_key(path), t._beside)
+        self.render.ok = "ok"
+        now[0] += thumbs_mod.RETRY_WAITS[0] + 1
+        t.token(path)                                         # a later listing asks for it again
+        self.after("looks")
+        self.assertEqual(len(self.render.calls), 1, "its retry waits for the quiet screen")
+        self.shows = False
+        self.assertTrue(until(lambda: t.token(path) is not None, 5))
+
+    def test_on_a_listed_board_an_upload_during_a_transition_starts_after_it(self):
+        self.busy = True
+        t = self.beside()
+        path = self.shader("up.fs")
+        self.assertEqual(t.upload(path), "making", "it comes as soon as the transition ends")
+        self.after("busy_looks", 4)
+        self.assertEqual(self.render.calls, [])
+        self.busy = False
+        self.assertTrue(until(lambda: t.token(path) is not None, 5))
+
+    def test_the_idle_switch_keeps_an_upload_waiting_for_the_quiet_screen(self):
+        beside = thumbs_mod.upload_beside_play("pi4", {"NXLX_SHADER_THUMBS": "idle"}, cpus=4)
+        t = self.beside(beside_play=beside, idle_quiet=0.3)
+        path = self.shader("up.fs")
+        self.assertEqual(t.upload(path), "pending")
+        self.after("looks")
+        self.assertEqual(self.render.calls, [], "the old rule: not while something plays")
+        self.shows = False
+        self.assertTrue(until(lambda: t.token(path) is not None, 5))
+
     def test_the_question_counts_a_silent_or_absent_player_as_showing(self):
         from mctl.player import Ipc
         import socket as socket_mod
@@ -966,6 +1173,56 @@ class RouteTest(ServerBase):
         self.assertTrue(until(lambda: self.keys()["good.fs"] is not None, 5))
         st, body, _ = self.call("GET", "/api/shaders", token=self.full)
         self.assertNotIn("thumb_failed", [s for s in body["shaders"] if s["id"] == "good.fs"][0])
+
+    def test_on_a_listed_board_an_upload_while_something_plays_says_making_and_comes(self):
+        self.shows = True
+        self.api.thumbs.beside_play = True
+        body = self.upload("glow.fs")
+        self.assertEqual(body["uploaded"]["thumb"], "making")
+        self.assertNotIn("thumb_when", body["uploaded"])
+        self.assertTrue(until(lambda: self.keys()["glow.fs"] is not None, 5), "made while the screen shows something")
+        self.api.thumbs.memory = lambda: thumbs_mod.SHADER_MEMORY_FLOOR - 1
+        body = self.upload("low.fs", CLOCK)
+        self.assertEqual(body["uploaded"]["thumb"], "pending")
+        self.assertNotIn("thumb_when", body["uploaded"], "it waits for memory, not for the screen")
+
+    def test_on_a_listed_board_a_usb_copy_keeps_the_quiet_screen_rule(self):
+        """A copy from a USB drive goes through Api.upload too, but only the panel's upload gets the pass."""
+        self.shows = True
+        self.api.thumbs.beside_play = True
+        # the copy says it is one: the USB route calls Api.upload with usb=True
+        stick = os.path.join(self.tmp, "usb")
+        os.makedirs(os.path.join(stick, "STICK"))
+        with open(os.path.join(stick, "STICK", "show.mp4"), "w") as f:
+            f.write("clip")
+        self.api.usb_root = stick
+        seen = []
+        self.api.upload = lambda *a, **kw: seen.append(kw) or {"name": "show.mp4", "size": 4, "uploaded": {}}
+        st, body, _ = self.call("POST", "/api/media/import", {"usb": "STICK/show.mp4"}, token=self.full)
+        self.assertEqual(st, 200, body)
+        self.assertTrue(until(lambda: seen, 5))
+        self.assertIs(seen[0].get("usb"), True, seen)
+        del self.api.upload
+
+        def store(name, text, usb):                           # what Api.upload then says of a stored shader
+            path = os.path.join(self.tmp, name)
+            with open(path, "w") as f:
+                f.write(text)
+            return self.api._uploaded(name, len(text), path, usb=usb)
+        copied = store("copied.fs", CLOCK, True)
+        self.assertEqual(copied.get("thumb"), "pending", copied)
+        self.assertEqual(copied.get("thumb_when"), "not playing")
+        panel = store("sent.fs", INPUTS, False)
+        self.assertEqual(panel.get("thumb"), "making", panel)
+        self.assertNotIn("thumb_when", panel)
+        self.assertTrue(until(lambda: len(self.render.calls) == 1, 5), "the panel's upload is drawn beside playback")
+        self.assertIn("level", self.render.programs[0], "and it is the panel's, not the copy")
+        with self.api.thumbs._lock:
+            keys = {k for _p, k in self.api.thumbs._queue}
+            self.assertFalse(keys & self.api.thumbs._beside, "the copy has no pass")
+        self.assertEqual(len(self.render.calls), 1)
+        self.shows = False
+        self.assertTrue(until(lambda: len(self.render.calls) == 2, 5), "the copy comes on a quiet screen")
 
     def test_with_the_opt_in_the_upload_does_not_say_when(self):
         self.shows = True

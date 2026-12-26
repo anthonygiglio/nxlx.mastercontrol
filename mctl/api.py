@@ -1661,10 +1661,11 @@ class Api:
             raise bad("%s holds %s files" % (mediadrive.TITLES[folder], ", ".join(mediadrive.EXTENSIONS[folder])))
         return folder
 
-    def upload(self, name, length, read, replace=False, check=None, clock=time.monotonic, folder=None):
+    def upload(self, name, length, read, replace=False, check=None, clock=time.monotonic, folder=None, usb=False):
         """Store a file from a stream. `read(n)` returns up to n bytes (b'' at the end); `check()` is
         called between chunks and may raise ApiError to abandon the upload (device revoked). On a media drive the
-        file goes into `folder` (loops, movies, stills, logos or shaders), or the one its type belongs in."""
+        file goes into `folder` (loops, movies, stills, logos or shaders), or the one its type belongs in. `usb` is a
+        copy from a USB drive: an uploaded shader's picture beside playback (D181) is for the panel's upload only."""
         where, media_drive = self._media_now()
         layout = self.is_drive_root(where)
         if not valid_name(name):
@@ -1768,7 +1769,7 @@ class Api:
                     pass
             self._upload_lock.release()
         # The file is stored and named, and the lock is free: only now is it looked at (D180)
-        return {"name": stored, "size": length, "uploaded": self._uploaded(stored, length, final)}
+        return {"name": stored, "size": length, "uploaded": self._uploaded(stored, length, final, usb=usb)}
 
     @staticmethod
     def _upload_kind(name):
@@ -1787,14 +1788,14 @@ class Api:
         except Exception:
             return None
 
-    def _uploaded(self, name, size, path):
+    def _uploaded(self, name, size, path, usb=False):
         """What an upload's answer says of the file (D180): {name, size, kind} and, for a clip on a node that checks
         clips, {verdict, notes, info}. Never raises: the file is stored whatever the look finds."""
         out = {"name": name, "size": size, "kind": self._upload_kind(name)}
         if self.thumbs is not None and out["kind"] in ("clip", "still", "shader") and not os.path.islink(path):
             # its picture at the front of the queue (D166, D181): a clip's during playback, between transitions
             from .shaders import upload_thumb
-            out.update(upload_thumb(self.thumbs, os.path.realpath(path)))
+            out.update(upload_thumb(self.thumbs, os.path.realpath(path), beside=not usb))
         if out["kind"] != "clip" or self.clipcheck is None:
             return out
         try:
@@ -2057,7 +2058,7 @@ class Api:
 
         def run():
             try:
-                result = self.upload(name, size, read, replace=replace, check=check)
+                result = self.upload(name, size, read, replace=replace, check=check, usb=True)
                 job.update(active=False, result=result)
             except ApiError as e:
                 job.update(active=False, error=e.message)
