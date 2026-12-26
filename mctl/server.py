@@ -1244,8 +1244,8 @@ def build(env=None, player=None):
                                    showing=lambda: not api.screen_quiet_for_pictures(), always=thumbs_mod.shader_always(env),
                                    beside_play=thumbs_mod.upload_beside_play(board["kind"], env))
     # A shader's picture is made only while the screen shows nothing (D181), unless NXLX_SHADER_THUMBS=always; an
-    # uploaded shader's is made at once beside playback on a Pi 4, a Pi 5 or an x86 node with 4 processors or more
-    # (measured on a Pi 4), unless NXLX_SHADER_THUMBS=idle. Every shader of the library is asked for now, so the
+    # uploaded shader's (the panel's upload, not a USB copy) is made at once beside playback on a Pi 4 with 4
+    # processors or more, the one board measured, unless NXLX_SHADER_THUMBS=idle. Every shader of the library is asked for now, so the
     # bundled ones come at the first quiet moments after the start
     def queue_shader_thumbs():
         try:

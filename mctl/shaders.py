@@ -1248,20 +1248,21 @@ def render_size(screen, height):
     return w, h
 
 
-def upload_thumb(thumbs, path):
+def upload_thumb(thumbs, path, beside=True):
     """What an upload's answer says of its picture (D181): {"thumb": "made" | "making"} or, for a shader while the
-    screen shows something on a board where an upload's picture waits for that (not `beside_play`, not `always`),
-    {"thumb": "pending", "thumb_when": "not playing"}; a plain "pending" where only memory holds it; {} when no
-    picture is made of it."""
+    screen shows something where an upload's picture waits for that (not a panel upload on a `beside_play` board,
+    not `always`), {"thumb": "pending", "thumb_when": "not playing"}; a plain "pending" where only memory holds it;
+    {} when no picture is made of it. `beside` is False for a USB copy: it keeps the quiet-screen rule."""
     try:
-        state = thumbs.upload(path)
+        state = thumbs.upload(path, beside=beside)
     except Exception as e:                  # the file is stored whatever happens to its picture
         print("nxlx-web: an upload's picture: %s" % e)
         return {}
     if state is None:
         return {}
     out = {"thumb": state}
-    if state == "pending" and not getattr(thumbs, "beside_play", False) and not getattr(thumbs, "always", False):
+    beside_here = beside and getattr(thumbs, "beside_play", False)
+    if state == "pending" and not beside_here and not getattr(thumbs, "always", False):
         out["thumb_when"] = "not playing"
     return out
 

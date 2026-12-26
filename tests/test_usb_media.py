@@ -251,11 +251,11 @@ class UsbImportTest(ServerBase):
         gate = threading.Event()
         real = self.api.upload
 
-        def slow_upload(name, length, read, replace=False, check=None):
+        def slow_upload(name, length, read, replace=False, check=None, usb=False):
             def slow_read(n):
                 gate.wait(5)
                 return read(min(n, 4096))
-            return real(name, length, slow_read, replace=replace, check=check)
+            return real(name, length, slow_read, replace=replace, check=check, usb=usb)
         self.api.upload = slow_upload
         self.call("POST", "/api/media/import", {"usb": "SHOW/film.mp4"}, token=self.full)
         self.call("POST", "/api/media/import/cancel", {}, token=self.full)
