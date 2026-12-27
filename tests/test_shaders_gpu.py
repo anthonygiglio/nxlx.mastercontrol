@@ -248,6 +248,21 @@ class GpuCase:
             self.near(rows[2][2], (2, 252, 64))                    # top left: (0, 1)
             self.near(rows[H // 2][W // 2], (128, 128, 64))
 
+    def test_pasted_code_draws(self):
+        """Shadertoy code and bare ISF code (D183) through the paste: the right way up, opaque where the code leaves alpha at
+        0, and with every mapped name and a corrected global taken by the GPU."""
+        from tests.test_shaderpaste import BARE, FULL, PLACE, URL, WHO, toy
+        for name, code in (("place", PLACE), ("bare", BARE)):
+            self.engine.paste({"name": name, "code": code, "source": URL, "credit": WHO})
+            self.show(name + ".fs")
+            rows = self.shot()
+            self.near(rows[H - 3][2], (2, 3, 64))                  # bottom left: (0, 0)
+            self.near(rows[2][W - 3], (253, 252, 64))              # top right: (1, 1)
+            self.near(rows[2][2], (2, 252, 64))                    # top left: (0, 1)
+        for name, code in (("full", FULL), ("global", toy("o.x = t;", "float t = iTime;"))):
+            self.engine.paste({"name": name, "code": code, "source": URL, "credit": WHO})
+            self.show(name + ".fs")
+
     def test_time_runs_in_seconds_with_high_precision(self):
         """TIME is far above what a 16-bit float holds here (the offset is 100000 s): with medium precision the
         picture was black in CI. Its speed is checked against the wall clock, loosely (the runner may be busy)."""
