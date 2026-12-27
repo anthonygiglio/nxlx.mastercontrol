@@ -154,11 +154,18 @@ async function check(o) {
     assert(first.add[1] < first.list[1] && first.refresh[1] === first.add[1], 'Add and Refresh are on one line above the list');
     assert.deepStrictEqual(await page.evaluate(tooWide), [], 'the Library at 390 is not wider than the window');
 
-    // -- the kinds switch the list and nothing above it moves; Inputs keeps the room of Add --
+    // -- the kinds switch the list and nothing above it moves; Inputs keeps the room of Add; under Shaders Paste code
+    //    stands in the right part of Add's room (D184), so there Add is narrower and Refresh stays where it is --
     for (const [k, word] of [['stills', 'Add stills'], ['inputs', null], ['shaders', 'Add shaders'], ['clips', 'Add clips']]) {
       await kind(k);
       assert.strictEqual(await page.getAttribute('#nxlibkinds button[data-k="' + k + '"]', 'aria-pressed'), 'true');
       const now = await page.evaluate(libPlaces);
+      assert.strictEqual(await page.isVisible('#nxlibpaste'), k === 'shaders', 'Paste code is there under Shaders only');
+      if (k === 'shaders') {
+        const w = now.add[2];
+        assert(w >= 88 && w < first.add[2], 'Add shares its room with Paste code: ' + w);
+        now.add[2] = first.add[2];
+      }
       assert.deepStrictEqual([now.place, now.status, now.store, now.kinds, now.add, now.refresh, now.msg, now.list], [first.place, first.status, first.store, first.kinds, first.add, first.refresh, first.msg, first.list], k + ' moves nothing above the list');
       if (word) assert.strictEqual(await page.textContent('#nxlibadd'), word);
       else assert.strictEqual(await page.evaluate(() => getComputedStyle(document.getElementById('nxlibadd')).visibility), 'hidden', 'Inputs adds nothing, and keeps its room');

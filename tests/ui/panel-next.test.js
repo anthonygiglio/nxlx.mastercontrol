@@ -24,6 +24,7 @@ const CHECKS = [
   ['next-setup-advanced', 'new panel Setup, Advanced: Output and effects, Audio and tempo, Shaders and Auto, the questions, the roles, every width'],
   ['next-setup-advanced-2', 'new panel Setup, Advanced: Inputs, Controllers and This node, the questions, the roles, every width'],
   ['next-shader-upload', 'new panel shader uploads (D177): the note of what is taken, each file\'s result, a corrected and a refused one, both places, two widths'],
+  ['next-shader-paste', 'new panel Paste code (D183, D184): the button by role, the form, refusals at their field, Replace, the notes, the Non-commercial mark, three widths'],
   ['next-clip-verdict', 'new panel clip uploads (D180): the note of what is taken, how each clip will play, mixed verdicts, a real clip, two widths'],
   ['next-setup-advanced-3', 'new panel Setup, Advanced: Mapping and graphics, Other nodes, the questions, the roles, every width'],
   ['next-setup-gaps', 'new panel Setup keeps no empty room (D182): every page at every width and its popups, options directly under their choice, the focus kept in place only in view'],

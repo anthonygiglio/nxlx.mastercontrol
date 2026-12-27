@@ -236,7 +236,7 @@ class NextFilesTest(unittest.TestCase):
         lib = text[text.index('id="nx-library"'):text.index('id="nx-control"')]
         self.assertEqual(re.findall(r'data-k="(\w+)"[^>]*>([^<]+)<', lib), [("clips", "Clips"), ("stills", "Stills"), ("inputs", "Inputs"), ("shaders", "Shaders")])
         # where the files are first, then the kinds, then Add and Refresh, then the line kept for what Add says, then the list
-        order = [lib.index('id="%s"' % part) for part in ("nxstore", "nxlibkinds", "nxlibadd", "nxlibrefresh", "nxlibmsg", "nxliblist")]
+        order = [lib.index('id="%s"' % part) for part in ("nxstore", "nxlibkinds", "nxlibadd", "nxlibpaste", "nxlibrefresh", "nxlibmsg", "nxliblist")]
         self.assertEqual(order, sorted(order))
         self.assertRegex(lib, r'<input type="file" id="nxlibfile" multiple hidden ')
         self.assertNotIn("data-classic", lib)
@@ -254,8 +254,9 @@ class NextFilesTest(unittest.TestCase):
         # (and the name a mapping is saved as, and another node's fingerprint typed back as read on that node, D172: the
         # check is the person's reading, so it is never filled in from the node's answer)
         # (and on Connect, D174: the device's name and a recovery code, which only the person has)
+        # (and of pasted shader code, D184: its name, its address and its author)
         self.assertEqual(re.findall(r'<input type="text"[^>]* id="(\w+)"', text), ["nxdevname", "nxshname", "nxstpreset", "nxnetssid", "nxnetaddr", "nxnetgw", "nxnetdns", "nxintext",
-                                                                                 "nxmpname", "nxotprint", "nxotallowprint", "nxitemname",
+                                                                                 "nxmpname", "nxotprint", "nxotallowprint", "nxitemname", "nxspname", "nxspsource", "nxspcredit",
                                                                                  "nxscpreset", "nxsclabel", "nxpjname", "nxpjhost", "nxpjport", "nxpsname", "nxgpname",
                                                                                  "nxreccode"])
         self.assertEqual(re.findall(r'<input type="password"[^>]* id="(\w+)"', text), ["nxnetpass", "nxpjpw"])
@@ -288,6 +289,33 @@ class NextFilesTest(unittest.TestCase):
         self.assertEqual(ends("stills"), set(mediadrive.IMAGE_EXTENSIONS))
         self.assertEqual(ends("clips"), set(mediadrive.VIDEO_EXTENSIONS + mediadrive.AUDIO_EXTENSIONS))
         self.assertEqual(ends("shaders"), {".fs"})
+
+    def test_paste_code_takes_what_the_node_takes_and_offers_its_licences(self):
+        from mctl import shaderpaste
+        text, js = read("next.html"), read("next.js")
+        self.assertRegex(text, r'id="nxlibpaste"[^>]* hidden>Paste code</button>')
+        sheet = text[text.index('id="nxsppaste"'):text.index('id="nxfxsheet"')]
+        self.assertRegex(sheet, r'^id="nxsppaste" role="dialog" aria-modal="true" aria-labelledby="nxsphead" hidden>')
+        order = [sheet.index('id="%s"' % part) for part in ("nxspcancel", "nxspadd", "nxspmsg", "nxspname", "nxspask", "nxspcode", "nxspsource", "nxspcredit", "nxsplicence")]
+        self.assertEqual(order, sorted(order), "Cancel and Add at the top, Name and Code first")
+        self.assertEqual(re.findall(r'<option value="([a-z0-9-]+)"(?: selected)?>', sheet), list(shaderpaste.LICENCES))
+        self.assertEqual(re.findall(r'<option value="([a-z0-9-]+)" selected>', sheet), ["none"])
+        for field in ("nxspsource", "nxspcredit"):
+            self.assertRegex(sheet, r'id="%s" maxlength="%d"' % (field, shaderpaste.MAX_FIELD))
+            self.assertRegex(sheet, r'id="%sm"[^>]*>[^<]*Needed for Shadertoy code only<' % field)
+        # the words of the node that the panel goes by: the field a 400 starts with, and the two kinds of 409
+        with open(shaderpaste.__file__, encoding="utf-8") as f:
+            node = f.read()
+        for word in ("Source is missing", "Credit is missing", "Licence must be"):
+            self.assertIn('"%s' % word, node)
+        with open(os.path.join(os.path.dirname(shaderpaste.__file__), "shaders.py"), encoding="utf-8") as f:
+            node = f.read()
+        for word in ('"Name is missing', '"a shader with that name already exists"', "is the name of a bundled shader"):
+            self.assertIn(word, node)
+        part = js[js.index("// ---- Library: Paste code"):js.index("// ---- Library: an opened item")]
+        for word in ("(Name|Source|Credit|Licence)", "/already exists/", "/name of a bundled shader/"):
+            self.assertIn(word, part)
+        self.assertNotRegex(part, r"\b(confirm|alert|prompt)\(")
 
     def test_control_has_what_needs_attention_the_presets_and_the_projectors(self):
         text = read("next.html")

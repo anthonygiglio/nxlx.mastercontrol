@@ -1620,6 +1620,16 @@ class VibesTest(Base):
             self.vibes.start()
         self.assertEqual(c.exception.status, 409)
 
+    def test_a_non_commercial_shader_is_taken_like_any_other(self):
+        """D184: the mark informs and filters nothing. Put in, a marked shader is picked and played."""
+        self.engine.paste({"name": "marked", "code": GOOD, "licence": "cc-by-nc-sa"})
+        self.assertEqual([x["licence"] for x in self.engine.library() if x["id"] == "marked.fs"], ["non-commercial"])
+        for sid in self.engine.vibes_ids():
+            if sid != "nxlx-aurora.fs":
+                self.engine.api_set({"action": "vibes", "id": sid, "on": False}, None, "t")
+        self.engine.api_set({"action": "vibes", "id": "marked.fs", "on": True}, None, "t")
+        self.assertEqual(set(self.run_rounds(4)), {"nxlx-aurora.fs", "marked.fs"})
+
     def test_a_performance_shader_is_out_of_the_rotation_until_it_is_put_in(self):
         """The strong, rhythmic ones are for playing by hand: a room's one-tap ambience never shows one unless somebody
         chose it. They are kept in "included", apart from "disabled", so a settings file from before stays valid."""

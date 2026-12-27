@@ -324,6 +324,7 @@ async function check(o) {
       await pg.click('#nxtab-library');
       await pause(800);
       assert.deepStrictEqual(await shown('#nxlibkinds button')(pg), ['clips', 'stills', 'inputs'], 'the Library has no Shaders');
+      assert.strictEqual(await pg.isVisible('#nxlibpaste'), false, 'and no Paste code');
       for (const k of ['stills', 'inputs', 'clips']) { await pg.click('#nxlibkinds [data-k="' + k + '"]'); await pause(200); }
       for (const [w, h] of SIZES) {
         await pg.setViewportSize({ width: w, height: h });
