@@ -31,7 +31,7 @@
 //   POST /api/media/info {name}          what the node says of a clip or a still, when it is opened
 //   POST /api/play {file | ndi | capture}, POST /api/shaders/play {id}    Play now in the Library
 //   POST /api/media/upload?name=         Add, for clips and stills (the server's own route; the file is the body)
-//   POST /api/shaders {action: upload | delete}    Add, and Delete of an added shader
+//   POST /api/shaders {action: upload | paste | delete}    Add, Paste code, and Delete of an added shader
 //   POST /api/media/rename {name, new}, POST /api/media/delete {name}    Rename and Delete of a clip or a still
 //   GET  /api/effects, /api/effects/chain, /api/strobe    FX, every two seconds while it is in view (the chain and the
 //                                        Strobe for an Operator and an Owner)
@@ -867,7 +867,7 @@
     sheet.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { e.stopPropagation(); close(); return; }
       if (e.key !== 'Tab') return;
-      var f = Array.prototype.filter.call(sheet.querySelectorAll('button, a[href], select, input'), function (x) { return !x.disabled && x.getClientRects().length > 0; });
+      var f = Array.prototype.filter.call(sheet.querySelectorAll('button, a[href], select, input, textarea'), function (x) { return !x.disabled && x.getClientRects().length > 0; });
       if (!f.length) return;
       var a = document.activeElement, first = f[0], last = f[f.length - 1];
       if (e.shiftKey ? (a === first || !sheet.contains(a)) : (a === last || !sheet.contains(a))) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
@@ -3105,6 +3105,8 @@
     if (x.kind === 'ndi') return !!pl.ndi && pl.ndi_id === x.id;
     return !!pl.capture && (pl.capture === x.id || pl.capture.device === x.id);
   }
+  // A shader whose file names a non-commercial licence (D183): the mark informs, and stops nothing, Auto included (D184)
+  function nonCom(x) { return x.kind === 'shaders' && !!x.raw && x.raw.licence === 'non-commercial'; }
   function storeLine() {
     var m = L.media, d = m && m.ok ? m.data : null, md = (d && d.media_drive) || {};
     if (!m) return ['Storage', 'Reading...', ''];
@@ -3121,6 +3123,8 @@
     add.classList.toggle('nx-off', k === 'inputs');     // (Inputs adds nothing: its room is kept, so Refresh stays where it is)
     add.disabled = L.adding || k === 'inputs';
     setText(add, L.adding ? 'Adding...' : ADD_WORDS[k]);
+    $('nxlibpaste').hidden = !mayAssign() || k !== 'shaders';     // (Refresh keeps its width, so it does not move)
+    $('nxlibpaste').disabled = L.adding;
     libWords();
     var sl = storeLine();
     setText($('nxstorename'), sl[0]);
@@ -3128,7 +3132,7 @@
     $('nxstoreline').title = sl[1];
     $('nxstoreline').className = 'nx-m' + (sl[2] ? ' ' + sl[2] : '');
     var rows = libRows(k), list = $('nxliblist');
-    var key = JSON.stringify([k, rows.map(function (x) { return [x.key, x.name, x.meta, x.note, x.off, !x.note && libPlaying(x, pl), x.raw && x.raw.thumb]; })]);
+    var key = JSON.stringify([k, rows.map(function (x) { return [x.key, x.name, x.meta, x.note, x.off, !x.note && libPlaying(x, pl), x.raw && x.raw.thumb, nonCom(x)]; })]);
     if (list.getAttribute('data-key') === key) return;
     var at = document.activeElement, focused = at && at.parentNode === list ? at.getAttribute('data-key') : null;
     list.setAttribute('data-key', key);
@@ -3137,9 +3141,10 @@
       if (x.note) { var line = el('div', 'nx-row'); line.appendChild(words([[''], [x.note]])); list.appendChild(line); return; }
       var on = libPlaying(x, pl);
       var ndi = x.kind === 'ndi';
-      var row = el('button', 'nx-row' + (ndi ? ' nx-ndi' : ''), null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (on ? ', playing' : '') + '. Open.' });
+      var row = el('button', 'nx-row' + (ndi ? ' nx-ndi' : ''), null, { type: 'button', 'data-key': x.key, 'aria-controls': 'nxitem', 'aria-label': x.name + ', ' + x.meta + (nonCom(x) ? ', Non-commercial' : '') + (on ? ', playing' : '') + '. Open.' });
       if (x.kind === 'clips' || x.kind === 'stills' || x.kind === 'shaders') row.appendChild(picBox(x.id, x.raw && x.raw.thumb, x.kind === 'shaders'));
-      row.appendChild(words([[ndi ? ndiSplit(x.name)[0] : x.name, '', ndi ? x.name : ''], [x.meta, 'nx-m']]));
+      var said = row.appendChild(words([[ndi ? ndiSplit(x.name)[0] : x.name, '', ndi ? x.name : ''], [x.meta, 'nx-m']]));
+      if (nonCom(x)) said.appendChild(el('span', 'nx-chip nx-nc', 'Non-commercial'));
       row.appendChild(on ? el('span', 'nx-chip nx-live', 'Live') : el('span', 'nx-chev', 'Open'));
       row.addEventListener('click', function () { itemOpen(x, row); });
       list.appendChild(row);
@@ -3263,6 +3268,134 @@
     });
   }
 
+  // ---- Library: Paste code (D183, D184) ----------------------------------------------------------
+  // Shader code as text, over the whole panel from the top: POST /api/shaders {action: paste}. What the code is (ISF or
+  // Shadertoy), and so whether Source and Credit are needed, is the node's to say: both are always shown, and a refusal
+  // stands at the field it names, with everything typed kept. A name in use is asked about in the place of the name.
+  var SP_FIELDS = ['name', 'code', 'source', 'credit', 'licence'], SP_HINT = {};
+  var SP = null;                            // the open form: {busy, asking, askedAt}
+  SP_FIELDS.forEach(function (f) { SP_HINT[f] = $('nxsp' + f + 'm').textContent; });
+  function stopped(t) { t = sentence(t); return /[.!?]$/.test(t) ? t : t + '.'; }
+  function spField(f, why) {                // the line under a field: what the node refused of it, or what it takes
+    var line = $('nxsp' + f + 'm');
+    setText(line, why ? stopped(why) : SP_HINT[f]);
+    line.classList.toggle('nx-err', !!why);
+    if (why) $('nxsp' + f).setAttribute('aria-invalid', 'true'); else $('nxsp' + f).removeAttribute('aria-invalid');
+  }
+  function spSay(text, isErr) { putLine($('nxspmsg'), 'nx-padmsg', isErr ? stopped(text) : String(text || ''), isErr, {}); }
+  function drawPaste() {
+    if (!SP) return;
+    $('nxspnamerow').hidden = SP.asking;
+    $('nxspask').hidden = !SP.asking;
+    $('nxspcancel').disabled = $('nxspreplace').disabled = $('nxsprename').disabled = SP.busy;
+    $('nxspadd').disabled = SP.busy || SP.asking;
+    setText($('nxspadd'), SP.busy ? 'Adding...' : 'Add');
+    SP_FIELDS.forEach(function (f) { $('nxsp' + f).disabled = SP.busy; });
+  }
+  function spOpen() {
+    if (SP || L.adding || L.item || P.sheet || L.kind !== 'shaders' || !mayAssign()) return;
+    SP = { busy: false, asking: false, askedAt: 0 };
+    SP_FIELDS.forEach(function (f) { $('nxsp' + f).value = f === 'licence' ? 'none' : ''; spField(f, ''); });
+    spSay('');
+    drawPaste();
+    $('nxsppaste').hidden = false;
+    guard($('nxsppaste'));
+    $('nxspcancel').focus({ preventScroll: true });
+  }
+  function spClose() {
+    if (!SP || SP.busy) return;             // a request on its way is not left: its answer is drawn
+    SP = null;
+    $('nxsppaste').hidden = true;
+    $('nxspcode').value = '';
+    drawLib();
+    var b = $('nxlibpaste');
+    (!b.disabled && b.getClientRects().length ? b : $('nxlibkinds').querySelector('[aria-pressed="true"]')).focus({ preventScroll: true });
+  }
+  // The field a refusal is about: the node's message starts with the field's name (400), or is of the code (any other
+  // 400, and 422). '' is no field's: the line at the top says it.
+  function spWhere(status, why) {
+    var m = status === 400 ? /^(Name|Source|Credit|Licence)\b/.exec(why) : null;
+    if (m) return m[1].toLowerCase();
+    if (status === 409 && /name of a bundled shader/.test(why)) return 'name';
+    return status === 400 || status === 422 ? 'code' : '';
+  }
+  function spRefused(f, why) {
+    spField(f, why);
+    var line = $('nxsp' + f + 'm');
+    // (what was refused of the code is read, not typed at: the cursor stays on Add, so no keyboard covers the words)
+    if (f === 'code') $('nxspadd').focus({ preventScroll: true }); else $('nxsp' + f).focus({ preventScroll: true });
+    line.scrollIntoView({ block: 'nearest' });
+    if (f !== 'code') $('nxsp' + f).scrollIntoView({ block: 'nearest' });
+  }
+  function spSend(replace) {
+    var f = SP;
+    if (!f || f.busy) return;
+    var name = $('nxspname').value.trim(), code = $('nxspcode').value, body = { action: 'paste', name: name, code: code };
+    ['source', 'credit', 'licence'].forEach(function (k) { var v = $('nxsp' + k).value.trim(); if (v) body[k] = v; });
+    if (replace) body.replace = true;
+    f.asking = false;
+    spSay('');
+    SP_FIELDS.forEach(function (k) { spField(k, ''); });
+    var lim = L.shaders && L.shaders.ok && L.shaders.data.limits ? L.shaders.data.limits.bytes : 0;
+    if (lim && new Blob([code]).size > lim) { drawPaste(); return spRefused('code', 'larger than ' + Math.round(lim / 1024) + ' KB'); }
+    f.busy = true;
+    drawPaste();
+    var slow = setTimeout(function () { spSay(WAITING); }, 1500);
+    api('POST', '/api/shaders', body, SET_POST_MS).then(function (r) {
+      clearTimeout(slow);
+      f.busy = false;
+      if (r.ok) { spDone(name, r.data); return; }
+      var why = String(r.data.error || 'refused (' + r.status + ')'), file = /\.fs$/.test(name) ? name : name + '.fs';
+      if (why.indexOf(file + ': ') === 0) why = why.slice(file.length + 2);
+      spSay('');
+      if (r.status === 409 && /already exists/.test(why)) {
+        f.asking = true;
+        f.askedAt = Date.now();
+        var what = 'Replace ' + name.replace(/\.fs$/, '') + '?';
+        setText($('nxspaskwhat'), what);
+        $('nxspaskwhat').title = what;
+        spField('name', why);
+        drawPaste();
+        $('nxsprename').focus({ preventScroll: true });
+        $('nxspask').scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      drawPaste();
+      var at = spWhere(r.status, why);
+      if (at) { spRefused(at, why); return; }
+      spSay(why, true);
+      $('nxspadd').focus({ preventScroll: true });
+    });
+  }
+  // Added: the form closes, and the line under Add says it as an upload's answer (D177) with the node's first note; more
+  // notes are read one after another with a tap on the line, as the results of several files are.
+  function spDone(name, d) {
+    var up = d.uploaded || {}, notes = d.pasted && Array.isArray(d.pasted.notes) ? d.pasted.notes.map(String) : [];
+    var first = isfResult(up.name || name, up)[0], all = [first].concat(notes).join(' ');
+    var w = isfWords([[[first].concat(notes.slice(0, 1)).join(' ') + (notes.length > 1 ? ' Tap here to read more.' : ''), false]]);
+    notes.slice(1).forEach(function (n) { w.list.push(n); w.bad.push(false); });
+    L.said = w;
+    spClose();
+    libWords();
+    say(all);
+    libLoad();
+    if (up.thumb === 'making' && typeof up.name === 'string') picLook([{ shader: true, name: up.name }]);
+  }
+  $('nxlibpaste').addEventListener('click', spOpen);
+  $('nxspcancel').addEventListener('click', spClose);
+  sheetKeys($('nxsppaste'), spClose);
+  $('nxspadd').addEventListener('click', function () { if (SP && !SP.asking) spSend(false); });
+  $('nxspreplace').addEventListener('click', function () { if (SP && SP.asking && Date.now() - SP.askedAt >= ASK_GUARD_MS) spSend(true); });
+  $('nxsprename').addEventListener('click', function () {
+    if (!SP || SP.busy) return;
+    SP.asking = false;
+    spField('name', '');
+    drawPaste();
+    $('nxspname').focus();
+    $('nxspname').select();
+  });
+  SP_FIELDS.forEach(function (f) { $('nxsp' + f).addEventListener('input', function () { spField(f, ''); }); });
+
   // ---- Library: an opened item ---------------------------------------------------------------
   function itemSay(text, isErr) {
     putLine($('nxitemmsg'), 'nx-padmsg', isErr ? sentence(text) : String(text || ''), isErr, {});
@@ -3280,7 +3413,9 @@
     });
     return out;
   }
-  function itemFacts(it) {                 // [[name, value, class]] of what the node says of the item
+  // an address from a shader's file, to open: http and https only, or '' (then it is shown as text)
+  function webAddress(t) { try { var u = new URL(String(t)); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch (e) { return ''; } }
+  function itemFacts(it) {                 // [[name, value, class, address to open]] of what the node says of the item
     var x = it.x, r = x.raw || {}, out = [], pads = padsHolding(x);
     if (isFile(x)) {
       out.push(['File', x.label]);
@@ -3304,6 +3439,10 @@
       if (Array.isArray(r.categories) && r.categories.length) out.push(['Kind', r.categories.join(', ')]);
       if (Array.isArray(r.presets) && r.presets.length) out.push(['Presets', r.presets.join(', ')]);
       if (r.credit) out.push(['Credit', String(r.credit)]);
+      var lic = String(r.licence_text || '');
+      if (nonCom(x) && !/non-?commercial/i.test(lic)) lic = 'Non-commercial' + (lic ? ' · ' + lic : '');
+      if (lic) out.push(['Licence', lic]);
+      if (r.source_url) out.push(['Source', String(r.source_url), '', webAddress(r.source_url)]);
       out.push(['File', x.id]);
     } else if (x.kind === 'ndi') {
       if (r.from) out.push(['From', String(r.from)]);
@@ -3389,7 +3528,8 @@
       facts.forEach(function (f) {
         var row = el('div', 'nx-row nx-fact');
         row.appendChild(el('span', 'nx-fk', f[0]));
-        row.appendChild(el('span', 'nx-fv' + (f[2] ? ' ' + f[2] : ''), f[1]));
+        row.appendChild(f[3] ? el('a', 'nx-fv nx-fa', f[1], { href: f[3], target: '_blank', rel: 'noopener noreferrer', referrerpolicy: 'no-referrer' })
+          : el('span', 'nx-fv' + (f[2] ? ' ' + f[2] : ''), f[1]));
         box.appendChild(row);
       });
     }
@@ -7711,7 +7851,7 @@
   // the key (a save on its way) keeps its step. Whenever popups open or close, by any route and any number at once,
   // and on loading the page, the steps are made to match what is open (hsync), so the key never has a step that
   // does nothing.
-  var SHEET_CLOSE = { nxnodes: 'nxnodesclose', nxpadsheet: 'nxpadcancel', nxitem: 'nxitemclose', nxfxsheet: 'nxfxclose', nxstrobesheet: 'nxstrobeclose', nxshsound: 'nxshsoundclose',
+  var SHEET_CLOSE = { nxnodes: 'nxnodesclose', nxpadsheet: 'nxpadcancel', nxitem: 'nxitemclose', nxsppaste: 'nxspcancel', nxfxsheet: 'nxfxclose', nxstrobesheet: 'nxstrobeclose', nxshsound: 'nxshsoundclose',
     nxscsheet: 'nxsccancel', nxpjctl: 'nxpjctlclose', nxpjform: 'nxpjcancel', nxpjnames: 'nxpjnamescancel', nxpsform: 'nxpscancel', nxgpform: 'nxgpcancel', nxlocked: 'nxlockedclose',
     nxasksheet: 'nxasklater' };
   var H = { skip: 0, then: [], restore: null, order: [], gen: 0 };

@@ -977,6 +977,21 @@ Setup:
   same, "NAME added. The node could not read it as a clip." (the file is kept), or "NAME added. Not checked yet; open it
   to see how it plays." when the node could not look within about two seconds (its Info looks when it is opened). A
   still or a sound says "NAME added." only. The notes are the same sentences as Note on the clip's Info.
+- **Paste code** (`#nxlibpaste`, D184; under Shaders only, beside Add; Operator and up, as Add): shader code as text. It
+  shares the room of Add; Refresh keeps its place and 96 px under every kind. The form (`#nxsppaste`, a dialog over the
+  whole panel from the top; Cancel and Add in its head; Escape and the back key close it, but not while a request is on
+  its way) has Name, Code (a monospace box that takes the room left, 240 px at least), Source, Credit and Licence (a menu
+  of the node's values, "None / not stated" first chosen). Under each field a line says what it takes, and in its place
+  what the node refused: a 400 at the field its message starts with, any other 400 and a 422 under Code, a bundled
+  shader's name under Name; anything else on the line under the head (`#nxspmsg`). The form stays open with everything
+  typed. The panel does not say what the code is: it sends it and the node answers. A name in use (409 "a shader with that
+  name already exists") puts the question in the place of the name (`#nxspask`: Replace, which sends `replace: true` and
+  takes no tap for its first 500 ms, and Change name); other 409s have no Replace. Taken: the form closes, the lists are read, the
+  line under Add says it as an upload's answer with the first of `pasted.notes`, and a tap reads the next note.
+- **The Non-commercial mark** (D184): a shader's row says Non-commercial in a small frame under its line when its `licence` is
+  "non-commercial", and its opened item has Licence (`licence_text`) and Source (`source_url`, opened in a new tab with
+  `rel="noopener noreferrer"` when it is http or https, else plain text). The mark informs only: such a shader may be played,
+  put on a pad and put in Auto like any other, and nothing leaves it out.
 - **An item of the Library** (`#nxitem`, a dialog over the whole panel from the top; Close, Escape): the name and its
   kind, then Play now (`#nxitemplay`; `POST /api/play {file}`, `{ndi}` or `{capture: {device, mode}}` with the picture
   size from `#nxitemmode`, or `POST /api/shaders/play {id}`), Add to a pad (`#nxitembank`, `#nxitempad`, a menu each, the
@@ -1399,7 +1414,7 @@ one file's failure for good; a build out of time, a file mctl-render cannot open
 After 3 jobs of one shader whose mctl-render could not start or draw, that shader is failed; after 3 different shaders
 in a row so, no more are made until the panel starts again, and the pictures made already are still served.
 `OOMPolicy=continue` in nxlx-web.service: an OOM kill of a picture job (clip or shader) ends that job only.
-**Pasted shader code (D183; the node's side only, no page uses it yet).** `POST /api/shaders`, an Operator's and an
+**Pasted shader code (D183; the form is Paste code in the Library, D184).** `POST /api/shaders`, an Operator's and an
 Owner's as an upload is:
 
 ```

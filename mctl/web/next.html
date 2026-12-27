@@ -161,6 +161,7 @@
         </div>
         <div class="nx-pair" id="nxlibacts">
           <button type="button" class="nx-btn nx-pri" id="nxlibadd">Add clips</button>
+          <button type="button" class="nx-btn" id="nxlibpaste" aria-controls="nxsppaste" hidden>Paste code</button>
           <button type="button" class="nx-btn" id="nxlibrefresh">Refresh</button>
           <input type="file" id="nxlibfile" multiple hidden aria-label="Choose files to add">
         </div>
@@ -772,6 +773,51 @@
     </div>
     <div class="nx-padmsg" id="nxitemmsg" role="status" aria-live="polite"></div>
     <div class="nx-scroll"><div class="nx-rows" id="nxitemfacts"></div></div>
+  </div>
+  <!-- Library, Shaders: Paste code (D183, D184). The line under each field says what it takes, and in the same place what
+       the node refused of it. A name in use is asked about in the place of the name, never by the browser. -->
+  <div class="nx-sheet" id="nxsppaste" role="dialog" aria-modal="true" aria-labelledby="nxsphead" hidden>
+    <div class="nx-hd">
+      <button type="button" class="nx-btn" id="nxspcancel">Cancel</button>
+      <h2 class="nx-et nx-grow" id="nxsphead">Paste code</h2>
+      <button type="button" class="nx-btn nx-pri" id="nxspadd">Add</button>
+    </div>
+    <div class="nx-padmsg" id="nxspmsg" role="status" aria-live="polite"></div>
+    <div class="nx-scroll">
+      <div class="nx-spf">
+        <label class="nx-sl nx-field" id="nxspnamerow" for="nxspname"><span>Name</span><input type="text" id="nxspname" maxlength="60" autocomplete="off" spellcheck="false" aria-describedby="nxspnamem"></label>
+        <div class="nx-hd nx-padrow nx-ask" id="nxspask" role="group" aria-labelledby="nxspaskq" hidden>
+          <button type="button" class="nx-btn nx-danger" id="nxspreplace">Replace</button>
+          <span class="nx-q" id="nxspaskq"><b id="nxspaskwhat">Replace?</b><i>Cannot be undone.</i></span>
+          <button type="button" class="nx-btn nx-keep" id="nxsprename">Change name</button>
+        </div>
+        <p class="nx-spm" id="nxspnamem" aria-live="polite">Letters, digits, spaces and . _ -</p>
+      </div>
+      <div class="nx-spf nx-spcodef">
+        <label class="nx-spl" for="nxspcode">Code</label>
+        <textarea id="nxspcode" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-describedby="nxspcodem"></textarea>
+        <p class="nx-spm" id="nxspcodem" aria-live="polite">ISF, or the Image tab of a Shadertoy shader</p>
+      </div>
+      <div class="nx-spf">
+        <label class="nx-sl nx-field" for="nxspsource"><span>Source</span><input type="text" id="nxspsource" maxlength="200" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://" aria-describedby="nxspsourcem"></label>
+        <p class="nx-spm" id="nxspsourcem" aria-live="polite">Web address. Needed for Shadertoy code only</p>
+      </div>
+      <div class="nx-spf">
+        <label class="nx-sl nx-field" for="nxspcredit"><span>Credit</span><input type="text" id="nxspcredit" maxlength="200" autocomplete="off" spellcheck="false" aria-describedby="nxspcreditm"></label>
+        <p class="nx-spm" id="nxspcreditm" aria-live="polite">Author. Needed for Shadertoy code only</p>
+      </div>
+      <div class="nx-spf">
+        <label class="nx-sl nx-field" for="nxsplicence"><span>Licence</span><select id="nxsplicence" aria-describedby="nxsplicencem">
+          <option value="mit">MIT</option>
+          <option value="cc0">CC0</option>
+          <option value="cc-by">CC BY</option>
+          <option value="cc-by-nc-sa">CC BY-NC-SA</option>
+          <option value="other">Other</option>
+          <option value="none" selected>None / not stated</option>
+        </select></label>
+        <p class="nx-spm" id="nxsplicencem" aria-live="polite">Shadertoy code with none stated is marked Non-commercial</p>
+      </div>
+    </div>
   </div>
   <div class="nx-sheet" id="nxfxsheet" role="dialog" aria-modal="true" aria-labelledby="nxfxhead" hidden>
     <div class="nx-hd">

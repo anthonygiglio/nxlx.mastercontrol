@@ -518,7 +518,26 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-pair { display: flex; gap: 8px; min-width: 0; }
 .nx .nx-pair .nx-btn { flex: 1 1 0; min-width: 0; align-self: stretch; }
 .nx .nx-btn.nx-off { visibility: hidden; }       /* (Add on Inputs: its room is kept, so Refresh does not move) */
+/* (Refresh keeps one width, so it stays where it is when Paste code comes beside Add under Shaders; alone, for a Guest,
+   it takes the line) */
+.nx .nx-pair#nxlibacts .nx-btn { padding: 0 8px; }
+.nx .nx-pair #nxlibadd:not([hidden]) ~ #nxlibrefresh { flex: none; width: 96px; }
 .nx-libline { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nx-n .nx-chip.nx-nc { display: inline-block; margin-top: 2px; }
+/* Paste code: a field and, under it, the line of what it takes or what was refused; the code has the room that is left */
+.nx-spf { flex: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.nx-spf.nx-spcodef { flex: 1 0 auto; }
+.nx-spl { font: 500 14px/20px var(--nx-sans); color: var(--nx-text-2); }
+.nx-spm { min-height: 16px; font: 500 12px/16px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; }
+.nx-spm.nx-err { color: var(--nx-problem); }
+.nx-padrow#nxspask { min-height: 44px; gap: 8px; }
+.nx textarea {
+  display: block; flex: 1 0 240px; width: 100%; min-width: 0; min-height: 240px; padding: 10px; resize: none; overflow: auto; white-space: pre; tab-size: 4;
+  border-radius: 3px; background: var(--nx-control); border: 1px solid var(--nx-line); font: 500 16px/20px var(--nx-mono); color: var(--nx-text);
+}
+.nx textarea:disabled { opacity: .5; }
+.nx .nx-spf :focus-visible { outline-offset: -2px; }      /* (whole inside the box that scrolls) */
+.nx .nx-spf [aria-invalid="true"] { border-color: var(--nx-problem); }
 .nx .nx-chip.nx-live { border-color: var(--nx-live); color: var(--nx-live); }
 /* the opened item (a popup, as the source selector): its controls at the top, what the node says of it under them */
 .nx-grow { flex: 1 1 auto; min-width: 0; }
@@ -534,6 +553,8 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-fk { flex: none; width: 72px; font: 500 12px/16px var(--nx-mono); color: var(--nx-text-3); }
 .nx-fv { flex: 1 1 auto; min-width: 0; font: 500 14px/18px var(--nx-sans); overflow-wrap: anywhere; }
 .nx-fv.nx-warn { color: var(--nx-attention); }
+/* (an address to open: the whole height of its row takes the tap) */
+.nx a.nx-fa { margin: -12px 0; padding: 13px 0; font: 500 14px/18px var(--nx-sans); color: var(--nx-text); text-decoration: underline; }
 
 /* -- wider panels (from 760, the line of the mock-up for a tablet; asked of the window, which the panel spans, so an
       engine without container queries has it too): the Now panel is one band with Transition, Time and Volume always
@@ -561,7 +582,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 }
 @media (min-width: 760px) {
   /* Library: the kinds and the two buttons on one line, as the mock-up has them */
-  .nx-lib { display: grid; grid-template-columns: minmax(0, 1fr) 296px; column-gap: 24px; row-gap: 12px; align-items: center; }
+  .nx-lib { display: grid; grid-template-columns: minmax(0, 1fr) 360px; column-gap: 24px; row-gap: 12px; align-items: center; }
   .nx-lib > .nx-store, .nx-lib > .nx-libline, .nx-lib > #nxliblist { grid-column: 1 / -1; }
 }
 
@@ -674,7 +695,7 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx input[type="password"]:disabled { opacity: .5; }
 .nx-psgroups { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 #nxpjctl .nx-hd .nx-n i, #nxpjctl .nx-hd .nx-et { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#nxpjform .nx-hd .nx-et, #nxpjnames .nx-hd .nx-et, #nxpsform .nx-hd .nx-et, #nxgpform .nx-hd .nx-et { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#nxsppaste .nx-hd .nx-et, #nxpjform .nx-hd .nx-et, #nxpjnames .nx-hd .nx-et, #nxpsform .nx-hd .nx-et, #nxgpform .nx-hd .nx-et { text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nx .nx-ask.nx-tall { padding-top: 6px; padding-bottom: 6px; }   /* (in the place of a row of tall buttons: the same height) */
 /* (the FX popup's message line: one line kept, as in every popup; a sentence of the node's that is longer than the
    line is laid over the top of the list under it while it is said, on the popup's own colour, so it is read whole and
