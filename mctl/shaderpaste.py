@@ -28,22 +28,25 @@ LICENCES = {
     "other": "Other, see the code",
     "none": "None stated (Shadertoy default: CC BY-NC-SA 3.0, non-commercial)",
 }
-_NC_WORDS = re.compile(r"non[- ]?commercial|\bby-nc\b", re.I)       # in the code's own comments, for "other"
 
 # Shadertoy's names, each with what stands for it in ISF. HW_PERFORMANCE is Shadertoy's word for a fast machine: 0.
 _NAMES = (("iResolution", "vec3(RENDERSIZE, 1.0)"), ("iTime", "TIME"), ("iGlobalTime", "TIME"), ("iTimeDelta", "TIMEDELTA"),
           ("iFrame", "FRAMEINDEX"), ("iFrameRate", "30.0"), ("iDate", "DATE"), ("iMouse", "vec4(0.0)"),
           ("iSampleRate", "44100.0"), ("HW_PERFORMANCE", "0"))
-_OWN_NAME = re.compile(r"(?<!uniform )(?:\b(?:float|int|vec[234])\s+|#[ \t]*(?:define|undef)[ \t]+)(%s)\b" % "|".join(n for n, _ in _NAMES))
+_NAME_SET = frozenset(n for n, _ in _NAMES)
+_DEFINES_NAME = re.compile(r"#[ \t]*(?:define|undef)[ \t]+(%s)\b" % "|".join(n for n, _ in _NAMES if n != "HW_PERFORMANCE"))
+_DEFINES_HW = re.compile(r"#[ \t]*define[ \t]+HW_PERFORMANCE\b")
 
-_MAIN_IMAGE = re.compile(r"\bvoid\s+mainImage\s*\(\s*(?:out|inout)\s+(?:(?:highp|mediump|lowp)\s+)?vec4\b[^(){};]*,"
-                         r"\s*(?:const\s+)?(?:in\s+)?(?:(?:highp|mediump|lowp)\s+)?vec2\b[^(){};]*\)\s*\{")
-_ISF_KEYS = re.compile(r'"(?:ISFVSN|INPUTS)"\s*:')
+_MAIN_IMAGE = re.compile(r"\bvoid\s+mainImage\s*\(\s*(?:out|inout)\s+(?:(?:highp|mediump|lowp)\s+)?vec4\b[^(){};,]*,"
+                         r"\s*(?:const\s+)?(?:in\s+)?(?:(?:highp|mediump|lowp)\s+)?vec2\b[^(){};,]*\)\s*\{")
+_COMMENT = re.compile(r"[\s\ufeff]*(?://[^\n]*|/\*(.*?)\*/)", re.S)
+_JSON_START = re.compile(r'\s*\{\s*"')
 _ISF_NAMES = re.compile(r"\b(?:gl_FragColor|TIME|TIMEDELTA|DATE|FRAMEINDEX|PASSINDEX|RENDERSIZE|isf_FragNormCoord|vv_FragNormCoord"
                         r"|IMG_(?:PIXEL|NORM_PIXEL|THIS_PIXEL|THIS_NORM_PIXEL|SIZE))\b")
 _OTHER_TABS = (("mainSound", "Shadertoy's Sound tab"), ("mainCubemap", "Shadertoy's Cube A tab"), ("mainVR", "Shadertoy's VR view"))
-# A line that is nothing but the name of a Shadertoy tab, as a comment or bare: several tabs pasted as one text.
-_TAB = re.compile(r"^[ \t/*#=\-\[(<]*([Bb]uffer[ \t]+[A-D]|Common)(?:[ \t]+tab)?[ \t/*#=\-\])>:]*$", re.M)
+# A line that is nothing but the name of a Shadertoy tab, as a comment or bare. Two different ones are several tabs pasted
+# as one text; one alone is a heading.
+_TAB = re.compile(r"^[ \t/*#=\-\[(<]*([Bb]uffer[ \t]+[A-D]|Common|Image|Sound|Cube[ \t]?A)(?:[ \t]+tab)?[ \t/*#=\-\])>:]*$", re.M)
 _CHANNEL = re.compile(r"\biChannel([0-3])\b")
 _CHANNEL_INFO = re.compile(r"\b(iChannelResolution|iChannelTime|iChannel\w*|iCh[0-3])\b")
 _KEYBOARD = re.compile(r"\bkeyboard\b|\bKEY_[A-Z]", re.I)
@@ -69,19 +72,37 @@ def _plain(text):
     return text.lstrip("\ufeff").replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _has_header(text):
+    """Whether an ISF header stands before the code: a block comment that is a JSON object, or that begins as one ({ and a
+    quote), whose fault the upload's check then names. A comment such as /*{ my shader }*/ is only a comment."""
+    if _JSON_START.match(text):
+        return True                                 # its /* was not copied
+    at = 0
+    while True:
+        m = _COMMENT.match(text, at)
+        if m is None:
+            return False
+        inside, at = m.group(1), m.end()
+        if inside is not None and inside.lstrip()[:1] == "{":
+            if _JSON_START.match(inside):
+                return True
+            if len(inside) <= S.MAX_HEADER:
+                try:
+                    if isinstance(json.loads(inside), dict):
+                        return True
+                except (ValueError, RecursionError):
+                    pass
+
+
 def _look(text):
     """(kind, why): `why` says in plain words what an "unknown" text is or lacks."""
     if not isinstance(text, str) or not text.strip():
         return UNKNOWN, "paste the shader's code"
     text = _plain(text)
-    try:
-        S.find_header(text)
-        return ISF, ""
-    except S.ShaderError:
-        if _ISF_KEYS.search(text):      # an ISF file whose header is damaged: the upload's check says how
-            return ISF, ""
-    if text.lstrip()[:1] in "{[" and '"renderpass"' in text:
+    if text.lstrip()[:1] in ("{", "[") and '"renderpass"' in text:
         return UNKNOWN, "a Shadertoy export file is not supported yet: paste the code of the Image tab"
+    if _has_header(text):
+        return ISF, ""
     try:
         code = S.strip_comments(text)
     except S.ShaderError as e:
@@ -105,6 +126,21 @@ def classify(text):
     return _look(text)[0]
 
 
+def _fits(text, what="the code"):
+    if len(text) > S.MAX_SOURCE or len(text.encode("utf-8", "replace")) > S.MAX_SOURCE:
+        raise PasteError("%s is larger than %d KB" % (what, S.MAX_SOURCE // 1024))
+
+
+def recognise(text):
+    """The kind of a pasted text, or PasteError with the reason where it is too large or no shader the node knows."""
+    if isinstance(text, str):
+        _fits(text)
+    kind, why = _look(text)
+    if kind == UNKNOWN:
+        raise PasteError(why, 400)
+    return kind
+
+
 def _field(value, what):
     """Source or Credit from untrusted input: one line of visible text, or "" when it was left out."""
     if value is None:
@@ -123,7 +159,7 @@ def _fields(kind, source, credit, licence):
     """The three checked: Source and Credit as text, and the licence as the text the header gets ("" for none given)."""
     source, credit = _field(source, "Source"), _field(credit, "Credit")
     if source and not S.web_address(source):
-        raise PasteError("Source must be a web address that starts with http:// or https://", 400)
+        raise PasteError("Source must be a web address that starts with http:// or https://, with no user name (@) in it", 400)
     if licence is None or licence == "":
         licence = "none" if kind == SHADERTOY else ""
     elif not isinstance(licence, str) or licence not in LICENCES:
@@ -141,7 +177,7 @@ def _fields(kind, source, credit, licence):
 def _header(head):
     """The header comment. */ would end the comment early and //! is refused anywhere in a file, so both are written
     with JSON's \\/, which reads back as the same text."""
-    text = json.dumps(head, ensure_ascii=False, indent=1)
+    text = json.dumps(head, ensure_ascii=False, separators=(",", ":"))
     return "/*" + text.replace("*/", "*\\/").replace("//!", "/\\/!") + "*/\n"
 
 
@@ -163,19 +199,39 @@ def _new_header(name, credit, source, licence, category=None):
     return _header(head)
 
 
+def _comments(text):
+    return "\n".join(w for w in _WORDS.findall(text) if w.startswith(("//", "/*")))
+
+
+def _marked(licence, text, notes):
+    """The licence's words for the header. Where the text's own comments name a non-commercial licence and the words given
+    do not, the words say so too, so the mark never depends on the choice made in a menu alone."""
+    if S.non_commercial(licence) or not S.non_commercial(_comments(text)):
+        return licence
+    notes.append("The code's own comments name a non-commercial licence, so it is marked Non-commercial.")
+    return "%s (non-commercial, by the code's own comments)" % (licence or "See the code")
+
+
 def _isf(text, source, credit, licence):
-    """An ISF file as it came; with fields given, its header with those fields put in. The file's own CREDIT is kept."""
-    if not (source or credit or licence):
-        return text, []
+    """An ISF file as it came; with fields given, or a mark to set, its header with those put in. The file's own CREDIT is
+    kept. The header is held to the upload's limit before it is read: what is written again is never much larger."""
     plain, notes = _plain(text), []
     try:
         start = S.find_header(plain)
         end = plain.find("*/", start + 2)
-        head = json.loads(plain[start + 2:end], object_pairs_hook=S._no_repeats, parse_constant=S._no_constant) if end > 0 else None
+        if end < 0 or len(plain[start:end].encode("utf-8", "replace")) > S.MAX_HEADER:
+            raise PasteError("the JSON header comment is not closed, or is larger than %d KB" % (S.MAX_HEADER // 1024))
+        head = json.loads(plain[start + 2:end], object_pairs_hook=S._no_repeats, parse_constant=S._no_constant)
+    except PasteError:
+        raise
     except (ValueError, RecursionError):        # ShaderError is a ValueError
-        head = None
+        return text, []                         # a header that cannot be read: the upload's check says why
     if not isinstance(head, dict):
-        return text, []                         # a header that cannot be read: the upload's check says so
+        return text, []
+    held = S._text(head.get(S.KEY_LICENCE))
+    words = _marked(licence or held, plain, notes)
+    if not (source or credit) and words == held:
+        return text, notes
     if credit:
         if head.get("CREDIT"):
             notes.append("The file names its own credit, which is kept.")
@@ -183,17 +239,45 @@ def _isf(text, source, credit, licence):
             head["CREDIT"] = _credited(credit, source)
     if source:
         head[S.KEY_SOURCE] = source
-    if licence:
-        head[S.KEY_LICENCE] = licence
-    return plain[:start] + _header(head).rstrip("\n") + plain[end + 2:], notes
+    if words:
+        head[S.KEY_LICENCE] = words
+    try:
+        return plain[:start] + _header(head).rstrip("\n") + plain[end + 2:], notes
+    except RecursionError:
+        raise PasteError("the JSON header at the top cannot be read")
+
+
+def _own_name(code):
+    """A name of Shadertoy's that the code declares or defines for itself, or None. The tokens are read once: `declares`
+    says for each open bracket whether a declaration runs in it, so a name after a comma is a new one only there."""
+    m = _DEFINES_NAME.search(code)
+    if m:
+        return m.group(1)
+    toks = [t[0] for t in S._lex(code) if t[3] is None]
+    declares = [False]
+    for t, after in zip(toks, toks[1:] + [""]):
+        if t in S._TYPES and (after[:1].isalpha() or after[:1] == "_"):
+            declares[-1] = True
+        elif t in "([{":
+            declares.append(False)
+        elif t in ")]}":
+            if len(declares) > 1:
+                declares.pop()
+            if t == "}":
+                declares[-1] = False
+        elif t == ";":
+            declares[-1] = False
+        if after in _NAME_SET and (t in S._TYPES or (t == "," and declares[-1])):
+            return after
+    return None
 
 
 def _unsupported(text, code):
-    """Raise PasteError for a Shadertoy shader that needs more than its one Image tab."""
-    tab = _TAB.search(text)
-    if tab:
-        raise PasteError("it holds Shadertoy's %s tab, which is not supported yet: only shaders with a single Image tab are"
-                         % " ".join(tab.group(1).split()))
+    """Raise PasteError for a Shadertoy shader that needs more than its one Image tab; else what is worth a note."""
+    tabs = list(dict.fromkeys(" ".join(t.split()).replace("buffer", "Buffer") for t in _TAB.findall(text)))
+    if tabs and (len(tabs) > 1 or len(_MAIN_IMAGE.findall(code)) > 1):
+        raise PasteError("it holds several Shadertoy tabs (%s), which is not supported yet: only shaders with a single Image tab are"
+                         % ", ".join(tabs))
     for name, what in _OTHER_TABS[:2]:
         if re.search(r"\b%s\s*\(" % name, code):
             raise PasteError("it holds %s, which is not supported yet: only shaders with a single Image tab are" % what)
@@ -210,9 +294,12 @@ def _unsupported(text, code):
     m = _CHANNEL_INFO.search(code)
     if m:
         raise PasteError("it reads %s (about a picture, video, sound or buffer), which is not supported yet" % m.group(1))
-    m = _OWN_NAME.search(code)
-    if m:
-        raise PasteError("it makes a name of its own called %s, which is Shadertoy's: rename it in the code" % m.group(1))
+    own = None if re.search(r"\buniform\b", code) else _own_name(code)      # a uniform: the upload's check names it
+    if own:
+        raise PasteError("it makes a name of its own called %s, which is Shadertoy's: rename it in the code" % own)
+    if tabs and tabs[0].startswith("Buffer"):
+        return ["A line of the code says %s: it was taken as a shader with a single Image tab." % tabs[0]]
+    return []
 
 
 def _rename(text, code):
@@ -235,11 +322,13 @@ def _rename(text, code):
 def _shadertoy(text, name, source, credit, licence):
     text = _plain(text)
     code = S.strip_comments(text)
-    _unsupported(text, code)
-    if licence == LICENCES["other"] and _NC_WORDS.search(text):
-        licence += " (non-commercial)"          # the code's own comments say so
+    said = _unsupported(text, code)
+    notes = ["Shadertoy code, converted to ISF."] + said
+    default = licence == LICENCES["none"]
+    licence = _marked(licence, text, notes)
     text, renamed = _rename(text, code)
-    used = [(n, v) for n, v in _NAMES if re.search(r"\b%s\b" % n, code)]
+    own_hw = _DEFINES_HW.search(code)           # the shader sets it for itself: it is not set again
+    used = [(n, v) for n, v in _NAMES if re.search(r"\b%s\b" % n, code) and not (own_hw and n == "HW_PERFORMANCE")]
     # nxlx_color starts at 0, so a colour that the shader never sets is black, not whatever was there, and is not a
     # name a macro of the shader is likely to have. Alpha is 1: the node multiplies the colour by alpha, and Shadertoy code often
     # leaves it at 0.
@@ -247,36 +336,36 @@ def _shadertoy(text, name, source, credit, licence):
            + text.replace("//!", "// !").rstrip() + "\n\n"
            "void main() {\n    vec4 nxlx_color = vec4(0.0);\n    mainImage(nxlx_color, gl_FragCoord.xy);\n"
            "    gl_FragColor = vec4(nxlx_color.rgb, 1.0);\n}\n")
-    notes = ["Shadertoy code, converted to ISF."]
     if any(n == "iMouse" for n, _ in used):
         notes.append("The mouse is not supported yet: iMouse stays at 0.")
     if renamed:
         notes.append("Renamed, since the node uses the name itself: %s." % ", ".join(renamed))
-    if licence == LICENCES["none"]:
+    if default:
         notes.append("No licence stated: Shadertoy's default is non-commercial (CC BY-NC-SA 3.0).")
     return out, notes
 
 
 def convert(text, kind, name, source=None, credit=None, licence=None, notes=None):
-    """The ISF text for a paste of `kind`, or PasteError. `name` becomes the DESCRIPTION where the header is new.
-    Plain sentences about what was done are added to the list `notes`, when one is given."""
+    """The ISF text for a paste of `kind` (see recognise), or PasteError. `name` becomes the DESCRIPTION where the header is
+    new. Plain sentences about what was done are added to the list `notes`, when one is given."""
     if kind not in (ISF, BARE, SHADERTOY):
-        raise PasteError(_look(text)[1] or "unknown kind of shader", 400)
+        raise PasteError("this is not a shader the node knows", 400)
     source, credit, licence = _fields(kind, source, credit, licence)
-    if len(text.encode("utf-8", "replace")) > S.MAX_SOURCE:
-        raise PasteError("the code is larger than %d KB" % (S.MAX_SOURCE // 1024))
+    _fits(text)
     name = S._text(name)
     try:
         if kind == ISF:
             out, said = _isf(text, source, credit, licence)
         elif kind == BARE:
-            out = _new_header(name, credit, source, licence) + _plain(text).replace("//!", "// !")
             said = ["No ISF header in the code: one with no controls was added. If the shader has controls, copy the whole file, "
                     "header included."]
+            plain = _plain(text)
+            out = _new_header(name, credit, source, _marked(licence, plain, said)) + plain.replace("//!", "// !")
         else:
             out, said = _shadertoy(text, name, source, credit, licence)
     except S.ShaderError as e:
         raise PasteError(str(e))
+    _fits(out, "the finished file, its header included,")
     if notes is not None:
         notes.extend(said)
     return out

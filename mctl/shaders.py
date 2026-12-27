@@ -196,13 +196,25 @@ def _text(v, limit=MAX_TEXT):
 # programs pass over keys they do not know.
 KEY_SOURCE, KEY_LICENCE = "NXLX_SOURCE", "NXLX_LICENSE"
 NON_COMMERCIAL = "non-commercial"
-_NC = re.compile(r"non[- ]?commercial|\bnc\b", re.I)
+_NC = re.compile(r"non[-\s]{0,3}commercial|\bnot\s+for\s+commercial\b|\b(?:by|sa|cc)[-\s]nc\b|\bnc[-\s](?:sa|nd)\b", re.I)
 _WEB = re.compile(r"https?://[A-Za-z0-9][^\s\"'<>\\]*")
 
 
+def non_commercial(text):
+    """Whether a licence's words, or a comment's, name a non-commercial licence. Words only, so it errs to the mark:
+    "commercial or non-commercial" has it too, as the same words stand in notices that forbid both."""
+    return bool(_NC.search(text))
+
+
 def web_address(v):
-    """`v` if it is an http or https address, else "": what a panel may offer as a link."""
-    return v if isinstance(v, str) and len(v) <= MAX_TEXT and _WEB.fullmatch(v) else ""
+    """`v` if it is an http or https address a panel may offer as a link, else "": at most MAX_TEXT characters, all of
+    them visible, no blank space, quotes, < > or backslash, and no user name before the host (an @ there makes
+    https://known.example@other.example open the other one). Where it leads is not looked at."""
+    if not isinstance(v, str) or len(v) > MAX_TEXT or not _WEB.fullmatch(v):
+        return ""
+    if not v.isprintable() or any(unicodedata.category(ch) in HIDDEN for ch in v):
+        return ""
+    return "" if "@" in re.split(r"[/?#]", v.split("://", 1)[1], maxsplit=1)[0] else v
 
 
 # ---- the ISF header ----------------------------------------------------------------------------------------------------
@@ -682,7 +694,7 @@ def parse(source, kind=GENERATOR, passes=False):
            "categories": cats, "inputs": clean, "body": body, "code": code, "line": source.count("\n", 0, end + 2) + 1, "kind": kind,
            "targets": targets, "plan": plan,
            "source_url": web_address(head.get(KEY_SOURCE)), "licence_text": _text(head.get(KEY_LICENCE))}
-    out["licence"] = NON_COMMERCIAL if _NC.search(out["licence_text"]) else ""
+    out["licence"] = NON_COMMERCIAL if non_commercial(out["licence_text"]) else ""
     if kind == FILTER:
         # Flash safety (see SHADERS.md): a filter that reads the clock moves by itself, and one whose own words say
         # strobe or flash is made to; both are kept at their own pace unless the box's "faster" opt-in is on.
@@ -2202,8 +2214,9 @@ class Engine:
             name += ".fs"
         if not isinstance(name, str) or not FILE.fullmatch(name) or not valid_name(name):
             raise ApiError(400, "Name is missing or not usable: letters, digits, spaces or . _ -, at most 60 characters")
-        kind, notes = shaderpaste.classify(code), []
+        notes = []
         try:
+            kind = shaderpaste.recognise(code)
             text = shaderpaste.convert(code, kind, name[:-3], body.get("source"), body.get("credit"), body.get("licence"), notes)
         except shaderpaste.PasteError as e:
             raise ApiError(e.status, str(e) if e.status == 400 else "%s: %s" % (name, e))

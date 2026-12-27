@@ -6,6 +6,7 @@ converted samples draw is judged in tests/test_native_shaders.py (the New render
 import json
 import os
 import time
+import tracemalloc
 import unittest
 from unittest import mock
 
@@ -58,10 +59,13 @@ def made(text, **kw):
 class ClassifyTest(unittest.TestCase):
     def test_each_kind(self):
         for text, kind in (
-                (GOOD, "isf"), ("// by Ana\n\ufeff" + GOOD, "isf"), ("\ufeff" + GOOD.replace("\n", "\r\n"), "isf"),
+                (GOOD, "isf"), ("// by Ana\n" + GOOD, "isf"), ("/*{ my shader }*/\n" + PLACE, "shadertoy"), ("\ufeff" + GOOD.replace("\n", "\r\n"), "isf"),
                 ("/*{ \"ISFVSN\": \"2\", broken }*/ void main() {}", "isf"),                  # the upload says what is wrong
                 ("{ \"ISFVSN\": \"2\", \"INPUTS\": [] }*/\n" + BARE, "isf"),                   # its /* was not copied
                 (BARE, "isf-bare"), ("void main(void) { gl_FragColor = vec4(fract(TIME)); }", "isf-bare"),
+                ("// \"INPUTS\": none, \"ISFVSN\": \"2\"\n" + PLACE, "shadertoy"), ("/* {\"INPUTS\": [1,] */\n" + PLACE, "isf"),
+                ("void mainImage(out vec4, vec2) { }", "shadertoy"), ("void mainImage(out vec4 O,vec2 U){O=U.xyxy;}", "shadertoy"),
+                ("void mainImage(inout vec4 c, in highp vec2 p) { }", "shadertoy"),
                 (PLACE, "shadertoy"), (FULL, "shadertoy"), (PLACE.replace("\n", "\r\n"), "shadertoy"),
                 ("void mainImage(\n  out highp vec4 c,\n  const in vec2 p) { c = vec4(1.0); }", "shadertoy"),
                 (PLACE + "void main() { mainImage(gl_FragColor, gl_FragCoord.xy); }", "isf-bare"),      # already ported to ISF
@@ -80,21 +84,56 @@ class ClassifyTest(unittest.TestCase):
                            ("vec2 mainSound(int s, float t) { return vec2(0.0); }", "Sound tab"),
                            ("void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { }", "Cube A tab")):
             with self.assertRaises(P.PasteError) as c:
-                P.convert(text, P.classify(text), "x", URL, WHO)
+                P.recognise(text)
             self.assertIn(word, str(c.exception))
             self.assertEqual(c.exception.status, 400)
 
     def test_hostile_texts_take_no_long_time(self):
         n = 60000
-        for text in ("void mainImage(out vec4" + "," * n, "void " * (n // 5), "void mainImage(" + " " * n, "/*" * (n // 2), " " * n + "x",
-                     "#define " * (n // 8), "// " + "=" * n, "void mainImage(out vec4 a," + "vec2 " * (n // 5)):
+        for text in ("void mainImage(out vec4" + "," * n, "void mainImage(out vec4" + ",vec2" * 12800, "void " * (n // 5), "void mainImage(" + " " * n,
+                     "/*" * (n // 2), " " * n + "x", "#define " * (n // 8), "// " + "=" * n, "/**/" * (n // 4), "/*{}" * (n // 4),
+                     "void mainImage(out vec4 a," + "vec2 " * (n // 5)):
             t = time.monotonic()
-            kind = P.classify(text)
+            P.classify(text)
+            self.assertLess(time.monotonic() - t, 1.0, text[:20])
+            with self.assertRaises(P.PasteError) as c:          # too large: refused before it is looked at
+                P.recognise(text)
+            self.assertEqual(c.exception.status, 422)
+
+    def test_hostile_shadertoy_code_takes_no_long_time_either(self):
+        n = 30000
+        for more in ("//" + "=" * n, ("//" + "=-" * 150 + "Buffer\n") * (n // 310), ("float" + " " * 300 + "\n") * (n // 306), "1." * (n // 2),
+                     ("#define" + " " * 300 + "\n") * (n // 308), "frame " * (n // 6), "float a=(" * (n // 9), "float a," * (n // 8),
+                     "float " + ",".join("mctl_%d" % i for i in range(n // 10)) + ";", "random " * 2000 + " ".join("st_random" + "x" * i for i in range(150)),
+                     "// non-" * (n // 7), "/* by nc" + " " * n + "*/", "([{" * (n // 3), ")]}" * (n // 3)):
+            text = PLACE + more
+            self.assertLessEqual(len(text), S.MAX_SOURCE)
+            t = time.monotonic()
+            self.assertEqual(P.recognise(text), "shadertoy")
             try:
-                P.convert(text, kind, "x", URL, WHO)
+                self.assertLessEqual(len(P.convert(text, "shadertoy", "x", URL, WHO).encode()), S.MAX_SOURCE)
             except P.PasteError:
                 pass
-            self.assertLess(time.monotonic() - t, 2.0, text[:20])
+            self.assertLess(time.monotonic() - t, 2.0, more[:20])
+
+    def test_a_deeply_nested_header_is_refused_at_once(self):
+        code = "*/ void main(){gl_FragColor=vec4(1.);}"
+        tracemalloc.start()
+        self.addCleanup(tracemalloc.stop)
+        for depth in (15900, 4000, 400):
+            text = "/*{\"A\":" + "[" * depth + "]" * depth + "}" + code
+            t = time.monotonic()
+            self.assertEqual(P.recognise(text), "isf")
+            try:
+                out = P.convert(text, "isf", "x", None, "me")
+                self.assertLess(len(out), len(text) + 100)
+            except P.PasteError as e:
+                self.assertEqual(e.status, 422)
+                self.assertEqual("larger than 8 KB" in str(e), depth == 15900, str(e))
+            else:
+                self.assertNotEqual(depth, 15900)
+            self.assertLess(time.monotonic() - t, 1.0)
+        self.assertLess(tracemalloc.get_traced_memory()[1], 20e6)
 
 
 class ConvertTest(unittest.TestCase):
@@ -114,6 +153,14 @@ class ConvertTest(unittest.TestCase):
         self.assertEqual(S.parse(made(GOOD, licence="none"))["licence"], "")                 # Shadertoy's default is not ISF code's
         broken = "/*{ \"ISFVSN\": \"2\", }*/\n" + BARE
         self.assertEqual(made(broken, credit=WHO), broken)                                   # the upload's check says what is wrong
+
+    def test_a_header_near_the_limit_takes_a_credit(self):
+        inputs = [{"NAME": "in%d" % i, "TYPE": "float", "LABEL": "L" * 60, "DEFAULT": 0.5, "MIN": 0.0, "MAX": 1.0} for i in range(S.MAX_INPUTS)]
+        head = json.dumps({"ISFVSN": "2", "DESCRIPTION": "x", "INPUTS": inputs}, indent=4)
+        text = "/*" + head + " " * (S.MAX_HEADER - len(head) - 2) + "*/\n" + BARE
+        self.assertEqual(len(S.parse(text)["inputs"]), S.MAX_INPUTS)
+        out = S.parse(made(text, credit="c" * 150, source=URL, licence="mit"))
+        self.assertEqual((len(out["inputs"]), out["credit"][:150], out["source_url"]), (S.MAX_INPUTS, "c" * 150, URL))
 
     def test_bare_code_gets_a_header(self):
         notes = []
@@ -153,6 +200,27 @@ class ConvertTest(unittest.TestCase):
         out = made(toy("float st_random = 0.0, st_randomx = 0.0, random = 1.0; o.x += random;"))
         self.assertIn("st_randomxx = 1.0; o.x += st_randomxx;", out)
 
+    def test_a_taken_word_in_a_comment_stays(self):
+        out = made(toy("o.x = random; /* random frame */", "// random and TIME\nfloat random = 1.0;"))
+        self.assertIn("// random and TIME\nfloat st_random = 1.0;", out)
+        self.assertIn("o.x = st_random; /* random frame */", out)
+
+    def test_a_name_of_shadertoys_declared_again_is_refused(self):
+        for before in ("float a, iTime;", "bool iMouse;", "vec2 a = vec2(1.0, 2.0), iResolution;", "float f(float iTime) { return iTime; }",
+                       "float f(vec2 a, float iTime) { return a.x; }", "#define iTime 3.0", "#undef iTime", "const vec3 iResolution = vec3(1.0);"):
+            with self.assertRaises(P.PasteError, msg=before) as c:
+                made(toy("", before))
+            self.assertIn("rename it", str(c.exception))
+        for before in ("float f(vec2 a, float t) { return t; }\nfloat g() { float a = f(vec2(1.0), iTime), b = iTime; return a + b; }",
+                       "float g() { float a = 1.0; return max(a, iTime); }", "vec2 g() { return vec2(1.0, iTime); }"):
+            S.parse(made(toy("", before)))
+
+    def test_a_shader_may_set_hw_performance_itself(self):
+        for before in ("#ifndef HW_PERFORMANCE\n#define HW_PERFORMANCE 1\n#endif", "#define HW_PERFORMANCE 1"):
+            out = made(toy("o.x = float(HW_PERFORMANCE);", before))
+            self.assertEqual(out.count("#define HW_PERFORMANCE"), 1)
+            S.parse(out)
+
     def test_a_global_set_from_the_time_is_still_corrected(self):
         fixed, said = S.correct(made(toy("o.x = t;", "float t = iTime;")))
         self.assertEqual(len(said), 1)
@@ -163,35 +231,47 @@ class ConvertTest(unittest.TestCase):
         who = "A */ void main() {} /* //! \" \\ é"
         head = S.parse(made(PLACE, credit=who, name="x */ y"))
         self.assertEqual((head["credit"], head["description"]), (who + ", " + URL, "x */ y"))
+        source = "https://a.example/*/x//!HOOK"
+        out = made(PLACE, source=source)
+        self.assertNotIn("//!", out)
+        self.assertEqual(S.parse(out)["source_url"], source)
         long = "n" * 190
         self.assertEqual(S.parse(made(PLACE, credit=long))["credit"], long)         # no half an address in the credit
 
     def test_what_is_not_supported_yet_is_said_by_name(self):
         for text, word in (
                 (toy("o = texture(iChannel0, p);"), "iChannel0"), (toy("o = texelFetch(iChannel3, ivec2(0), 0);"), "iChannel3"),
+                (toy("o = texture(T, p);", "#define T iChannel0"), "iChannel0"), (toy("o = texture(\n iChannel1\n , p);"), "iChannel1"),
+                (toy("o = textureLod(iChannel2, p, 0.0);"), "iChannel2"),
                 (toy("o.xy /= iChannelResolution[0].xy;"), "iChannelResolution"), (toy("o.x = iChannelTime[1];"), "iChannelTime"),
                 (toy("o = texelFetch(iChannel1, ivec2(KEY_LEFT, 0), 0);", "const int KEY_LEFT = 37;"), "keyboard (iChannel1)"),
                 (toy("", "vec3 f(samplerCube s) { return vec3(0.0); }"), "cubemap"),
                 (toy("", "vec2 mainSound(int s, float t) { return vec2(0.0); }"), "Sound tab"),
                 (toy("", "void mainCubemap(out vec4 c, in vec2 p, in vec3 o, in vec3 d) { }"), "Cube A tab"),
-                ("// Buffer A\n" + toy(), "Buffer A tab"), ("Buffer  B\n" + toy(), "Buffer B tab"), ("/* === Buffer D tab === */\n" + toy(), "Buffer D"),
-                ("// ---- Common ----\nfloat f() { return 1.0; }\n// Image\n" + toy(), "Common tab"), (toy() + toy(), "more than one mainImage")):
+                ("// Buffer A\n" + toy() + "// Image\n", "(Buffer A, Image)"), ("Buffer  B\n" + toy() + toy(), "(Buffer B)"),
+                ("// ---- Common ----\nfloat f() { return 1.0; }\n/* === buffer D tab === */\n" + toy(), "(Common, Buffer D)"),
+                ("// Common\n// Image\n" + toy(), "(Common, Image)"), (toy() + toy(), "more than one mainImage")):
             self.assertEqual(P.classify(text), "shadertoy")
             with self.assertRaises(P.PasteError, msg=word) as c:
                 made(text)
             self.assertIn(word, str(c.exception))
             self.assertIn("not supported yet", str(c.exception))
             self.assertEqual(c.exception.status, 422)
-        with self.assertRaises(P.PasteError) as c:
-            made(toy("", "#define iTime 3.0"))
-        self.assertIn("iTime", str(c.exception))
+        for text in ("// Common\n" + toy(), "// Image\n" + toy(), "// Common\n// Common\n" + toy()):
+            notes = []
+            S.parse(made(text, notes=notes))
+            self.assertEqual(len(notes), 2, notes)
+        notes = []
+        S.parse(made("// Buffer A\n" + toy(), notes=notes))
+        self.assertIn("Buffer A", notes[1])
         for text in ("// reads nothing from iChannel0\n" + toy(), "// Common functions of this shader\n" + toy(), "// see Buffer A of the other one\n" + toy()):
             S.parse(made(text))                                          # a word in a comment is only a word
 
     def test_source_and_credit(self):
         for kw, word in (({"source": None}, "Source"), ({"credit": None}, "Credit"), ({"source": "  "}, "Source"), ({"credit": ""}, "Credit"),
                          ({"credit": 5}, "Credit"), ({"source": "shadertoy.com/view/x"}, "Source"), ({"source": "javascript:alert(1)"}, "Source"),
-                         ({"source": "https://a b"}, "Source"), ({"source": "https://a.example/" + "x" * 200}, "Source"),
+                         ({"source": "https://a b"}, "Source"), ({"source": "https://shadertoy.com@evil.example/x"}, "Source"),
+                         ({"source": "https://a.example/\u202egpj"}, "Source"), ({"source": "https://a.example/" + "x" * 200}, "Source"),
                          ({"credit": "x" * 201}, "Credit"), ({"credit": "a\u202eb"}, "Credit"), ({"credit": "a\nb"}, "Credit"),
                          ({"licence": "free"}, "Licence"), ({"licence": ["mit"]}, "Licence")):
             with self.assertRaises(P.PasteError, msg=str(kw)) as c:
@@ -203,13 +283,36 @@ class ConvertTest(unittest.TestCase):
         marked = {k: S.parse(made(PLACE, licence=k))["licence"] for k in P.LICENCES}
         self.assertEqual(marked, {"mit": "", "cc0": "", "cc-by": "", "cc-by-nc-sa": "non-commercial", "other": "", "none": "non-commercial"})
         self.assertEqual(S.parse(made(PLACE))["licence"], "non-commercial")                   # none given: Shadertoy's default
-        out = S.parse(made("// Licence: Attribution-NonCommercial\n" + PLACE, licence="other"))
-        self.assertEqual((out["licence"], out["licence_text"]), ("non-commercial", "Other, see the code (non-commercial)"))
+
+    def test_the_codes_own_comments_set_the_mark_whatever_was_chosen(self):
+        for words in ("Attribution-NonCommercial", "CC BY-NC-SA 3.0", "cc by nc", "non-commercial use", "Not for commercial use!"):
+            for licence in ("mit", "cc0", "cc-by", "other"):
+                notes = []
+                out = S.parse(made("// " + words + "\n" + PLACE, licence=licence, notes=notes))
+                self.assertEqual(out["licence"], "non-commercial", (words, licence))
+                self.assertTrue(out["licence_text"].startswith(P.LICENCES[licence]), out["licence_text"])
+                self.assertIn("own comments", notes[1])
+        notes = []
+        for licence in ("cc-by-nc-sa", None):
+            made("// non-commercial\n" + PLACE, licence=licence, notes=notes)
+        self.assertNotIn("own comments", " ".join(notes))               # marked by the choice already
+        for text in (BARE, GOOD):
+            notes = []
+            out = made("// by Ana, CC BY-NC-SA\n" + text, notes=notes)
+            self.assertEqual((S.parse(out)["licence"], "own comments" in notes[-1]), ("non-commercial", True))
+            self.assertEqual(made(out), out)                            # pasted again, it is marked already and stays as it is
+        for words in ("free for commercial use", "nc = noise count", "advanced commerce"):
+            self.assertEqual(S.parse(made("// " + words + "\n" + PLACE, licence="mit"))["licence"], "", words)
+        self.assertEqual(S.parse(made(toy("o.x = by-nc;", "float by = 1.0, nc = 2.0;"), licence="mit"))["licence"], "")     # code, not a comment
 
     def test_a_link_in_a_header_is_a_web_address_or_nothing(self):
-        for v in ("javascript:alert(1)", "https://a\"b", 5, None, "http://", "https://a.example/" + "x" * 200):
+        for v in ("javascript:alert(1)", "https://a\"b", 5, None, "http://", "https://a.example/" + "x" * 200,
+                  "https://a.example/\u202egpj.exe", "https://a.example/\x00", "https://a.example/\x1b[31m", "https://a.example/\u200b",
+                  "https://user:pw@a.example/", "https://a.example@b.example", "https://a.example/x\n"):
             text = "/*" + json.dumps({"NXLX_SOURCE": v, "NXLX_LICENSE": v}) + "*/\n" + BARE
             self.assertEqual(S.parse(text)["source_url"], "", v)
+        for v in ("https://a.example/@ana/x?q=a@b#c", "http://a.example"):
+            self.assertEqual(S.web_address(v), v)
 
 
 class PasteRouteTest(Base):
@@ -235,6 +338,7 @@ class PasteRouteTest(Base):
         self.assertTrue(self.engine.show("Pasted.fs", {"k": 2})["ok"])
         self.assertNotIn("pasted", self.engine.api_set({"action": "upload", "name": "file.fs", "source": GOOD}, None, "t"))
         self.assertEqual(self.paste(code=BARE, name="Bare.fs")["pasted"]["kind"], "isf-bare")
+        self.assertIn("Bare.fs", [s["id"] for s in self.engine.library()])
 
     def test_a_shadertoy_paste_plays_and_is_marked_also_after_a_restart(self):
         r = self.paste(code=FULL, source=URL, credit=WHO)
@@ -269,6 +373,8 @@ class PasteRouteTest(Base):
         self.assertIn("#extension", self.refused(422, code="#extension X : enable\n" + PLACE, source=URL, credit=WHO))
         self.assertIn("generator", self.refused(422, code="void main() { gl_FragColor = IMG_THIS_PIXEL(inputImage); }"))
         self.assertIn("uniform", self.refused(422, code="uniform vec3 iResolution;\n" + PLACE, source=URL, credit=WHO))
+        self.assertIn("plain text", self.refused(422, code="// \ud800\n" + PLACE, source=URL, credit=WHO))
+        self.assertIn("plain text", self.refused(422, code=GOOD + "// \ud800\n"))
         folder = os.path.join(self.tmp, "shaders")
         self.assertEqual(os.listdir(folder) if os.path.isdir(folder) else [], [])
 

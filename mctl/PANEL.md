@@ -1420,15 +1420,20 @@ The answer is an upload's answer (the whole state with `uploaded`: `name`, `size
 Refusals, each with `error` in plain words: 400 for `Name`, `Source`, `Credit` or `Licence` missing or not right (the
 message starts with that word) and for text that is no shader the node knows; 422 for a shader that is not supported
 (`name.fs: it reads iChannel0 (...), which is not supported yet`, and what an upload is refused for); 409 for a name in use
-and for too many uploads. Nothing is stored then. The size limit (`limits.bytes`) is of the finished file: the header and
-the lines added to Shadertoy code take up to about 1.5 KB of it. The kind is known only to the node: ask for Source and
+and for too many uploads. Nothing is stored then. The size limit (`limits.bytes`) is of the pasted code and
+of the finished file both: the header and the lines added to Shadertoy code usually take 0.5 to 1 KB of it (up to about
+1.3 KB with every field full, more where Credit is not plain ASCII). The kind is known only to the node: ask for Source and
 Credit at the first 400 that names them, or always show both fields.
 
 Each shader of `GET /api/shaders` has `licence` ("non-commercial" or "": show the mark "Non-commercial" for the first),
-`licence_text` (the words in the file, for Info) and `source_url` (a web address, safe as a link, or ""). They are read from
+`licence_text` (the words in the file, for Info) and `source_url`, which is "" or an address with this much checked, from
+a paste and from any file alike: it starts with http:// or https://, has at most 200 characters, all visible, with no
+blank space, quote, `<`, `>` or backslash, and no user name (`@`) before the host. Where it leads is not checked: show
+the address itself, and open it in a new tab with `rel="noopener noreferrer"`. They are read from
 the file's own header (`NXLX_LICENSE`, `NXLX_SOURCE`), so they are there after a restart and go with the file. Shadertoy
-code with no `licence`, or `none`, is marked: the site's default is a non-commercial licence. `other` is marked when the
-code's own comments say non-commercial. The picture of a paste follows the rule of a panel upload, next.
+code with no `licence`, or `none`, is marked: the site's default is a non-commercial licence. Whatever was chosen, and for
+ISF code too, code whose own comments name a non-commercial licence is marked, and `pasted.notes` says so. It goes by the
+words, so a comment that says "commercial or non-commercial" is marked as well. The picture of a paste follows the rule of a panel upload, next.
 
 An upload (`POST /api/shaders` upload, `POST /api/media/upload`, which a USB copy uses too) asks for its picture with
 `Thumbs.upload`: first in the queue, ahead of the bundled backlog (one already waiting moves to the front), and an
