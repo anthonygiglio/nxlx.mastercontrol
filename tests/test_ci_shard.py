@@ -74,6 +74,11 @@ class Parts(unittest.TestCase):
             self.assertIn("usage", err.getvalue())
 
 
+# One Python on a pull request, both on master, at night and by hand (D185). The unit parts, the shader job and the
+# checks over them must take the same list, or a check waits for a leg that never ran.
+PYTHONS = ("python: ${{ fromJSON(github.event_name == 'pull_request' && '[\"3.12\"]' || '[\"3.9\", \"3.12\"]') }}")
+
+
 class Workflow(unittest.TestCase):
     def setUp(self):
         self.y = workflow()
@@ -81,7 +86,7 @@ class Workflow(unittest.TestCase):
 
     def test_the_unit_job_runs_each_of_the_parts_once(self):
         self.assertIn("part: [%s]" % ", ".join(str(k) for k in range(1, PARTS + 1)), self.unit)
-        self.assertIn("python: ['3.9', '3.12']", self.unit)
+        self.assertIn(PYTHONS, self.unit)
         self.assertIn("part ${{ matrix.part }} of %d)" % PARTS, self.unit)
         self.assertIn("python tools/ci-shard.py ${{ matrix.part }} %d)" % PARTS, self.unit)
         self.assertIn("-m unittest -v", self.unit)
@@ -106,11 +111,30 @@ class Workflow(unittest.TestCase):
     def test_the_required_checks_wait_for_every_part_and_fail_when_one_did_not_pass(self):
         gate = job(self.y, "test")
         self.assertIn("name: test (${{ matrix.python }})", gate)
-        self.assertIn("python: ['3.9', '3.12']", gate)
+        self.assertIn(PYTHONS, gate)
         self.assertIn("needs: [unit, shaders-gpu]", gate)
         self.assertIn("if: always()", gate, "a skipped check counts as passed")
         self.assertIn('test "${{ needs.unit.result }}" = success', gate)
         self.assertIn("test \"${{ needs['shaders-gpu'].result }}\" = success", gate)
+
+    def test_a_pull_request_runs_less_and_master_and_the_night_run_it_all(self):
+        self.assertEqual(self.y.count(PYTHONS), 3, "the unit parts, the shader job and the checks over them")
+        self.assertNotIn("python: ['3.9', '3.12']", self.y)
+        self.assertRegex(self.y, r"(?m)^  schedule:\n    - cron: ")
+        self.assertRegex(self.y, r"(?m)^  workflow_dispatch:$")
+        self.assertRegex(self.y, r"(?m)^  push:\n    branches: \[master\]$")
+        fx, render, alias = job(self.y, "effects-gpu"), job(self.y, "mctl-render"), job(self.y, "old-render")
+        pi4 = '"way": "desktop OpenGL 3.1 with GLSL 1.40 (a Raspberry Pi 4)"'
+        self.assertEqual(fx.count(pi4), 2, "the Pi 4's context runs on a pull request and on master")
+        for way in ('"way": "OpenGL ES"', '"way": "desktop OpenGL"'):
+            self.assertEqual(fx.count(way), 1, way)
+        self.assertLess(fx.index(pi4), fx.index('"way": "OpenGL ES"'), "the pull request's list comes first")
+        for text in (render, alias):
+            self.assertEqual(text.count("Debian 13, the Pi''s mpv"), 2)
+            self.assertEqual(text.count('"Ubuntu"'), 1)
+            self.assertIn("github.event_name == 'pull_request'", text)
+        self.assertIn("if: github.event_name != 'pull_request'", job(self.y, "panel-ui"))
+        self.assertNotIn("github.event_name", job(self.y, "panel-next-ui"), "the new panel is checked on every pull request")
 
     def test_the_shader_steps_still_say_a_skip_is_a_failure(self):
         gpu = job(self.y, "shaders-gpu")
