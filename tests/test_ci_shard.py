@@ -4,6 +4,7 @@
 the workflow runs each part with every rollback commit fetched, behind the two checks the ruleset requires."""
 import importlib.util
 import io
+import json
 import os
 import re
 import unittest
@@ -74,6 +75,11 @@ class Parts(unittest.TestCase):
             self.assertIn("usage", err.getvalue())
 
 
+# One Python on a pull request, both on master, at night and by hand (D185). The unit parts, the shader job and the
+# checks over them must take the same list, or a check waits for a leg that never ran.
+PYTHONS = ("python: ${{ fromJSON(github.event_name == 'pull_request' && '[\"3.12\"]' || '[\"3.9\", \"3.12\"]') }}")
+
+
 class Workflow(unittest.TestCase):
     def setUp(self):
         self.y = workflow()
@@ -81,7 +87,7 @@ class Workflow(unittest.TestCase):
 
     def test_the_unit_job_runs_each_of_the_parts_once(self):
         self.assertIn("part: [%s]" % ", ".join(str(k) for k in range(1, PARTS + 1)), self.unit)
-        self.assertIn("python: ['3.9', '3.12']", self.unit)
+        self.assertIn(PYTHONS, self.unit)
         self.assertIn("part ${{ matrix.part }} of %d)" % PARTS, self.unit)
         self.assertIn("python tools/ci-shard.py ${{ matrix.part }} %d)" % PARTS, self.unit)
         self.assertIn("-m unittest -v", self.unit)
@@ -106,11 +112,42 @@ class Workflow(unittest.TestCase):
     def test_the_required_checks_wait_for_every_part_and_fail_when_one_did_not_pass(self):
         gate = job(self.y, "test")
         self.assertIn("name: test (${{ matrix.python }})", gate)
-        self.assertIn("python: ['3.9', '3.12']", gate)
+        self.assertIn(PYTHONS, gate)
         self.assertIn("needs: [unit, shaders-gpu]", gate)
         self.assertIn("if: always()", gate, "a skipped check counts as passed")
         self.assertIn('test "${{ needs.unit.result }}" = success', gate)
         self.assertIn("test \"${{ needs['shaders-gpu'].result }}\" = success", gate)
+
+    def lists(self, text):
+        """(what a pull request gets, what every other event gets) of the one matrix a job picks by the event."""
+        found = re.findall(r"fromJSON\(github\.event_name == 'pull_request'\s+&& '((?:[^']|'')*)'\s+\|\| '((?:[^']|'')*)'\)", text)
+        self.assertEqual(len(found), 1, found)
+        return tuple(json.loads(part.replace("''", "'")) for part in found[0])
+
+    def test_a_pull_request_runs_less_and_master_and_the_night_run_it_all(self):
+        self.assertEqual(self.y.count(PYTHONS), 3, "the unit parts, the shader job and the checks over them")
+        self.assertNotIn("python: ['3.9', '3.12']", self.y)
+        self.assertRegex(self.y, r"(?m)^  schedule:\n    - cron: ")
+        self.assertRegex(self.y, r"(?m)^  workflow_dispatch:$")
+        self.assertRegex(self.y, r"(?m)^  push:\n    branches: \[master\]$")
+        # each list as GitHub reads it: the expression's two texts, their doubled quotes undone, as JSON. On a pull
+        # request GitHub reads only the first, so a slip in the second would first show on master.
+        pi4, debian = "desktop OpenGL 3.1 with GLSL 1.40 (a Raspberry Pi 4)", "Debian 13, the Pi's mpv"
+        pr, full = self.lists(job(self.y, "effects-gpu"))
+        self.assertEqual([w["way"] for w in pr], [pi4])
+        self.assertEqual([w["way"] for w in full], ["OpenGL ES", "desktop OpenGL", pi4])
+        self.assertEqual([w["env"] for w in full], ["NXLX_GPU_ONLY=gles", "NXLX_GPU_ONLY=desktop",
+                                                    "NXLX_GPU_ONLY=desktop MESA_GL_VERSION_OVERRIDE=3.1 MESA_GLSL_VERSION_OVERRIDE=140"])
+        self.assertEqual(pr[0], full[2])
+        pr, full = self.lists(job(self.y, "mctl-render"))
+        self.assertEqual(pr, [{"where": debian, "container": "debian:trixie"}])
+        self.assertEqual(full, [{"where": "Ubuntu", "container": ""}] + pr)
+        names = self.lists(job(self.y, "old-render"))
+        self.assertEqual(names, ([debian], ["Ubuntu", debian]), "the old names report the legs the renderer job ran")
+        self.assertEqual(self.lists(self.unit), (["3.12"], ["3.9", "3.12"]))
+        self.assertIn("format('{0}-{1}', github.ref, github.event_name)", self.y, "the night and a push do not share a group")
+        self.assertIn("if: github.event_name != 'pull_request'", job(self.y, "panel-ui"))
+        self.assertNotIn("github.event_name", job(self.y, "panel-next-ui"), "the new panel is checked on every pull request")
 
     def test_the_shader_steps_still_say_a_skip_is_a_failure(self):
         gpu = job(self.y, "shaders-gpu")
