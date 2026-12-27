@@ -219,6 +219,38 @@ class ParityTest(NativeBase):
         print("\n  effects, native against libmpv: worst p99 %s" % (max(worst),))
 
 
+class PasteTest(NativeBase):
+    """Pasted code (D183) made into ISF, through the check, the corrections and the real program."""
+
+    def test_shadertoy_code_draws_the_right_way_up_and_opaque(self):
+        from tests.test_shaderpaste import BARE, PLACE, made
+        for text in (PLACE, BARE):                      # PLACE leaves alpha at 0, which would draw black
+            self.r("mctl-shader", "load", 1, 0, self.generator(made(text)))
+            w, h, px = self.steady()
+            for x, y in ((2, 2), (W - 3, 2), (2, H - 3), (W - 3, H - 3), (W // 2, H // 2)):
+                i = (y * w + x) * 3
+                want = ((x + 0.5) / W * 255, (H - y - 0.5) / H * 255, 64)       # fragCoord counts from the bottom left
+                for got, one in zip(px[i:i + 3], want):
+                    self.assertLess(abs(got - one), 3, (x, y, tuple(px[i:i + 3]), want))
+
+    def test_every_mapped_name_and_a_corrected_global_compile(self):
+        from tests.test_shaderpaste import FULL, made, toy
+        for text in (FULL, toy("o.x = t;", "float t = iTime;")):
+            self.r("mctl-shader", "load", 1, 0, self.generator(S.correct(made(text))[0]))       # raises when the GPU refuses it
+            self.assertEqual(self.slot(0)["state"], "on")
+
+    def test_libmpv_draws_pasted_code_as_the_program_does(self):
+        """What classic mpv gets for the same paste (translate(), as an mpv user shader), against the program's picture."""
+        from tests.test_shaderpaste import BARE, FULL, PLACE, made, toy
+        self.carrier()
+        for text in (PLACE, BARE, FULL, toy("o.x = t;", "float t = iTime;")):
+            parsed = S.parse(S.correct(made(text))[0])
+            self.r("mctl-shader", "clear", 1, 0)
+            a = ParityTest.mpv_shot(self, S.translate(parsed, (W, H), speed=0.0, offset=2.5, desc="nxlx paste %d" % self.n))
+            self.r("mctl-shader", "load", 1, 0, self.write(S.translate_native(parsed, (W, H), speed=0.0, offset=2.5)))
+            self.assertNear(a, self.steady(), text[:30])
+
+
 class LevelTest(NativeBase):
     """The panel's level (brightness) after the programs (D106)."""
 

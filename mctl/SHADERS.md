@@ -1053,6 +1053,9 @@ With a player that has no GPU output (the tests' `--vo=null`), nothing can be ch
               "presets": ["default", "Bright"],
               "inputs": [{"name", "type", "label", "default", "value", "varies",
                           "min"?, "max"?, "values"?, "labels"?}],
+              "licence": "non-commercial" | "",             the mark, read from the file's own header (D183)
+              "licence_text": "MIT",                        the header's NXLX_LICENSE, "" for none
+              "source_url": "https://..." | "",             the header's NXLX_SOURCE, a web address or nothing
               "error": null}],
  "playing": {"id", "name", "values": {input: value, every input but events}, "controls": {"speed", "hue", "brightness"},
              "preset": name | null, "pending": bool, "checked": true | null, "pass_ms"?,
@@ -1085,7 +1088,7 @@ Live access (presenters):
 Full access:
 
 - `POST /api/shaders/presets`: `{"action": "save", "name", "id"?}` keeps what is on the screen (over a preset of that name, in any letter case), `{"action": "rename", "id", "name", "to"}`, `{"action": "delete", "id", "name"}`.
-- `POST /api/shaders`, one action: `{"action": "upload", "name": "x.fs", "source": "<the file's text>", "replace"?: bool}`, `{"action": "delete", "id"}` (also removes its presets and its place in the sets), `{"action": "vibes", "id", "on": bool}` (in or out of the active set), `{"action": "config", "dwell"?, "vary"?, "height"?, "guard"?, "clock"?, "faster"?}` (`height` is one of `render.heights`, or `"auto"` where `render.auto` is not null), `{"action": "set", "op": "add", "name", "shaders"?: ["a.fs", {"id": "b.fs", "preset": "x"}], "dwell"?, "vary"?, "order"?}`, `{"action": "set", "op": "update", "id", ...}`, `{"action": "set", "op": "delete", "id"}` (never the last one), `{"action": "set", "op": "activate", "id"}`, `{"action": "heavy", "id", "on": bool}`.
+- `POST /api/shaders`, one action: `{"action": "upload", "name": "x.fs", "source": "<the file's text>", "replace"?: bool}`, `{"action": "paste", "name", "code", "source"?, "credit"?, "licence"?, "replace"?}` (pasted ISF or Shadertoy code, D183; the contract is in [PANEL.md](PANEL.md)), `{"action": "delete", "id"}` (also removes its presets and its place in the sets), `{"action": "vibes", "id", "on": bool}` (in or out of the active set), `{"action": "config", "dwell"?, "vary"?, "height"?, "guard"?, "clock"?, "faster"?}` (`height` is one of `render.heights`, or `"auto"` where `render.auto` is not null), `{"action": "set", "op": "add", "name", "shaders"?: ["a.fs", {"id": "b.fs", "preset": "x"}], "dwell"?, "vary"?, "order"?}`, `{"action": "set", "op": "update", "id", ...}`, `{"action": "set", "op": "delete", "id"}` (never the last one), `{"action": "set", "op": "activate", "id"}`, `{"action": "heavy", "id", "on": bool}`.
 
 Uploads go through the JSON API (auth, the request header and the Origin check as for every other change), not through the raw media upload path: that path streams gigabytes into the media folder and accepts media extensions only, and a shader is a few kilobytes of text that has to be parsed before it is stored.
 

@@ -192,6 +192,31 @@ def _text(v, limit=MAX_TEXT):
     return "".join(ch for ch in v if unicodedata.category(ch) not in HIDDEN)[:limit].strip()
 
 
+# Two keys of this project's own in an ISF header (D183): where the shader came from, and its licence in words. Other ISF
+# programs pass over keys they do not know.
+KEY_SOURCE, KEY_LICENCE = "NXLX_SOURCE", "NXLX_LICENSE"
+NON_COMMERCIAL = "non-commercial"
+_NC = re.compile(r"non[-\s]{0,3}commercial|\bnot\s+for\s+commercial\b|\b(?:by|sa|cc)[-\s]nc\b|\bnc[-\s](?:sa|nd)\b", re.I)
+_WEB = re.compile(r"https?://[A-Za-z0-9][^\s\"'<>\\]*")
+
+
+def non_commercial(text):
+    """Whether a licence's words, or a comment's, name a non-commercial licence. Words only, so it errs to the mark:
+    "commercial or non-commercial" has it too, as the same words stand in notices that forbid both."""
+    return bool(_NC.search(text))
+
+
+def web_address(v):
+    """`v` if it is an http or https address a panel may offer as a link, else "": at most MAX_TEXT characters, all of
+    them visible, no blank space, quotes, < > or backslash, and no user name before the host (an @ there makes
+    https://known.example@other.example open the other one). Where it leads is not looked at."""
+    if not isinstance(v, str) or len(v) > MAX_TEXT or not _WEB.fullmatch(v):
+        return ""
+    if not v.isprintable() or any(unicodedata.category(ch) in HIDDEN for ch in v):
+        return ""
+    return "" if "@" in re.split(r"[/?#]", v.split("://", 1)[1], maxsplit=1)[0] else v
+
+
 # ---- the ISF header ----------------------------------------------------------------------------------------------------
 def _input(spec, seen, kind=GENERATOR):
     if not isinstance(spec, dict):
@@ -667,7 +692,9 @@ def parse(source, kind=GENERATOR, passes=False):
     cats = [c for c in (_text(c, 40) for c in (cats if isinstance(cats, list) else [])[:16]) if c]
     out = {"description": _text(head.get("DESCRIPTION")), "credit": _text(head.get("CREDIT")), "cost": _text(head.get("COST")),
            "categories": cats, "inputs": clean, "body": body, "code": code, "line": source.count("\n", 0, end + 2) + 1, "kind": kind,
-           "targets": targets, "plan": plan}
+           "targets": targets, "plan": plan,
+           "source_url": web_address(head.get(KEY_SOURCE)), "licence_text": _text(head.get(KEY_LICENCE))}
+    out["licence"] = NON_COMMERCIAL if non_commercial(out["licence_text"]) else ""
     if kind == FILTER:
         # Flash safety (see SHADERS.md): a filter that reads the clock moves by itself, and one whose own words say
         # strobe or flash is made to; both are kept at their own pace unless the box's "faster" opt-in is on.
@@ -1608,7 +1635,8 @@ class Engine:
         return hit[1]
 
     def library(self):
-        """[{"id", "name", "source", "pack", "description", "credit", "cost", "categories", "vibes", "inputs", "error"}],
+        """[{"id", "name", "source", "pack", "description", "credit", "cost", "categories", "vibes", "inputs", "error",
+        "licence" ("non-commercial" or ""), "licence_text" and "source_url" (D183: from the file's own header)}],
         bundled first: the project's own, then each third-party pack, then the uploads. The project's shaders and uploads
         are in Vibes until they are taken out ("disabled"). Two kinds are in the library but not in Vibes until put in
         ("included"): a third-party pack's shaders, and the project's own of the category "Performance"."""
@@ -1630,13 +1658,14 @@ class Engine:
                 seen.add(n)
                 vibes = n in included if pack not in (PACK_OWN, PACK_UPLOADS) else n not in disabled
                 item = {"id": n, "name": n[:-3], "source": source, "pack": pack, "vibes": vibes, "description": "", "credit": "",
-                        "cost": "", "categories": [], "inputs": [], "error": None}
+                        "cost": "", "categories": [], "inputs": [], "error": None, "licence": "", "licence_text": "", "source_url": ""}
                 if source == "bundled" and self._hidden_upload(n):
                     item["hides_upload"] = True     # an older upload of this name lies unused; delete by this id removes it
                 try:
                     p = self._parsed(path)[0]
                     item.update(description=p["description"], credit=p["credit"], cost=p["cost"], categories=list(p["categories"]),
-                                inputs=[dict(i) for i in p["inputs"]])
+                                inputs=[dict(i) for i in p["inputs"]],
+                                licence=p["licence"], licence_text=p["licence_text"], source_url=p["source_url"])
                     if pack == PACK_OWN and not default_in_vibes(p):
                         item["vibes"] = n in included
                 except ShaderError as e:
@@ -2176,6 +2205,24 @@ class Engine:
             out.update(upload_thumb(thumbs, os.path.realpath(final)))
         return out
 
+    def paste(self, body):
+        """Store pasted shader code (D183): ISF code, or the Image tab of a Shadertoy shader, made into an ISF file and
+        then uploaded like any file. Answers (the upload's answer, {"kind", "converted", "notes"})."""
+        from . import shaderpaste
+        name, code = body.get("name"), body.get("code")
+        if isinstance(name, str) and name and not name.endswith(".fs"):
+            name += ".fs"
+        if not isinstance(name, str) or not FILE.fullmatch(name) or not valid_name(name):
+            raise ApiError(400, "Name is missing or not usable: letters, digits, spaces or . _ -, at most 60 characters")
+        notes = []
+        try:
+            kind = shaderpaste.recognise(code)
+            text = shaderpaste.convert(code, kind, name[:-3], body.get("source"), body.get("credit"), body.get("licence"), notes)
+        except shaderpaste.PasteError as e:
+            raise ApiError(e.status, str(e) if e.status == 400 else "%s: %s" % (name, e))
+        uploaded = self.upload(name, text, body.get("replace", False))
+        return uploaded, {"kind": kind, "converted": text != code, "notes": notes}
+
     @staticmethod
     def original_name(name):
         """The file that keeps an upload's text as it came, when the node corrected it: a dot file, never listed."""
@@ -2323,14 +2370,19 @@ class Engine:
         return self.state()
 
     def api_set(self, body, device, client):
-        """One change (an Operator or an Owner, D80): {"action": "upload", "name", "source", "replace"?}, {"action": "delete", "id"},
+        """One change (an Operator or an Owner, D80): {"action": "upload", "name", "source", "replace"?},
+        {"action": "paste", "name", "code", "source"?, "credit"?, "licence"?, "replace"?} (D183), {"action": "delete", "id"},
         {"action": "vibes", "id", "on"} (in or out of the Vibes rotation), {"action": "config", "dwell"?, "vary"?,
         "height"?}."""
         self._need()
         action = body.get("action")
         again = None
-        uploaded = None
-        if action == "upload":
+        uploaded = pasted = None
+        if action == "paste":
+            uploaded, pasted = self.paste(body)
+            if body.get("replace"):
+                again = self.sources_again(uploaded["name"])
+        elif action == "upload":
             uploaded = self.upload(body.get("name"), body.get("source"), body.get("replace", False))
             if body.get("replace"):
                 again = self.sources_again(body.get("name"))
@@ -2352,8 +2404,10 @@ class Engine:
             self._config_keys(cfg, body)
             self._save(cfg)
         else:
-            raise ApiError(400, "action must be upload, delete, vibes or config")
+            raise ApiError(400, "action must be upload, paste, delete, vibes or config")
         state = self.with_sources(self.state(), again)
+        if pasted:
+            state = dict(state, pasted=pasted)
         return dict(state, uploaded=uploaded) if uploaded else state
 
     @staticmethod
