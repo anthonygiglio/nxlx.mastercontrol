@@ -13,8 +13,11 @@ on:
 permissions:
   contents: read
 
+# A pull request has a group of its own, and a newer push to it ends the older run. On master each event has its own
+# group (D185): a group keeps one run going and one waiting, and a newer one takes the waiting one's place, so in one
+# group the nightly run and a push would cancel each other unseen.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('{0}-{1}', github.ref, github.event_name) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Every job has an end, and every step that downloads has an earlier one. On 2026-10-05 a panel-ui job spent more
@@ -145,7 +148,7 @@ jobs:
   test:
     # The checks "test (3.9)" and "test (3.12)" are required by name by the ruleset "Protect master". Since D104 they
     # do no testing of their own: each is green only when every part of the unit tests and both shader jobs passed
-    # (both Pythons: a part that failed on one Python makes both red). `always()` makes them run, and fail, when a
+    # (every Python that ran, one on a pull request since D185: a part that failed on one Python makes both red). `always()` makes them run, and fail, when a
     # part failed or was cancelled; a check that is skipped would count as passed.
     name: test (${{ matrix.python }})
     needs: [unit, shaders-gpu]
@@ -587,7 +590,7 @@ jobs:
     steps:
       - name: The renderer job under its new name, mctl-render, passed
         run: |
-          echo "mctl-render (both legs): ${{ needs.mctl-render.result }}"
+          echo "mctl-render (every leg that ran): ${{ needs.mctl-render.result }}"
           test "${{ needs.mctl-render.result }}" = success
 
   panel-ui:

@@ -8,7 +8,7 @@ The pictures on this page are made by `tests/ui/screenshots.js`, which drives th
 SHOTS=docs/images/ui node tests/ui/screenshots.js     # needs playwright, Chromium and mpv, like tests/ui/panel.test.js
 ```
 
-The CI job "panel-ui" also runs it and uploads the result as the `ui-screenshots` artifact, so a change that breaks a screen shows up there.
+The CI job "panel-ui" also runs it and uploads the result as the `ui-screenshots` artifact, so a change that breaks a screen shows up there. Since D185 that job runs on master and at night, not on a pull request.
 
 ## The Workspace shell (2026-10-08, D65)
 
