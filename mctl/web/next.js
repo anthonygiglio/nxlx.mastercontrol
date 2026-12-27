@@ -3273,12 +3273,16 @@
   // Shadertoy), and so whether Source and Credit are needed, is the node's to say: both are always shown, and a refusal
   // stands at the field it names, with everything typed kept. A name in use is asked about in the place of the name.
   var SP_FIELDS = ['name', 'code', 'source', 'credit', 'licence'], SP_HINT = {};
-  var SP = null;                            // the open form: {busy, asking, askedAt}
+  var SP = null;                            // the open form: {busy, asking, askedAt, unsure}
+  // (a request that ended with no answer may have reached the node all the same)
+  var SP_UNSURE = 'No answer from the node. It may have added the shader: check the list';
   SP_FIELDS.forEach(function (f) { SP_HINT[f] = $('nxsp' + f + 'm').textContent; });
   function stopped(t) { t = sentence(t); return /[.!?]$/.test(t) ? t : t + '.'; }
-  function spField(f, why) {                // the line under a field: what the node refused of it, or what it takes
-    var line = $('nxsp' + f + 'm');
-    setText(line, why ? stopped(why) : SP_HINT[f]);
+  // the line under a field: what the node refused of it, or what it takes; `as`: said as it is (it starts with a name)
+  function spField(f, why, as) {
+    var line = $('nxsp' + f + 'm'), s = line.firstElementChild;
+    if (!s) { line.textContent = ''; s = line.appendChild(el('span')); }
+    setText(s, why ? (as ? why + '.' : stopped(why)) : SP_HINT[f]);
     line.classList.toggle('nx-err', !!why);
     if (why) $('nxsp' + f).setAttribute('aria-invalid', 'true'); else $('nxsp' + f).removeAttribute('aria-invalid');
   }
@@ -3294,7 +3298,7 @@
   }
   function spOpen() {
     if (SP || L.adding || L.item || P.sheet || L.kind !== 'shaders' || !mayAssign()) return;
-    SP = { busy: false, asking: false, askedAt: 0 };
+    SP = { busy: false, asking: false, askedAt: 0, unsure: false };
     SP_FIELDS.forEach(function (f) { $('nxsp' + f).value = f === 'licence' ? 'none' : ''; spField(f, ''); });
     spSay('');
     drawPaste();
@@ -3304,6 +3308,7 @@
   }
   function spClose() {
     if (!SP || SP.busy) return;             // a request on its way is not left: its answer is drawn
+    if (SP.unsure) libLoad();
     SP = null;
     $('nxsppaste').hidden = true;
     $('nxspcode').value = '';
@@ -3319,8 +3324,8 @@
     if (status === 409 && /name of a bundled shader/.test(why)) return 'name';
     return status === 400 || status === 422 ? 'code' : '';
   }
-  function spRefused(f, why) {
-    spField(f, why);
+  function spRefused(f, why, as) {
+    spField(f, why, as);
     var line = $('nxsp' + f + 'm');
     // (what was refused of the code is read, not typed at: the cursor stays on Add, so no keyboard covers the words)
     if (f === 'code') $('nxspadd').focus({ preventScroll: true }); else $('nxsp' + f).focus({ preventScroll: true });
@@ -3361,9 +3366,11 @@
         return;
       }
       drawPaste();
-      var at = spWhere(r.status, why);
-      if (at) { spRefused(at, why); return; }
-      spSay(why, true);
+      var at = spWhere(r.status, why), named = at === 'name' && why.indexOf(file + ' ') === 0;
+      if (named) why = name + why.slice(file.length);       // (the name as it was typed)
+      if (at) { spRefused(at, why, named); return; }
+      if (!r.status) f.unsure = true;
+      spSay(r.status ? why : SP_UNSURE, true);
       $('nxspadd').focus({ preventScroll: true });
     });
   }

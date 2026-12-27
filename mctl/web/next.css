@@ -528,7 +528,13 @@ body[data-look="night"] .nx .nx-btn.nx-pri:active { background: var(--nx-pressed
 .nx-spf { flex: none; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .nx-spf.nx-spcodef { flex: 1 0 auto; }
 .nx-spl { font: 500 14px/20px var(--nx-sans); color: var(--nx-text-2); }
-.nx-spm { min-height: 16px; font: 500 12px/16px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; }
+/* (the line keeps its room whatever it says, two lines on a phone, so no field moves; words longer than that are laid
+   over the gap under it, on the page's colour) */
+.nx-spm { position: relative; z-index: 1; height: 32px; font: 500 12px/16px var(--nx-sans); color: var(--nx-text-3); overflow-wrap: anywhere; pointer-events: none; }
+.nx-spm > span { display: block; background: var(--nx-ground); }
+@media (min-width: 600px) { .nx-spm { height: 16px; } }
+/* (Add keeps its width while it says Adding...) */
+.nx .nx-hd #nxspadd { flex: none; width: 96px; padding: 0 8px; }
 .nx-spm.nx-err { color: var(--nx-problem); }
 .nx-padrow#nxspask { min-height: 44px; gap: 8px; }
 .nx textarea {

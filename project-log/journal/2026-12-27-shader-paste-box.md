@@ -1,5 +1,11 @@
 <!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
      SPDX-License-Identifier: Apache-2.0 -->
+## 2026-12-27, Paste code: the review's fixes (D184)
+
+- At 390 px a refusal of two lines moved the fields 16 px: the line under each field now keeps two lines of room under 600 px, and longer words are laid over the gap below. Add keeps 96 px while it says Adding...
+- A bundled shader's name is refused with the name as typed, with no capital and no `.fs` added. A request with no answer says the node may have added the shader, and closing the form reads the list again.
+- `next-shader-paste.js` also covers 390 x 560, a double submit, Escape and back during a request, the 500 ms guard of Replace, a bundled name, a lost connection, the 20 s limit, and an Operator using the form.
+
 ## 2026-12-27, Paste code in the Library, and the Non-commercial mark (D184)
 
 - New panel only: `#nxlibpaste` and the form `#nxsppaste` in `mctl/web/next.html`, `next.js` and `next.css`; the contract is in `mctl/PANEL.md`. No change on the node's side.

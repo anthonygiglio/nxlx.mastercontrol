@@ -983,8 +983,10 @@ Setup:
   its way) has Name, Code (a monospace box that takes the room left, 240 px at least), Source, Credit and Licence (a menu
   of the node's values, "None / not stated" first chosen). Under each field a line says what it takes, and in its place
   what the node refused: a 400 at the field its message starts with, any other 400 and a 422 under Code, a bundled
-  shader's name under Name; anything else on the line under the head (`#nxspmsg`). The form stays open with everything
-  typed. The panel does not say what the code is: it sends it and the node answers. A name in use (409 "a shader with that
+  shader's name under Name; anything else on the line under the head (`#nxspmsg`). A request with no answer (20 s, or the connection lost) says
+  "No answer from the node. It may have added the shader: check the list.", and closing the form then reads the list
+  again. The lines keep their room (two lines under 600 px) and longer words are laid over the gap under them, and Add
+  keeps its width, so nothing in the form moves. The form stays open with everything typed. The panel does not say what the code is: it sends it and the node answers. A name in use (409 "a shader with that
   name already exists") puts the question in the place of the name (`#nxspask`: Replace, which sends `replace: true` and
   takes no tap for its first 500 ms, and Change name); other 409s have no Replace. Taken: the form closes, the lists are read, the
   line under Add says it as an upload's answer with the first of `pasted.notes`, and a tap reads the next note.

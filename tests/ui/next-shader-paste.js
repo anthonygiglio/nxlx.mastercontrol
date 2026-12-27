@@ -7,7 +7,8 @@
 // name) with everything typed kept; a name in use offers Replace in the form, sent with replace true; an added shader
 // closes the form and says the node's notes; the Non-commercial mark, and the licence and the address in the opened
 // item (an address that is not http or https is text, never a link); an answer of the node's own trouble stays in the
-// form. 390 x 844, 820 x 1180 and 1440 x 900. The only shaders it deletes are its own (nxsp-*.fs).
+// form, as does a lost connection or a node that never answers; one request for a double tap, and nothing closes the form
+// while it is out; no field moves for any refusal. 390 x 844, 390 x 560, 820 x 1180 and 1440 x 900. The only shaders it deletes are its own (nxsp-*.fs).
 const assert = require('assert');
 
 const HEADERS = { 'Content-Type': 'application/json', 'X-MCTL-Request': '1' };
@@ -19,6 +20,8 @@ const TOY = 'void mainImage( out vec4 fragColor, in vec2 fragCoord )\n{\n    vec
 const CHANNEL = TOY.replace('0.5 + 0.5 * sin(iTime)', 'texture(iChannel0, uv).x');
 const ISF = '/*{"DESCRIPTION": "x", "INPUTS": [{"NAME": "zoom", "TYPE": "float", "DEFAULT": 1.0}]}*/\n' +
   'void main() { gl_FragColor = vec4(vec3(zoom * isf_FragNormCoord.x), 1.0); }\n';
+
+const UNSURE = 'No answer from the node. It may have added the shader: check the list.';
 
 /* eslint-disable no-undef */
 function tooWide() {
@@ -45,6 +48,14 @@ function places(mine) {
   return ['nxstore', 'nxlibkinds', 'nxlibadd', 'nxlibpaste', 'nxlibrefresh', 'nxlibmsg'].map((id) => [id, b(document.getElementById(id))])
     .concat([['list', b(document.getElementById('nxliblist')).slice(0, 3)]])
     .concat(mine ? [] : Array.from(document.querySelectorAll('#nxliblist .nx-row')).slice(0, 20).map((e) => [e.getAttribute('data-key'), b(e)]));
+}
+// where each part of the form is in its own scrolled content: [id, top, left, width, height]
+function parts() {
+  const s = document.querySelector('#nxsppaste .nx-scroll');
+  return ['nxsphead', 'nxspcancel', 'nxspadd', 'nxspnamem', 'nxspcode', 'nxspcodem', 'nxspsource', 'nxspsourcem', 'nxspcredit', 'nxspcreditm', 'nxsplicence', 'nxsplicencem'].map((id) => {
+    const e = document.getElementById(id), r = e.getBoundingClientRect();
+    return [id, Math.round(r.top + (s.contains(e) ? s.scrollTop : 0)), Math.round(r.left), Math.round(r.width), Math.round(r.height)];
+  });
 }
 function form() {
   const v = (id) => document.getElementById(id).value, t = (id) => document.getElementById(id).textContent, e = (id) => document.getElementById(id);
@@ -73,7 +84,7 @@ async function check(o) {
     require('./routes').patchUnroute(page);
     page.on('pageerror', (e) => problems.push('pageerror: ' + e.message));
     page.on('dialog', (d) => { problems.push('a dialog of the browser: ' + d.message()); d.dismiss(); });
-    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|409|422|507)/.test(m.text())) problems.push(m.text()); });
+    page.on('console', (m) => { if (m.type() === 'error' && !/status of (400|409|422|507)|ERR_(FAILED|ABORTED)/.test(m.text())) problems.push(m.text()); });
     await page.goto(base + '/next.html#library');
     await page.waitForFunction(() => window.mctlNext === true && document.querySelectorAll('#nxliblist .nx-row').length > 0, null, { timeout: 10000 });
     return page;
@@ -87,8 +98,8 @@ async function check(o) {
     if (wasLocked) await post('/api/guests', { locked: false });
     await tidy();
 
-    for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]]) {
-      const at = (t) => t + ' (' + width + ')';
+    for (const [width, height] of [[390, 844], [390, 560], [820, 1180], [1440, 900]]) {
+      const at = (t) => t + ' (' + width + ' x ' + height + ')';
       const ctx = await browser.newContext({ viewport: { width, height } });
       await ctx.addCookies(cookies);
       const problems = [], sent = [];
@@ -103,7 +114,7 @@ async function check(o) {
           await pause(60);
         }
       };
-      const shot = (n) => (process.env.NXSP_SHOTS ? page.screenshot({ path: process.env.NXSP_SHOTS + '/' + n + '-' + width + '.png' }) : null);
+      const shot = (n) => (process.env.NXSP_SHOTS ? page.screenshot({ path: process.env.NXSP_SHOTS + '/' + n + '-' + width + 'x' + height + '.png' }) : null);
       const begin = async () => {
         await page.click('#nxlibpaste');
         await page.waitForFunction(() => !document.getElementById('nxsppaste').hidden && !document.getElementById('nxsppaste').classList.contains('nx-guard'), null, { timeout: 5000 });
@@ -128,11 +139,14 @@ async function check(o) {
       assert.deepStrictEqual((await page.evaluate(form)).values, ['', '', '', '', 'none'], at('an empty form'));
       assert.deepStrictEqual(await page.evaluate(() => Array.from(document.querySelectorAll('#nxsplicence option')).map((x) => x.value)), ['mit', 'cc0', 'cc-by', 'cc-by-nc-sa', 'other', 'none']);
       await shot('form');
+      const still = await page.evaluate(parts);
+      const stays = async (what) => assert.deepStrictEqual(await page.evaluate(parts), still, at(what + ' moves nothing in the form'));
 
       // -- nothing typed: the node says what is missing, at the Name --
       await page.click('#nxspadd');
       let f = await until((x) => x.lines.length === 1 && x.add, 'the Name is asked for');
       assert(/^Name is missing/.test(f.lines[0][1]) && f.lines[0][0] === 'name' && f.focus === 'nxspname', at(JSON.stringify(f)));
+      await stays('the refusal of the Name');
 
       // -- Shadertoy code with no Source, then no Credit: at the field, everything typed kept --
       sent.length = 0;
@@ -145,12 +159,14 @@ async function check(o) {
       assert.deepStrictEqual(f.values, [NAME, TOY, '', '', 'none'], at('what was typed is kept'));
       assert.deepStrictEqual(sent, [{ action: 'paste', name: NAME, code: TOY, licence: 'none' }], at('the request of a paste'));
       assert.deepStrictEqual(await page.evaluate(tooWide), [], at('nor with a refusal'));
+      await stays('the refusal of Source');
       await shot('refused');
       await page.fill('#nxspsource', PAGE);
       assert.deepStrictEqual((await page.evaluate(form)).lines, [], at('typing at the field takes its refusal away'));
       await page.click('#nxspadd');
       f = await until((x) => x.lines.length === 1 && x.add, 'the missing Credit');
       assert.deepStrictEqual([f.lines[0][0], f.focus], ['credit', 'nxspcredit'], at('then at Credit'));
+      await stays('the refusal of Credit');
       await page.fill('#nxspcredit', 'A. Author');
 
       // -- code the node cannot take (422): the reason under the code, the form open --
@@ -159,7 +175,26 @@ async function check(o) {
       f = await until((x) => x.lines.length === 1 && x.add, 'the refusal of the code');
       assert(f.lines[0][0] === 'code' && /^It reads iChannel0 .*not supported yet/.test(f.lines[0][1]), at(JSON.stringify(f.lines)));
       assert.deepStrictEqual(f.values, [NAME, CHANNEL, PAGE, 'A. Author', 'none'], at('the text is kept'));
+      await stays('the refusal of the code');
       assert.strictEqual((await mine()).length, 0, 'nothing is stored');
+
+      // -- a bundled shader's name: at the Name, as it was typed --
+      await page.fill('#nxspcode', ISF);
+      for (const typed of ['nxlx-aurora', 'nxlx-aurora.fs']) {
+        await page.fill('#nxspname', typed);
+        await page.click('#nxspadd');
+        f = await until((x) => x.lines.length === 1 && x.add, 'the bundled name');
+        assert.deepStrictEqual([f.lines[0], f.asking, f.focus], [['name', typed + ' is the name of a bundled shader; choose another name.'], false, 'nxspname'], at('the refusal of a bundled name'));
+        await stays('the refusal of a bundled name');
+      }
+      // words longer than the room (a long reason of the node's) are laid over the gap, and move nothing either
+      await page.route('**/api/shaders', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 422, contentType: 'application/json', body: JSON.stringify({ error: 'it holds ' + 'a long reason, '.repeat(16) }) }) : r.fallback()));
+      await page.click('#nxspadd');
+      await until((x) => x.lines.length === 1 && x.lines[0][0] === 'code' && x.add, 'a long refusal');
+      await stays('a long refusal');
+      await page.unroute('**/api/shaders');
+      await page.fill('#nxspname', NAME);
+      await page.fill('#nxspcode', CHANNEL);
 
       // -- trouble that is no field's: said at the top of the form --
       await page.route('**/api/shaders', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 507, contentType: 'application/json', body: '{"error": "the disk is full"}' }) : r.fallback()));
@@ -168,12 +203,36 @@ async function check(o) {
       assert(f.open && f.lines.length === 0 && f.values[1] === CHANNEL, at('the form stays, with the text'));
       await page.unroute('**/api/shaders');
 
+      // -- the connection lost: said, and the form stays with its text --
+      await page.route('**/api/shaders', (r) => (r.request().method() === 'POST' ? r.abort() : r.fallback()));
+      await page.click('#nxspadd');
+      f = await until((x) => x.msg === UNSURE && x.add, 'the lost connection');
+      assert.deepStrictEqual([f.open, f.lines, f.values], [true, [], [NAME, CHANNEL, PAGE, 'A. Author', 'none']], at('the form stays, with everything typed'));
+      await page.unroute('**/api/shaders');
+
       // -- taken: the form closes, the list has it, the line says the notes, nothing above the list moves --
+      // (held on its way: a second tap sends nothing, Escape and the back key close nothing, Add keeps its width)
       sent.length = 0;
       await page.fill('#nxspcode', TOY);
-      await page.click('#nxspadd');
+      let go = null;
+      const held = new Promise((done) => { go = done; });
+      await page.route('**/api/shaders', async (r) => { if (r.request().method() === 'POST') await held; return r.fallback(); });
+      try {
+        await page.evaluate(() => { const b = document.getElementById('nxspadd'); b.click(); b.click(); });
+        await page.waitForFunction(() => document.getElementById('nxspadd').textContent === 'Adding...', null, { timeout: 5000 });
+        await stays('Adding...');
+        assert.deepStrictEqual(await page.evaluate(small), [], at('Adding... is whole'));
+        await page.evaluate(() => document.getElementById('nxspname').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+        await page.keyboard.press('Escape');
+        assert.strictEqual(await page.isVisible('#nxsppaste'), true, at('Escape closes nothing during a request'));
+        await page.evaluate(() => history.back());
+        await pause(400);
+        assert.strictEqual(await page.isVisible('#nxsppaste') && await page.evaluate(() => window.mctlNext === true), true, at('nor does the back key'));
+        assert.strictEqual(sent.length, 1, at('a double tap sends one request'));
+      } finally { go(); }
       await until((x) => !x.open, 'the form closes');
-      assert.deepStrictEqual(sent, [{ action: 'paste', name: NAME, code: TOY, source: PAGE, credit: 'A. Author', licence: 'none' }], at('the whole request'));
+      assert.deepStrictEqual(sent, [{ action: 'paste', name: NAME, code: TOY, source: PAGE, credit: 'A. Author', licence: 'none' }], at('the whole request, once'));
+      await page.unroute('**/api/shaders');
       const row = '#nxliblist [data-key="shaders:' + FILE + '"]';
       await page.waitForSelector(row, { timeout: 10000 });
       const said = () => page.textContent('#nxlibmsg');
@@ -207,13 +266,19 @@ async function check(o) {
       await begin();
       await page.fill('#nxspname', NAME);
       await page.fill('#nxspcode', ISF);
-      const tops = () => page.evaluate(() => ['nxspcode', 'nxspsource', 'nxspcredit', 'nxsplicence'].map((id) => Math.round(document.getElementById(id).getBoundingClientRect().top)));
-      const still = await tops();
+      // (Replace takes no tap in its first 500 ms: one is made at the moment the question shows)
+      await page.evaluate(() => {
+        const q = document.getElementById('nxspask');
+        const o = new MutationObserver(() => { if (!q.hidden) { o.disconnect(); window.nxspEarly = true; document.getElementById('nxspreplace').click(); } });
+        window.nxspEarly = false;
+        o.observe(q, { attributes: true, attributeFilter: ['hidden'] });
+      });
       sent.length = 0;
       await page.click('#nxspadd');
       f = await until((x) => x.asking, 'Replace is offered');
       assert.deepStrictEqual([f.what, f.focus, f.add, f.lines], ['Replace nxsp-toy?', 'nxsprename', false, [['name', 'A shader with that name already exists.']]], at('the question'));
-      assert.deepStrictEqual(await tops(), still, at('the question stands in the room of the name'));
+      await stays('the question');
+      assert.deepStrictEqual([await page.evaluate(() => window.nxspEarly), sent.length], [true, 1], at('a tap on Replace at once sends nothing'));
       assert.deepStrictEqual(await page.evaluate(small), [], at('its buttons are whole'));
       assert.deepStrictEqual(await page.evaluate(tooWide), [], at('and fit'));
       await shot('replace');
@@ -261,6 +326,38 @@ async function check(o) {
       await tidy();
     }
 
+    // -- a node that never answers: given up after 20 s (the page's own clock), said, the text kept; closing reads the list --
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await ctx.addCookies(cookies);
+      await ctx.clock.install();
+      const problems = [], page = await open(ctx, problems);
+      let reads = 0, posts = 0, end = null;
+      const never = new Promise((done) => { end = done; });
+      page.on('request', (q) => { if (q.method() === 'GET' && new URL(q.url()).pathname === '/api/shaders') reads++; });
+      await shaders(page);
+      await page.route('**/api/shaders', async (r) => { if (r.request().method() !== 'POST') return r.fallback(); posts++; await never; return r.abort().catch(() => {}); });
+      await page.click('#nxlibpaste');
+      await page.clock.runFor(600);
+      await page.fill('#nxspname', NAME);
+      await page.fill('#nxspcode', ISF);
+      await page.click('#nxspadd');
+      await page.clock.runFor(2000);
+      assert.strictEqual(await page.textContent('#nxspmsg'), 'Waiting for the node...', 'a slow node is said');
+      await page.clock.runFor(18500);
+      await page.waitForFunction((t) => document.getElementById('nxspmsg').textContent === t, UNSURE, { timeout: 5000 });
+      const f = await page.evaluate(form);
+      assert.deepStrictEqual([f.open, f.add, f.values[0], f.values[1], posts], [true, true, NAME, ISF, 1], 'given up after 20 s, with the text kept');
+      const before = reads;
+      await page.click('#nxspcancel');
+      for (let i = 0; i < 50 && reads === before; i++) await pause(100);
+      assert(reads > before, 'closing the form then reads the list again');
+      end();
+      await page.unroute('**/api/shaders');
+      assert.deepStrictEqual(problems, [], 'no errors on the page of the node that never answers');
+      await ctx.close();
+    }
+
     // -- the roles: an Operator pastes; a Guest has no button, and the node refuses a Guest's paste --
     for (const [role, has] of [['live', true], ['view', false]]) {
       const r = await post('/api/devices/invite', { name: 'paste ' + role, role });
@@ -273,8 +370,19 @@ async function check(o) {
       await shaders(page);
       assert.strictEqual(await page.isVisible('#nxlibpaste'), has, role + ': Paste code');
       assert.strictEqual(await page.isVisible('#nxlibadd'), has, role + ': as Add');
-      const status = (await ctx.request.post(base + '/api/shaders', { data: { action: 'paste', name: PLAIN, code: ISF }, headers: HEADERS })).status();
-      assert.strictEqual(status, has ? 200 : 403, role + ': the node says the same');
+      if (has) {
+        await page.click('#nxlibpaste');
+        await page.waitForFunction(() => !document.getElementById('nxsppaste').hidden && !document.getElementById('nxsppaste').classList.contains('nx-guard'), null, { timeout: 5000 });
+        await page.fill('#nxspname', PLAIN);
+        await page.fill('#nxspcode', ISF);
+        await page.click('#nxspadd');
+        await page.waitForSelector('#nxsppaste', { state: 'hidden', timeout: 10000 });
+        await page.waitForSelector('#nxliblist [data-key="shaders:' + PLAIN + '.fs"]', { timeout: 10000 });
+        assert(/^Added nxsp-isf\./.test(await page.textContent('#nxlibmsg')), 'an Operator adds a shader with the form');
+      } else {
+        const status = (await ctx.request.post(base + '/api/shaders', { data: { action: 'paste', name: PLAIN, code: ISF }, headers: HEADERS })).status();
+        assert.strictEqual(status, 403, role + ': the node says the same');
+      }
       assert.deepStrictEqual(problems, [], role + ': no errors on the page');
       await ctx.close();
     }
