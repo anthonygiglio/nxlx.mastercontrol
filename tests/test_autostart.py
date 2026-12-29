@@ -135,54 +135,6 @@ class AutostartTest(unittest.TestCase):
             self.a.tick()                        # the player idles for a long time: still nothing new
         self.assertEqual(len(self.api.calls), 1)
 
-    def late_screen(self, answer):
-        """A player that starts with no screen (pid 100), then a new one that has it (pid 101)."""
-        self.asked, self.blind = [], {100}
-        outer = self
-
-        class Screen:
-            def watch(self, pid):
-                pass
-
-            def without_screen(self, pid):
-                return pid in outer.blind
-        self.api.screen = Screen()
-
-        def bring_back():
-            self.asked.append(self.api.pid)
-            if isinstance(answer, Exception):
-                raise answer
-            return answer
-        self.api.play_for_new_screen = bring_back
-        self.api.pid = 100
-        self.a.tick()
-        self.api.pid = None                         # the moment between the two players
-        self.a.tick()
-        self.api.pid = 101
-
-    def test_what_was_played_before_the_screen_came_plays_with_autostart_off(self):
-        self.late_screen(True)
-        self.assertTrue(self.a.tick())
-        self.assertFalse(self.a.tick())
-        self.assertEqual((self.asked, self.api.calls), ([101], []))
-        self.api.pid = 102                          # a later restart, with the screen there all along, is an ordinary one
-        self.assertFalse(self.a.tick())
-        self.assertEqual(self.asked, [101])
-
-    def test_what_was_played_goes_before_the_autostart_and_the_autostart_runs_without_it(self):
-        self.cfg(mode="file", file="a.mp4")
-        for answer, calls in ((True, 1), (False, 2), (ApiError(404, "no such file"), 2)):
-            self.a.seen_pid, self.api.calls = None, []
-            self.late_screen(answer)
-            self.a.tick()
-            self.assertEqual((self.asked, len(self.api.calls)), ([101], calls), answer)
-
-    def test_the_first_player_ever_seen_brings_nothing_back(self):
-        self.late_screen(True)
-        self.a.seen_pid = None
-        self.a.tick()
-        self.assertEqual(self.asked, [])
-
     def test_a_restarted_player_is_started_again(self):
         self.cfg(mode="all")
         self.api.pid = 100

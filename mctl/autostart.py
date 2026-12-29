@@ -3,8 +3,7 @@
 """Autostart: what the box plays by itself, without anyone touching the panel.
 
 Runs when the web service starts, and again whenever the player (mpv) has been restarted, so a
-crash at a gig recovers on its own. When the player started again because a screen came (mctl/latescreen.py), what was
-played before the screen was there is played first, whatever the mode; only without such a play does the mode run. It never plays again just because playback stopped: if the
+crash at a gig recovers on its own. It never plays again just because playback stopped: if the
 player process is still the one we saw, a Stop from the panel stays a stop.
 
 Modes: `off` (default), `file` (one clip), `all` (every clip in the media folder, in order or shuffled),
@@ -100,7 +99,6 @@ class Autostart:
         self._sleep = sleep or time.sleep
         self.interval = interval
         self.seen_pid = None
-        self._no_screen = False     # the player seen last started without a screen (Screen.without_screen)
         self._ticks = 0
         self._level_owed = 0        # tries left to put the picture's level back on the player that was seen last
         self._usb_seen = None       # USB drives with clips at the last look (mode usb)
@@ -217,12 +215,9 @@ class Autostart:
         pid = self._pid()
         self._ticks += 1
         screen = getattr(self.api, "screen", None)
-        came_after = self._no_screen        # for a new player: the one before it had no screen
         if screen is not None:              # the screen's mode (D90): a try's countdown, a mode that gave no screen
             try:
                 screen.watch(pid)
-                if pid is not None:
-                    self._no_screen = screen.without_screen(pid)
             except Exception as e:
                 self.log("nxlx-web: screen output: %s" % e)
         if pid is not None and pid == self.seen_pid and self._ticks % AUDIO_CHECK_EVERY == 0:
@@ -283,12 +278,6 @@ class Autostart:
                 apply_mapper()
             except Exception as e:
                 self.log("nxlx-web: could not put the mapping back: %s" % e)
-        if came_after and not first_sight:
-            try:
-                if self.api.play_for_new_screen():
-                    return True
-            except Exception as e:
-                self.log("nxlx-web: what was played before the screen came did not start: %s" % (getattr(e, "message", None) or e))
         cfg = self.settings.data["autostart"]
         if cfg["mode"] == "off":
             return False

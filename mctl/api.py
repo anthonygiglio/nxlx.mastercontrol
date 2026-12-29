@@ -344,7 +344,6 @@ class Api:
         self.leases = None        # lease.Leases or None (mctl/lease.py, D132 slice 4b): the lease on carried devices, pokes, the 24 hour lapse
         self.request = threading.local()    # what the server knows about the request being handled on this thread: .secure
         self._last_play = None    # the body of the last play of Source 1 (a clip, a pad, a list...), in memory only, never saved: Play after Stop
-        self._last_play_mark = None    # the count of wishes (transitions.generation) when that play was taken: still the same, nothing newer came
         self.capture = None       # Capture or None (live input from a USB capture device)
         self.thumbs = None        # thumbs.Thumbs or None (D166): the pictures of clips and stills; set in server.build
         self.clipcheck = None     # clipcheck.ClipCheck or None (D180): the look at a clip after its upload; set in server.build
@@ -2737,20 +2736,7 @@ class Api:
         out = self._play_one(body, device, client)
         if isinstance(body, dict) and ("source" not in body or self._source_target(body) == 1):
             self._last_play = copy.deepcopy(body)
-            self._last_play_mark = self.transitions.generation()
         return out
-
-    def play_for_new_screen(self):
-        """The player started again because a screen came, and what was played before nobody could see: play it, from its
-        start, if it is still the newest wish (no Stop, shader or other play since). True when something plays or was
-        started; False when there is nothing to bring back. Called by the autostart's watch."""
-        if (self._player_call(self.player.status) or {}).get("path"):
-            return True                         # somebody was quicker: theirs stays
-        if self._last_play is None or self._last_play_mark != self.transitions.generation():
-            return False
-        self.replay(None, "a screen that came")
-        self.log("nxlx-web: a screen came and the player started again: what was played before it plays from its start")
-        return True
 
     def replay(self, device, client):
         """Play again what was last played on Source 1, from its start (a clip, a pad's clip, or a list from its first clip)."""

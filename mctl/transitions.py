@@ -457,14 +457,13 @@ class Transitions:
                 if player.ipc.request("get_property", "idle-active") is True:
                     return self._let_go(token, froze)
                 size = player.osd_size()
-                if not size:
-                    # The player has no screen (none was connected when it started): there is nothing to take a still of,
-                    # which says nothing of how this node copes. A cut, never a give-up, so the first play after the
-                    # screen has come blends again.
+                if not size and self._no_screen(player):
+                    # None was connected when the player started: there is nothing to take a still of, which says nothing
+                    # of how this node copes. A cut, never a give-up, so the first play after the screen has come blends.
                     self.log("nxlx-web: no %s, a cut instead: the player has no screen" % name)
                     return self._let_go(token, froze)
-                if size[0] * size[1] > MAX_PIXELS:
-                    raise StillError("the screen is larger than 2560 x 1440")
+                if not size or size[0] * size[1] > MAX_PIXELS:
+                    raise StillError("no screen size")
                 pid = player.ipc.request("get_property", "pid")
                 # What kind of still, and at what size (D89), decided before the freeze: where the player draws an
                 # overlay at a size of its own, the clip's own picture when that is the screen and smaller than it,
@@ -572,6 +571,16 @@ class Transitions:
             else:
                 self._slow = []
             return token
+
+    @staticmethod
+    def _no_screen(player):
+        """True only when the player answers that its screen is 0 wide, which is what mpv says without a video output.
+        `osd_size` gives None for that and for a player that did not answer; the second is no missing screen."""
+        try:
+            width = player.ipc.request("get_property", "osd-width")
+        except PlayerError:
+            return False
+        return isinstance(width, (int, float)) and not isinstance(width, bool) and width <= 0
 
     def _scales(self, player, pid):
         """True if the player process `pid` draws an overlay at a size of its own (D89). Asked once per process,
