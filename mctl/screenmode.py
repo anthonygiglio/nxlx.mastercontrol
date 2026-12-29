@@ -545,11 +545,6 @@ class Screen:
             self._report_cache = (key, clean_report(read_json(self.report_file)))
         return self._report_cache[1]
 
-    def without_screen(self, pid):
-        """True when the player `pid` is one that found no screen when it started, as it said itself. Asks it nothing."""
-        rep = self.report()
-        return bool(rep) and pid is not None and rep["pid"] == pid and not rep["connector"]
-
     def _pid(self):
         try:
             return self.api.player.ipc.request("get_property", "pid")

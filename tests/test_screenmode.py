@@ -515,21 +515,15 @@ class ScreenTest(unittest.TestCase):
     def later(self, seconds):
         self.now[0] += seconds
 
-    def test_a_player_without_a_screen_is_known_by_its_own_report_until_the_next_one_has_it(self):
-        self.assertFalse(self.screen.without_screen(self.api.player.pid))
+    def test_the_status_says_no_screen_and_then_the_mode_once_the_player_started_again_with_one(self):
         text, layout = self.text, self.layout
         self.text, self.layout = "", [dict(c, status="disconnected", modes=[]) for c in layout]
         self.api.player.pid += 1
         self.player_started()
-        blind = self.api.player.pid
-        self.assertTrue(self.screen.without_screen(blind))
-        self.assertFalse(self.screen.without_screen(blind + 1), "the report is another player's")
-        self.assertFalse(self.screen.without_screen(None))
         self.assertIn("no screen is connected", self.screen.brief()["why"])
         self.text, self.layout = text, layout               # the screen comes and the player starts again
         self.api.player.pid += 1
         self.player_started()
-        self.assertFalse(self.screen.without_screen(self.api.player.pid))
         self.assertEqual((self.screen.brief()["used"], self.screen.brief()["why"]), ("1920x1080@60.00", ""))
 
     def test_the_page_lists_the_screens_modes_automatic_first_and_says_what_is_used(self):

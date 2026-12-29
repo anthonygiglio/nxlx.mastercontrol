@@ -329,6 +329,16 @@ class ServeTest(RendererBase):
         self.assertEqual(seen["watch"], [{"classic": True}])
 
 
+class CountWordsTest(unittest.TestCase):
+    def test_a_count_that_cannot_be_kept_is_said_in_the_words_of_what_draws(self):
+        for classic, head in ((True, "nxlx-player: screen output: "), (False, "nxlx-player: renderer: ")):
+            f = Fake(self)
+            shutil.rmtree(f.rundir)
+            f.watcher(classic=classic)
+            self.assertEqual(len(f.lines), 1)
+            self.assertTrue(f.lines[0].startswith(head + "the count of switches cannot be kept"), f.lines)
+
+
 class KillTest(unittest.TestCase):
     """The code that ends a process: the start-time guard, the double fork and what the watcher is handed."""
 

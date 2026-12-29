@@ -27,6 +27,10 @@ starts with no screen: mpv may open a screen that comes later, but with that scr
 (D90), a clip that was started before has lost its video, and the player's report goes on saying that no screen is
 connected. The same watcher ends the player once, with the same waits, and the next start is a normal one. Only a start
 with no screen is watched: a screen that goes away later is left to mpv, as before.
+
+The restart empties the player, as any restart does: the automatic start runs again if one is set, and else nothing plays
+until somebody presses Play. That includes the sound: on a node used for sound only, connecting a screen cuts what is heard,
+and only the automatic start brings sound back by itself.
 """
 import os
 import signal
@@ -104,8 +108,9 @@ class Watcher:
             screenmode.write_json(self.path, {"boot": self.boot, "switches": self._switches()})
         except OSError as e:
             self.floor = True
-            self.log("nxlx-player: renderer: the count of switches cannot be kept (%s); no switch comes sooner than %d s "
-                     "after the player starts, whatever the count says" % (e.strerror or e, self.gap))
+            self.log("nxlx-player: %s: the count of switches cannot be kept (%s); no switch comes sooner than %d s "
+                     "after the player starts, whatever the count says"
+                     % ("screen output" if self.classic else "renderer", e.strerror or e, self.gap))
 
     def _switches(self):
         data = screenmode.read_json(self.path)
