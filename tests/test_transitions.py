@@ -968,6 +968,22 @@ class Crossfade(Base):
                 self.play()
             self.assertEqual(self.tr.given_up, "", seconds)
 
+    def test_a_player_without_a_screen_cuts_and_blends_again_once_the_screen_is_there(self):
+        size, self.player.osd_size = self.player.osd_size, lambda: None
+        for name in ("a.mp4", "b.mov", "a.mp4"):
+            del self.player.calls[:]
+            self.play(name)
+            self.assertEqual((self.tr.given_up, self.tr.running), ("", None), name)
+            self.assertIn("play", self.names())
+            self.assertNotIn("still", self.names())
+            self.assertNotIn("pause", self.names(), "nothing was frozen")
+        self.assertTrue(any("the player has no screen" in line for line in self.lines), self.lines)
+        self.assertFalse(any("given up" in line for line in self.lines), self.lines)
+        self.player.osd_size = size                         # the screen has come: no wait, no restart of the panel
+        del self.player.calls[:]
+        self.play("b.mov")
+        self.assertEqual(self.names()[:4], ["pause", "still", "overlay", "play"])
+
     def test_a_still_that_took_hopelessly_long_gives_up_at_once(self):
         self.slow_stills(T.HOPELESS + 0.5)
         self.play()

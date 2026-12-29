@@ -457,8 +457,14 @@ class Transitions:
                 if player.ipc.request("get_property", "idle-active") is True:
                     return self._let_go(token, froze)
                 size = player.osd_size()
-                if not size or size[0] * size[1] > MAX_PIXELS:
-                    raise StillError("no screen size")
+                if not size:
+                    # The player has no screen (none was connected when it started): there is nothing to take a still of,
+                    # which says nothing of how this node copes. A cut, never a give-up, so the first play after the
+                    # screen has come blends again.
+                    self.log("nxlx-web: no %s, a cut instead: the player has no screen" % name)
+                    return self._let_go(token, froze)
+                if size[0] * size[1] > MAX_PIXELS:
+                    raise StillError("the screen is larger than 2560 x 1440")
                 pid = player.ipc.request("get_property", "pid")
                 # What kind of still, and at what size (D89), decided before the freeze: where the player draws an
                 # overlay at a size of its own, the clip's own picture when that is the screen and smaller than it,
