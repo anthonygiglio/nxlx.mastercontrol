@@ -2218,6 +2218,43 @@ class SourcesTest(SourcesBase):
         r("set_property", "brightness", 0)
         self.assertTrue(r.wait(lambda: near(r.pixel(3 * W // 4, H // 2), GREEN)), r.pixel(3 * W // 4, H // 2))
 
+    def test_many_changed_levels_in_a_row_answer_fast_whatever_is_not_drawn(self):
+        # J-224: every changed brightness is a new frame on every layer, and libmpv waited 0.2 s for each one that nobody
+        # took: those of the back layer and of a source that plays nothing. A 2 second fade took 8.
+        r = self.r
+        clip = os.path.join(self.tmp, "clip.mp4")
+        make_clip(self, clip, 4)
+
+        def quick(what):
+            took = []
+            for i in range(12):
+                t = time.monotonic()
+                r("set_property", "brightness", -10 - 40 * (i % 2))
+                took.append(round(time.monotonic() - t, 3))
+            self.assertLess(sorted(took)[6], 0.15, "%s: a set took %s" % (what, took))
+        quick("nothing plays")
+        r.load(self.red)
+        quick("a picture on source 1, the back layer never used")
+        self.fade(self.blue, 0.3)
+        self.settled()
+        quick("the back layer was the front once")
+        self.to(2, clip)
+        r("mctl-source", 2, "set_property", "pause", True)
+        quick("source 2 is paused")
+        r("mctl-source", 2, "stop")
+        self.assertTrue(r.wait(lambda: self.source(2)["idle"] is True))
+        quick("source 2 has stopped")
+        # the last one wins, on the screen and on the layers that are not drawn: they come in with it
+        r("set_property", "brightness", -100)
+        self.assertTrue(r.wait(lambda: near(self.centre(), BLACK)), self.centre())
+        self.to(2, self.green)
+        self.show_halves(1, 2)
+        self.fade(self.red, 0.3)
+        self.settled()
+        self.halves_are(BLACK, BLACK)
+        r("set_property", "brightness", 0)
+        self.assertTrue(r.wait(lambda: near(r.pixel(W // 4, H // 2), RED) and near(r.pixel(3 * W // 4, H // 2), GREEN)), r.stderr())
+
     def test_what_is_not_a_source_command_is_refused_with_mpvs_words(self):
         r = self.r
         p = self.blue

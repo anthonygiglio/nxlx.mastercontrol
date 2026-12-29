@@ -321,7 +321,8 @@ class Vibes:
         """Our own fade, in steps: down from `start` to black, or up from black to the mix opacity. Every step is set
         through the player only while the epoch is still ours. False when the screen was lost or Vibes was stopped.
         The steps are paced against the clock, so the fade takes `seconds` whatever the round trips to the player
-        cost (measured on a Pi 4: sleeping a full step each time made a 1.0 s dip take 1.15 to 1.49 s)."""
+        cost (measured on a Pi 4: sleeping a full step each time made a 1.0 s dip take 1.15 to 1.49 s). Steps whose time
+        has passed while the player was busy are left out, as in the Fader; the last one never is."""
         steps = max(1, int(seconds * FADE_STEPS_PER_SECOND))
         fader = getattr(self.api, "fader", None)
         current = getattr(fader, "current", None)
@@ -349,7 +350,10 @@ class Vibes:
         elif self._dip_token is None and current is not None and self._dipped is False:
             return True                             # somebody took the level during our dip: it is theirs
         began = self._clock()
-        for i in range(1, steps + 1):
+        i = 0
+        while i < steps:
+            due = int((self._clock() - began) * steps / seconds) if seconds > 0 else steps
+            i = min(steps, max(i + 1, due))
             wait = began + seconds * i / steps - self._clock()
             if wait > 0:
                 self._sleep(wait)

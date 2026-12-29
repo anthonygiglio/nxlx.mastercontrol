@@ -769,6 +769,19 @@ static void layer_render(Layer *l)
     render_last_fence = NULL;
 }
 
+// Takes the frame a layer that is not drawn has handed over, without drawing it. libmpv's video output waits up to 0.2 s
+// for each frame it hands over to be taken, and up to 0.2 s more for the swap after it, and a set_property that is
+// answered by that core waits behind it. A changed brightness makes such a frame on every layer, so with one that nobody
+// took (the back layer, an idle source) every step of a fade took 0.2 s (J-224). libmpv keeps the frame as its current
+// one: the layer stays dirty, and is drawn with it as soon as it is on the screen.
+static void layer_skip(Layer *l)
+{
+    int skip = 1, block = 0;
+    mpv_render_param rp[] = { { MPV_RENDER_PARAM_SKIP_RENDERING, &skip }, { MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block }, { 0 } };
+    mpv_render_context_render(l->rc, rp);
+    mpv_render_context_report_swap(l->rc);
+}
+
 static void layer_close(Layer *l)
 {
     // the event thread lets go of the handle first: it must never wait on one that is gone
@@ -1337,6 +1350,7 @@ int main(int argc, char **argv)
         gfx_take();
         Layer *front = &video[fi], *back = &video[1 - fi];
         int fresh = 0;                                      // source 1's picture is new this frame (D106)
+        int handed[MAX_LAYERS] = { 0 };                     // the layer has a frame for us this turn: drawn below, or skipped
 #ifdef NXLX_RENDER_TEST_HOOKS
         send_held_stop(phase);
 #endif
@@ -1344,7 +1358,7 @@ int main(int argc, char **argv)
         for (int i = 0; i < nlayers; i++) {
             // every layer's update is taken at every turn (libmpv asks for that), whether or not it is drawn
             uint64_t uv = mpv_render_context_update(video[i].rc);
-            if (uv & MPV_RENDER_UPDATE_FRAME) video[i].dirty = 1;
+            if (uv & MPV_RENDER_UPDATE_FRAME) video[i].dirty = handed[i] = 1;
             int vc = __atomic_load_n(&video[i].changed, __ATOMIC_ACQUIRE);
             if (vc != video[i].seen) { video[i].seen = vc; video[i].dirty = 1; }
         }
@@ -1395,6 +1409,8 @@ int main(int argc, char **argv)
             fresh = 1;
             app.back_drawn++;
             __atomic_add_fetch(&app.layer_drawn[1 - fi], 1, __ATOMIC_RELAXED);
+        } else if (handed[1 - fi]) {
+            layer_skip(back);
         }
         // Sources 2 to N (D101): each converts at most one clip frame a turn, and only a new one. An idle source
         // has none (it is drawn once more as it goes idle, which gives its empty picture), so it costs nothing.
@@ -1412,6 +1428,8 @@ int main(int argc, char **argv)
                 if (idle) idle_drawn[i] = 1;
                 __atomic_add_fetch(&app.layer_drawn[i], 1, __ATOMIC_RELAXED);
                 drew = 1;
+            } else if (handed[i]) {
+                layer_skip(&video[i]);
             }
             // the source's own programs (D106): its effects over its clip. An idle source shows its black and runs
             // none of them (an invert over black would light its surface white: the review of #168)
