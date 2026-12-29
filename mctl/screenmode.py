@@ -30,8 +30,8 @@ to 0.01 Hz: `round(R * 100)` against the mode's own rate, `clock * 1000 / htotal
 `--idle` mpv then stays up with no screen at all. So the text passed is always one of mpv's own list, R written as
 mpv prints it (`%.2f`); where an interlaced mode of the same numbers comes first in the list, its index is passed.
 
-With no screen connected nothing is passed, as before: mpv takes the first connected screen when one comes, and a
-mode is chosen at the next start of the player. Forcing a mode at boot (`video=HDMI-A-1:...D`) is not built (D90).
+With no screen connected nothing is passed. The player's service watches for a screen (mctl/latescreen.py) and starts the
+player again once when one has come, and the mode is chosen then. Forcing a mode at boot (`video=HDMI-A-1:...D`) is not built (D90).
 """
 
 import json
@@ -327,7 +327,7 @@ def decide(wanted, screens, problem, sysfs, boot):
            "own": None, "automatic": None}
     connected = [c for c in sysfs if c.get("status") == "connected" and not c["connector"].lower().startswith("writeback")]
     if not screens:
-        rep["why"] = ("no screen is connected: the player starts as it always did and takes a screen's own mode when one comes"
+        rep["why"] = ("no screen is connected: the player waits for one, and chooses its mode when it comes"
                       if not connected else "the screen's modes could not be read (%s), so its own mode is used" % (problem or "no answer"))
         return rep
     # Which screen: help lists only connected connectors, card by card. A board can have two cards (a Pi 5: HDMI on
@@ -544,6 +544,11 @@ class Screen:
         if self._report_cache[0] != key:
             self._report_cache = (key, clean_report(read_json(self.report_file)))
         return self._report_cache[1]
+
+    def without_screen(self, pid):
+        """True when the player `pid` is one that found no screen when it started, as it said itself. Asks it nothing."""
+        rep = self.report()
+        return bool(rep) and pid is not None and rep["pid"] == pid and not rep["connector"]
 
     def _pid(self):
         try:

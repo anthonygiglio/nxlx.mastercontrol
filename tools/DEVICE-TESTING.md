@@ -558,7 +558,7 @@ crossfade's still. Clips: one 1080p H.264 at 29.97, one at 25, one 720p at 30.
 | S6 | S5 again and do nothing | Back to Automatic by itself after 15 s, with the line "Nobody kept ..." | That it came back |
 | S7 | S5 again and press Keep; restart the box | After the restart the screen is still at 50 Hz | |
 | S8 | Choose a mode the projector says it cannot show (on the monitor, the 75 Hz one; an X39 at 1920 x 1080) and do nothing | Black or "out of range" on the screen, back by itself after 15 s | That it came back |
-| S9 | Boot with the screen OFF or unplugged, then switch it on | As before D90: the player takes the screen's own mode when it comes (the journal says "no screen is connected") | What the screen shows, and whether Restart player (Setup > About and power) then brings Automatic's mode |
+| S9 | Boot with the screen OFF or unplugged, then switch it on | The journal says "no screen is connected", and a few seconds after the screen comes the player starts again by itself, once, in Automatic's mode (rows LC1 to LC5) | What the screen shows, and the mode in `/run/nxlx/player/screen.json` |
 | S10 | Hot-plug: unplug the monitor while it plays, plug the projector in | Note what happens. Nothing here follows a hot-plug: mpv keeps the mode it has until the player restarts | What the projector shows before and after Restart player |
 | S11 | The Epson X27 or X39 at 1024 x 768 (Automatic) against 1920 x 1080 at 60 (by hand): the test pattern in each | At 1024 x 768 the grid's squares are square, the red border is on every edge and the words say "1024 x 768 at 60 Hz (Automatic)" | A photo of each: at 1080p the projector shows 1024 x 576 with bars and scales twice; whether that is visibly softer is the reason for Automatic's choice |
 | S12 | The test pattern on each screen | A red line one pixel wide at the very edge on all four sides; squares in a grid; the words at the top left | Which edges are cut off (overscan): the TV or projector's own setting, not the box's |
@@ -1100,6 +1100,19 @@ With New chosen, a box that boots with no screen falls back to classic mpv; when
 | LS7 | A projector that reports connected before it has modes: boot with it warming up. `cat /sys/class/drm/card*-HDMI*/status /sys/class/drm/card*-HDMI*/modes` while it warms | (First confirm on the node's kernel that `modes` fills on a hotplug, not only at boot.) While `modes` is empty the watcher does not switch; when modes appear (and stay 3 s) the player restarts once and mctl-render draws | A restart while `modes` is empty, or classic all boot because no watcher was started |
 | LS8 | Unplug (or switch off) the screen while mctl-render draws; wait 2 minutes; plug it back | The player falls back to classic ("ended twice in a row (exit 2)", "watching for one"), then within about 10 s of the screen settling mctl-render draws again | Classic stays after the screen is back |
 | LS9 | Two short unplugs, a minute apart, while mctl-render draws; replug after each. Record the journal | Nothing is decided here: it records what happens. Expected by the code: each unplug ends mctl-render with exit 3 (or 2), so the second gives "ended twice in a row (exit 3)" and classic stays (D105); with exit 2 the watcher brings mctl-render back | What the exit codes were, and whether the box ended on classic or mctl-render |
+
+### A screen that comes after the player starts, on a node that draws with classic mpv (J-225): not yet run on a node
+
+A Pi 3B, or any node with Classic chosen. Automatic start is off in LC1 to LC4.
+
+| Row | Do | Good | Bad |
+|---|---|---|---|
+| LC1 | Screen away, `sudo systemctl restart nxlx-player`, then `journalctl -u nxlx-player -n 10` and `cat /run/nxlx/player/screen.json` | "no screen is connected: the player waits for one", "no screen with a mode is connected; watching for one, to restart the player when it comes"; the panel says no screen is connected | No "watching for one" line |
+| LC2 | Start a looping clip from the panel, then connect the screen and wait 15 s | One "a screen is connected now (HDMI-A-1) and the player started without one; restarting the player once" line; `screen.json` has a connector and `used` 1920x1080@60.00 where the screen lists it; the clip plays from its start on the screen; the panel shows that clip and the mode; `journalctl -u nxlx-web` says "a screen came and the player started again" | A black screen, the old "no screen" words, or a second restart |
+| LC3 | LC1 again, start a clip, press Stop, then connect the screen | The player restarts once and nothing plays | The clip comes back |
+| LC4 | After LC2 choose Crossfade and start another clip, without restarting nxlx-web | A crossfade; no "transitions given up" line. (A clip changed for another while the screen was away says "a cut instead: the player has no screen") | A dip to black |
+| LC5 | LC1 and LC2 with Automatic start on one clip, and another clip started from the panel before the screen comes | The clip started from the panel plays when the screen comes | The Automatic start clip takes its place |
+| LC6 | On a node set up from Raspberry Pi OS: `systemctl status userconfig.service`, then a restart of the node with the screen away | "masked", inactive; no "Which user would you like to rename" on the screen; SSH still lets the same account in | The dialog, or a changed login |
 
 ### Board tiers: a Pi 3 does not try the New renderer; the Pi 4 is as it was (not yet run on a node)
 

@@ -77,6 +77,26 @@ class WatcherTest(unittest.TestCase):
         self.assertEqual(len(f.ended), 1)
         self.assertTrue(any("restarting the player once" in line and "HDMI-A-1" in line for line in f.lines), f.lines)
 
+    def test_classic_mpv_is_restarted_the_same_way_with_words_of_its_own(self):
+        f = Fake(self)
+        f.screen("HDMI-A-1", False)
+        w = f.watcher(classic=True)
+        self.assertFalse(f.run_until(w, 40))
+        f.screen("HDMI-A-1", True)
+        self.assertTrue(f.run_until(w, 10))
+        self.assertEqual(len(f.ended), 1)
+        said = [line for line in f.lines if "restarting the player once" in line]
+        self.assertEqual(len(said), 1, f.lines)
+        self.assertIn("a screen is connected now (HDMI-A-1) and the player started without one", said[0])
+        self.assertNotIn("mctl-render", said[0])
+        # and the same waits: the screen goes and comes at once, the next restart is 30 s after this one
+        f.screen("HDMI-A-1", False)
+        w = f.watcher(classic=True)
+        f.sleep(2.0)
+        f.screen("HDMI-A-1", True)
+        self.assertTrue(f.run_until(w, 60))
+        self.assertGreaterEqual(f.ended[1] - f.ended[0], latescreen.WAITS[0])
+
     def test_no_connector_name_or_card_number_is_assumed(self):
         # a Pi 5's HDMI-A-2 on card0, a desktop's DP-3 on card2: whatever the kernel lists counts
         for connector, card in (("HDMI-A-2", 0), ("DP-3", 2), ("HDMI-A-1", 1)):
@@ -259,12 +279,13 @@ class ServeTest(RendererBase):
         def execvp(path, args):
             seen["args"] = args
             raise Exec()
-        with mock.patch.object(screenmode, "prepare", lambda *a, **k: []), \
+        read = sysfs if callable(sysfs) else lambda: sysfs
+        with mock.patch.object(screenmode, "prepare", lambda *a, **k: seen.update(sysfs=k.get("sysfs")) or []), \
                 mock.patch.object(renderer.paths, "state_dir", lambda e=None: state), \
                 mock.patch("mctl.player.detach_socket_opener", lambda path: None), \
                 mock.patch("os.execvp", execvp), \
-                mock.patch.object(latescreen, "start", lambda *a, **k: seen["watch"].append(a)), \
-                mock.patch.object(hardware, "drm_connectors", lambda root="/": sysfs), \
+                mock.patch.object(latescreen, "start", lambda *a, **k: seen["watch"].append(k)), \
+                mock.patch.object(hardware, "drm_connectors", lambda root="/": read()), \
                 mock.patch.object(renderer, "START_SECONDS", 3.0), \
                 mock.patch.object(renderer.hardware, "detect_board", lambda: {"kind": "pi4"}):
             try:
@@ -284,10 +305,28 @@ class ServeTest(RendererBase):
         self.assertEqual(seen["args"][0], "mpv")
         self.assertEqual(seen["watch"], [])
 
-    def test_classic_chosen_is_never_watched(self):
-        seen = self.serve(FallbackKindTest.NONE, {"use": "classic"})
-        self.assertEqual(seen["args"][0], "mpv")
-        self.assertEqual(seen["watch"], [])
+    def test_classic_chosen_with_no_screen_is_watched_for_classic(self):
+        for sysfs in (FallbackKindTest.NONE, FallbackKindTest.NO_MODES):
+            seen = self.serve(sysfs, {"use": "classic"})
+            self.assertEqual(seen["args"][0], "mpv")
+            self.assertEqual(seen["watch"], [{"classic": True}])
+
+    def test_classic_chosen_with_a_screen_or_no_connector_at_all_is_not_watched(self):
+        for sysfs in (FallbackKindTest.ONE, []):
+            seen = self.serve(sysfs, {"use": "classic"})
+            self.assertEqual(seen["args"][0], "mpv")
+            self.assertEqual(seen["watch"], [])
+
+    def test_a_player_that_does_not_draw_through_drm_is_not_watched(self):
+        self.assertFalse(latescreen.classic_without_screen(["--vo=gpu"], FallbackKindTest.NONE))
+        self.assertTrue(latescreen.classic_without_screen(["--vo=gpu", "--gpu-context=drm"], FallbackKindTest.NONE))
+
+    def test_the_mode_and_the_watch_go_by_one_reading_of_the_connectors(self):
+        # a screen that comes while the mode is being chosen: the report says no screen, so the watcher must be there
+        readings = [FallbackKindTest.NONE]
+        seen = self.serve(lambda: readings.pop(0) if readings else FallbackKindTest.ONE, {"use": "classic"})
+        self.assertEqual(seen["sysfs"], FallbackKindTest.NONE)
+        self.assertEqual(seen["watch"], [{"classic": True}])
 
 
 class KillTest(unittest.TestCase):

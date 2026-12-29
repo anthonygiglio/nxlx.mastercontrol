@@ -1,0 +1,11 @@
+<!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+## 2026-12-29, A screen that comes after the player works on a node that draws with classic mpv (J-225)
+
+- Seen on node-02 (Pi 3B, Debian 13, classic mpv), whose screen usually comes after the player has started: a "Which user would you like to rename" dialog on the output, a clip that never appeared while the panel went on saying that no screen is connected, and a dip to black in place of every Crossfade.
+- The dialog is Raspberry Pi OS's first-boot wizard (`userconfig.service` of userconf-pi), which waited for a keyboard for 11 hours. The installer now stops and masks that one service where the OS has it. Accounts, passwords, SSH settings and the package are left alone. An image build is not touched (no systemd runs there): its first boot still sets up the login.
+- The picture: `mctl/latescreen.py` watched for a late screen only after a fallback from mctl-render. A classic player that starts with no screen is now watched too, with the same settle time and the same waits (30, 60, 120, then 300 s), and is restarted once by its service. The next start chooses the mode as always (D90) and writes a true report. The mode and the watch go by one reading of the connectors, so a screen that comes in between is not missed.
+- What was playing: a restarted player is empty, and with the automatic start off nothing brought the clip back. When the player before had no screen, the panel now plays its last play again from its start, if nothing newer came (a Stop stays a Stop) and nothing plays yet. It goes before the automatic start. This holds for the return to mctl-render too. A clip asked for once also plays again, since nobody could see it; a shader or a Vibes run that was started on its own is not brought back.
+- The Crossfade: a player with no screen has no size, and that counted as a still that failed, so the node gave up for 5 minutes. It is now a cut that once, and the first play with a screen blends.
+- Tests: for the watcher, the start of the player, the play that is brought back, the transitions, and the installer's function against a recording `systemctl`.
+- Not tested on a node: rows LC1 to LC6 in `tools/DEVICE-TESTING.md`.

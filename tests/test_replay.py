@@ -42,6 +42,25 @@ class Replay(ServerBase):
         self.control({"action": "replay"})
         self.assertEqual(self.played()[-1], self.played()[1], "the second play, not the first")
 
+    def test_a_screen_that_came_brings_back_what_was_played(self):
+        self.assertFalse(self.api.play_for_new_screen(), "nothing was played: nothing to bring back")
+        self.call("POST", "/api/play", {"file": "a.mp4"}, token=self.owner)
+        self.assertTrue(self.api.play_for_new_screen())
+        self.assertEqual(self.played(), [self.played()[0]] * 2)
+        self.assertTrue(self.api.play_for_new_screen(), "and again for the next screen: it is still the newest wish")
+
+    def test_a_stop_stays_a_stop_when_the_screen_comes(self):
+        self.call("POST", "/api/play", {"file": "a.mp4"}, token=self.owner)
+        self.control({"action": "stop"})
+        self.assertFalse(self.api.play_for_new_screen())
+        self.assertEqual(len(self.played()), 1)
+
+    def test_a_clip_tapped_on_the_new_player_is_left_alone(self):
+        self.call("POST", "/api/play", {"file": "a.mp4"}, token=self.owner)
+        self.player.status = lambda: {"running": True, "path": "/x/b.mov"}
+        self.assertTrue(self.api.play_for_new_screen())
+        self.assertEqual(len(self.played()), 1)
+
     def test_the_toggle_with_nothing_loaded_plays_again(self):
         # the fake player reports no path: nothing loaded, as after a Stop
         self.call("POST", "/api/play", {"file": "a.mp4"}, token=self.owner)
