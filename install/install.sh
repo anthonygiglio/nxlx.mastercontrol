@@ -153,6 +153,23 @@ VERSION="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' "$SRC/mctl/__init__.py")"
 [ -n "$VERSION" ] || die "cannot read version from mctl/__init__.py"
 RELEASE="$ROOT$PREFIX/releases/$VERSION"
 
+# Raspberry Pi OS ships a first-boot wizard (userconfig.service of the package userconf-pi) that asks on the node's own
+# screen for a user to rename, and waits there for a keyboard for as long as it takes. A node's screen is the show's: the
+# wizard is stopped and masked where the OS has it. Nothing else of it is touched: no account, no password, no SSH setting,
+# no package. Safe to run again. Not in an image build (no systemd runs there), whose first boot sets up the login.
+quiet_first_boot_wizard() {
+	local state
+	state=$(systemctl list-unit-files --no-legend userconfig.service 2>/dev/null | awk '{print $2; exit}') || true
+	case "$state" in
+	"" | masked) return 0 ;;
+	esac
+	if systemctl mask --now userconfig.service; then
+		log "masked the OS's first-boot user wizard (userconfig.service), which asks its question on the node's screen. To have it back: sudo systemctl unmask userconfig.service"
+	else
+		log "could not mask userconfig.service: the OS may ask for a user name on the node's screen; run: sudo systemctl mask --now userconfig.service"
+	fi
+}
+
 uninstall() {
 	log "uninstalling"
 	if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
@@ -941,6 +958,7 @@ if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then
 	systemctl daemon-reload
 	fix_run_folder
 	if systemctl restart systemd-journald.service 2>/dev/null; then journalctl --flush 2>/dev/null || true; fi
+	quiet_first_boot_wizard
 	systemctl enable nxlx-player.service nxlx-web.service nxlx-sysd.service nxlx-supportd.service
 	systemctl enable nxlx-sound.service || log "could not enable the sound service"
 	# The kept settings folder: enabled, never started here (it mounts at boot, before the services; a running node has its
