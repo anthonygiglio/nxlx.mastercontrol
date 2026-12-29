@@ -497,6 +497,10 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             path = urlsplit(self.path).path
             if path in ("/feedback", "/feedback.html"):
                 return self._feedback_page()
+            if path in ("/handover", "/handover/switch") and self._secure():
+                # the address of a hand-over form (D132), opened again without the form: the panel, where the PIN works. Always
+                # "/", never anything of the request. Plain http has no hand-over and answers 404 below, as its POST does.
+                return self._send(303, b"", TYPES[".html"], [("Location", "/")])
             if path == "/api/preview.jpg":
                 return self._preview()
             if path == "/api/qr.svg":
