@@ -32,6 +32,7 @@ The restart empties the player, as any restart does: the automatic start runs ag
 until somebody presses Play. That includes the sound: on a node used for sound only, connecting a screen cuts what is heard,
 and only the automatic start brings sound back by itself.
 """
+import functools
 import os
 import signal
 import sys
@@ -39,6 +40,7 @@ import time
 
 from . import hardware, paths, screenmode
 
+UNIT = "nxlx-player.service"    # the only service whose process a watcher may end
 STATE = "late-screen.json"      # in the player's state folder: {"boot": id, "switches": [monotonic seconds, ...]}
 POLL_SECONDS = 1.0
 SETTLE_SECONDS = 3.0            # a screen must stay connected this long (its modes are read after the kernel has them)
@@ -86,7 +88,7 @@ class Watcher:
     """`step()` once a second until it says the time has come. The clock, the sysfs reading, the file and the way the
     player is ended are all handed in, so a test runs it on a fake /sys tree and a fake clock."""
 
-    def __init__(self, rundir, log, sysfs=hardware.drm_connectors, clock=time.monotonic, sleep=time.sleep,
+    def __init__(self, rundir, log, sysfs, clock=time.monotonic, sleep=time.sleep,
                  boot=None, end_player=None, alive=None, settle=SETTLE_SECONDS, gap=GAP_SECONDS, waits=WAITS, reset=RESET_SECONDS,
                  classic=False):
         self.classic = classic      # classic mpv is what draws after the switch too: only the words differ
@@ -187,17 +189,37 @@ def end_process(pid, began):
     return True
 
 
-def start(rundir, log, env=None, boot=None, classic=False):
-    """Called by the player just before it becomes mpv, after a fallback that a screen can undo (no_screen_fallback), or
-    with `classic` when classic mpv is what this node draws with and no screen is there (classic_without_screen).
-    Starts the watcher in a detached grandchild (as detach_socket_opener does: no zombie, and the exec of mpv leaves
-    it running) when this is a systemd service (INVOCATION_ID: a player started by hand is not restarted by
-    anyone). Never raises. Returns True when a watcher was started."""
-    env = os.environ if env is None else env
+def service_process(pid, env, cgroup):
+    """True only when `pid`, whose /proc/PID/cgroup says `cgroup`, is the main process of nxlx-player.service. INVOCATION_ID
+    alone does not say so: every child of any service inherits it (a CI runner's tests, for one). SYSTEMD_EXEC_PID names
+    the process systemd started, on systemd 248 and later."""
+    if not env.get("INVOCATION_ID") or env.get("SYSTEMD_EXEC_PID", str(pid)) != str(pid):
+        return False
+    return any(line.rstrip().endswith("/" + UNIT) for line in cgroup.splitlines())
+
+
+def for_service(root="/", env=None):
+    """What `nxlx-player serve` hands to Player.serve as `watch_screen`: start() for this very process and the connectors
+    under `root`, when this process is the player's own service; None for any other (a player run by hand, a test)."""
+    pid = os.getpid()
     try:
-        if not env.get("INVOCATION_ID"):
-            return False
-        pid = os.getpid()
+        with open(os.path.join(root, "proc/%d/cgroup" % pid)) as f:
+            cgroup = f.read()
+    except OSError:
+        return None
+    if not service_process(pid, os.environ if env is None else env, cgroup):
+        return None
+    return functools.partial(start, paths.player_state_dir(), pid=pid, sysfs=functools.partial(hardware.drm_connectors, root))
+
+
+def start(rundir, log, pid, sysfs, boot=None, classic=False):
+    """Called by the player just before it becomes mpv, after a fallback that a screen can undo (no_screen_fallback), or
+    with `classic` when classic mpv is what this node draws with and no screen is there (classic_without_screen). `pid` is
+    the process the watcher may end and `sysfs` reads the connectors: neither has a default, and only for_service gives
+    them, so nothing but the service itself can be ended.
+    Starts the watcher in a detached grandchild (as detach_socket_opener does: no zombie, and the exec of mpv leaves
+    it running). Never raises. Returns True when a watcher was started."""
+    try:
         began = start_time(pid)
         if began is None:
             return False
@@ -212,7 +234,7 @@ def start(rundir, log, env=None, boot=None, classic=False):
         try:
             if os.fork() == 0:
                 os.setsid()
-                Watcher(rundir, log, boot=boot, classic=classic, end_player=lambda: end_process(pid, began),
+                Watcher(rundir, log, sysfs, boot=boot, classic=classic, end_player=lambda: end_process(pid, began),
                         alive=lambda: still_running(pid, began)).watch()
                 os._exit(0)
         except BaseException:
