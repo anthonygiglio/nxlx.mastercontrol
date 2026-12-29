@@ -504,6 +504,28 @@ OLDER_THAN_AUTO = "0648db6b014db99ee890fc931353ea861fe41d7f"     # master before
 
 
 class FadeTest(Live):
+    def test_a_dip_whose_steps_cost_more_than_their_share_leaves_steps_out_and_ends_on_time(self):
+        # each step 0.2 s in the player: every one was written, and a 2 second fade took 8 (J-224)
+        def sleep(seconds):
+            self.now[0] += seconds
+        vibes = V.Vibes(self.api, self.engine, clock=lambda: self.now[0], sleep=sleep, rng=random.Random(5), thread=False, log=lambda *_: None)
+        vibes.running, vibes.epoch = True, self.player.source_epoch
+        levels = []
+
+        def slow(value, epoch):
+            levels.append(value)
+            self.now[0] += 0.2
+            return True
+        self.player.source_opacity = slow
+        for start, up, end in ((100, False, 0), (0, True, 255)):
+            del levels[:]
+            began = self.now[0]
+            self.assertTrue(vibes._fade(start, up, 2.0))
+            self.assertLessEqual(self.now[0] - began, 2.0 + 2 * 0.2 + 1e-6)      # late by the write under way and the end, no more
+            self.assertEqual((levels[-1], levels.count(end)), (end, 1), levels)
+            self.assertEqual(levels, sorted(set(levels), reverse=not up), "a level went the wrong way")
+            self.assertGreaterEqual(len(levels), 9)
+
     def test_the_dip_takes_the_mix_duration_whatever_the_player_costs(self):
         """Fix h: every step used to sleep its full length and then pay the round trip to the player on top."""
         self.settings.data["mix"] = {"transition": "cut", "duration": 1.0}

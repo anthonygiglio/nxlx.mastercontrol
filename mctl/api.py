@@ -139,7 +139,9 @@ class Fader:
     request replaces the old one-process-per-step approach. The steps are paced
     against the clock, so a fade takes the seconds asked for whatever a step
     costs the player (sleeping a full step after each one made 2 seconds 2.6
-    on a Pi 4)."""
+    on a Pi 4). A write that costs more than its step makes fewer steps, never a
+    longer fade: the steps whose time has passed are left out, and only the write
+    that is in the player when the time is up, and the end after it, come late."""
 
     def __init__(self, apply, clock=time.monotonic, sleep=time.sleep):
         self._apply = apply
@@ -223,7 +225,12 @@ class Fader:
         def run():
             wrote = None
             try:
-                for i in range(1, steps + 1):
+                i = 0
+                while i < steps:
+                    # the next step, or the one the clock is in when the writes took longer than their steps; the last
+                    # step is the end itself and is never left out
+                    due = int((self._clock() - began) * steps / seconds) + 1 if seconds > 0 else steps
+                    i = min(steps, max(i + 1, due))
                     with self.stepping:
                         with self._lock:
                             live = token == self._token

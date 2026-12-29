@@ -10,14 +10,14 @@ from tests.test_server import ServerBase
 
 
 class FaderTest(unittest.TestCase):
-    def ramp(self, seconds, cost):
-        """Run one fade from 0 to 100 on a clock of our own, where each step costs the player `cost` seconds.
-        Returns (the levels set, when the fade was over)."""
+    def ramp(self, seconds, cost, start=0, end=100):
+        """Run one fade on a clock of our own, where each step costs the player `cost` seconds (a number, or a
+        function of the count of steps so far). Returns (the levels set, when the fade was over)."""
         now, levels, over, done = [100.0], [], [], threading.Event()
 
         def apply(level):
             levels.append(level)
-            now[0] += cost
+            now[0] += cost(len(levels)) if callable(cost) else cost
 
         def sleep(wait):
             now[0] += wait
@@ -25,7 +25,7 @@ class FaderTest(unittest.TestCase):
         def then():
             over.append(now[0] - 100.0)
             done.set()
-        Fader(apply, clock=lambda: now[0], sleep=sleep).ramp(0, 100, seconds, then=then)
+        Fader(apply, clock=lambda: now[0], sleep=sleep).ramp(start, end, seconds, then=then)
         self.assertTrue(done.wait(5))
         return levels, over[0]
 
@@ -35,10 +35,51 @@ class FaderTest(unittest.TestCase):
         self.assertEqual((len(levels), levels[0], levels[-1]), (40, 2.5, 100.0))
         self.assertAlmostEqual(took, 2.0, places=6)
 
-    def test_a_fade_whose_steps_cost_more_than_their_share_never_sleeps_and_sets_every_level(self):
-        levels, took = self.ramp(1.0, 0.08)
-        self.assertEqual((len(levels), levels[-1]), (20, 100.0))
-        self.assertAlmostEqual(took, 20 * 0.08, places=6)      # as fast as the player allows, and no slower
+    def test_a_fade_whose_steps_cost_more_than_their_share_leaves_steps_out_and_ends_on_time(self):
+        # Every step was written: 2 seconds took 8 on a node whose player needed 0.2 s for each (J-224).
+        for start, end in ((0, 100), (100, 0)):
+            levels, took = self.ramp(2.0, 0.2, start, end)
+            self.assertGreaterEqual(took, 2.0)
+            self.assertLessEqual(took, 2.0 + 0.2 + 1e-6)
+            self.assertEqual((levels[-1], levels.count(end)), (end, 1), levels)
+            self.assertEqual(levels, sorted(set(levels), reverse=start > end), "a level went the wrong way")
+            self.assertGreaterEqual(len(levels), 10, "as many steps as the player has time for")
+
+    def test_a_fade_is_late_by_no_more_than_the_write_under_way_and_the_end(self):
+        for cost in (0.06, 0.08, 0.21, 0.7, 3.0):
+            levels, took = self.ramp(2.0, cost)
+            self.assertLessEqual(took, 2.0 + 2 * cost + 1e-6, cost)
+            self.assertEqual((levels[-1], levels.count(100)), (100, 1), (cost, levels))
+
+    def test_one_slow_write_does_not_end_the_fade_early(self):
+        levels, took = self.ramp(2.0, lambda n: 0.5 if n == 10 else 0.0)
+        self.assertAlmostEqual(took, 2.0, places=6)
+        self.assertEqual((levels[9], levels[10], levels[-1]), (25.0, 50.0, 100.0))
+
+    def test_a_slow_fade_that_is_cancelled_stops_within_a_step(self):
+        now, levels, over, done = [0.0], [], [], threading.Event()
+
+        def apply(level):
+            levels.append(level)
+            now[0] += 0.2
+            if len(levels) == 3:
+                fader.cancel()
+        fader = Fader(apply, clock=lambda: now[0], sleep=lambda wait: None)
+        fader.ramp(0, 100, 2.0, then=lambda: over.append("then"), missed=lambda token: over.append("missed"),
+                   cancelled=lambda: (over.append("cancelled"), done.set()))
+        self.assertTrue(done.wait(5))
+        self.assertEqual((len(levels), over), (3, ["cancelled"]))
+
+    def test_a_slow_fade_whose_end_does_not_land_says_so_and_then_goes_on(self):
+        now, over, done = [0.0], [], threading.Event()
+
+        def apply(level):
+            now[0] += 0.2
+            return level != 100
+        fader = Fader(apply, clock=lambda: now[0], sleep=lambda wait: None)
+        token = fader.ramp(0, 100, 2.0, missed=over.append, then=lambda: (over.append("then"), done.set()))
+        self.assertTrue(done.wait(5))
+        self.assertEqual(over, [token, "then"])
 
 
 class TransportApiTest(ServerBase):

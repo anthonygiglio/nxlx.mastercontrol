@@ -1,0 +1,10 @@
+<!-- SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
+     SPDX-License-Identifier: Apache-2.0 -->
+## 2026-12-29, A Fade out and a Fade in end on time with mctl-render (J-224)
+
+- Seen on node-01 (Pi 4, mctl-render, 4 sources): a 2 second Fade out or Fade in took about 8. Each changed brightness took 200 ms on the player's socket. On node-02 (plain mpv) the fade took 2 seconds.
+- Cause in the renderer: a changed brightness makes a new frame on every video layer. libmpv's video output waits up to 0.2 s for a frame it has handed over to be taken, and again for the swap after it, and the next set on that core waits behind it. The render loop took frames only from layers it draws, so the back layer and every idle source ran into that wait at each step. Reproduced headless with 1 and with 4 sources, a plain clip and no NDI.
+- Fix in the renderer: the render thread now takes the frame of a layer it does not draw, without drawing it (`layer_skip` in `render/src/main.c`). libmpv keeps it as the layer's current frame, and the layer is drawn with it when it comes on the screen. The level is still set once, in order, under `layer_lock`, so a Blackout behaves as before. Measured headless on a PC: from 200 ms a set to 33 ms with one clip playing and 66 ms with four.
+- Cause in the panel's Fader: every step was written, also those whose time had passed. The level now comes from the clock, late steps are left out, and the end is written last and once. The fade is late by at most the write under way when the time is up and the end after it. The dip of Vibes had the same fault and has the same fix. The crossfade's steps (`mctl/transitions.py`) already come from the clock.
+- Tests: five for the Fader in `tests/test_transport.py` (one replaces a test that pinned every step being written), one for the dip in `tests/test_shader_engine.py`, one in `tests/test_mctl_render.py` that fails on the renderer before this change.
+- Not tested on a node: the times on a Pi 4 are still to be measured.
