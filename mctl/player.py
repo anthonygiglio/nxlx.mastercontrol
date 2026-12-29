@@ -467,17 +467,23 @@ class Player:
         args += self.extra_args
         return args
 
-    def serve(self, audio_device=None, windowed=False):
+    def serve(self, audio_device=None, windowed=False, watch_screen=None):
         """Run mpv in the foreground, replacing this process. For systemd: it
-        supervises mpv and restarts it, and the socket is the control channel."""
+        supervises mpv and restarts it, and the socket is the control channel.
+        `watch_screen(log, classic=...)` starts the watch for a screen that comes late, which ends this process
+        (latescreen.for_service, given by `nxlx-player serve` only). Without it nothing is ever watched."""
         if os.path.exists(self.socket_path):
             os.unlink(self.socket_path)
         args = self.mpv_command(audio_device, windowed)
         # The screen's mode (D90): one --drm-mode from the screen's own list, chosen here before this process becomes
         # mpv, with what was chosen and why written for the panel. Nothing where mpv does not draw through DRM.
-        from . import screenmode
+        from . import hardware, latescreen, screenmode
         log = lambda line: print(line, file=sys.stderr, flush=True)
-        screen = screenmode.prepare(self.extra_args, self.rundir, self.mpv_bin, log=log)
+        try:
+            connectors = hardware.drm_connectors()      # one reading for the mode and for the watch below: they never disagree
+        except Exception:
+            connectors = []
+        screen = screenmode.prepare(self.extra_args, self.rundir, self.mpv_bin, sysfs=connectors, log=log)
         args += screen
         # The renderer (D95): mctl-render where the owner chose it, run by a supervisor in this process; it comes back
         # here only to fall back, and then this process becomes classic mpv as always.
@@ -491,15 +497,18 @@ class Player:
             # it, and mpv's own new one would stay owner-only, out of the panel's reach (the soak of 2026-10-30)
             if os.path.exists(self.socket_path):
                 os.unlink(self.socket_path)
-            if use == "new":
+            if use == "new" and watch_screen:
                 # mctl-render fell back only for want of a screen (the projector warms up after the Pi boots): a screen that
                 # comes later ends this process once, and systemd starts the service by its normal path
-                from . import hardware, latescreen
                 try:
                     if latescreen.no_screen_fallback(why, hardware.drm_connectors()):
-                        latescreen.start(paths.player_state_dir(), log)
+                        watch_screen(log)
                 except Exception as e:
                     log("nxlx-player: renderer: a screen that comes later is not watched for (%s)" % e)
+        if use != "new" and watch_screen and latescreen.classic_without_screen(self.extra_args, connectors):
+            # classic mpv is what this node draws with, and there is no screen yet (the usual order at a show): the same
+            # watch, so that the screen gets its mode, the picture and a true report when it comes
+            watch_screen(log, classic=True)
         # mpv creates its socket owner-only (0600) whatever the umask, so the web panel (another user, same
         # group) could not reach it. A short-lived helper waits for the NEW socket and opens it to the group.
         detach_socket_opener(self.socket_path)

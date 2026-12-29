@@ -6,7 +6,7 @@ import argparse
 import json
 import sys
 
-from . import hardware, presets
+from . import hardware, latescreen, presets
 from .player import Player, PlayerError
 
 
@@ -58,7 +58,7 @@ def main(argv=None):
         elif c == "serve":
             extra = hardware.playback_profile(hardware.detect_board(), hardware.has_desktop())["mpv_args"]
             player.extra_args = extra + player.extra_args
-            player.serve(windowed=args.windowed)
+            player.serve(windowed=args.windowed, watch_screen=latescreen.for_service())
         elif c == "start":
             preset = presets.parse_legacy_name(args.preset)
             files = presets.resolve_files(preset, args.media_dir, args.usb_dir)

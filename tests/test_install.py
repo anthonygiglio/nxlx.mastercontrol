@@ -792,5 +792,51 @@ class StateFolderLinksTest(unittest.TestCase):
         self.assertEqual(len(calls), 2, calls)
 
 
+class FirstBootWizardTest(unittest.TestCase):
+    """The OS's first-boot user wizard must not ask its question on the node's screen (J-225). The function is cut out of
+    install.sh and run against a systemctl that only writes down what it was asked."""
+
+    def run_it(self, listed, mask_fails=False):
+        work = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, work, True)
+        with open(os.path.join(REPO, "install", "install.sh")) as f:
+            text = f.read()
+        start = text.index("quiet_first_boot_wizard() {")
+        func = text[start:text.index("\n}\n", start) + 3]
+        calls = os.path.join(work, "calls")
+        with open(os.path.join(work, "systemctl"), "w") as f:
+            f.write('#!/bin/sh\necho "$*" >> "%s"\ncase "$1" in\nlist-unit-files) %s ;;\nmask) exit %d ;;\nesac\n'
+                    % (calls, 'echo "%s"' % listed if listed else "exit 1", 1 if mask_fails else 0))
+        os.chmod(os.path.join(work, "systemctl"), 0o755)
+        r = subprocess.run(["bash", "-c", 'set -euo pipefail\nlog() { echo "$*"; }\n' + func + "quiet_first_boot_wizard\necho went on\n"],
+                           capture_output=True, text=True, timeout=30, env=dict(os.environ, PATH=work + ":" + os.environ["PATH"]))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("went on", r.stdout)
+        with open(calls) as f:
+            return f.read().splitlines()[1:], r.stdout
+
+    def test_it_is_stopped_and_masked_where_the_os_has_it(self):
+        for state in ("enabled", "disabled"):
+            calls, said = self.run_it("userconfig.service %s enabled" % state)
+            self.assertEqual(calls, ["mask --now userconfig.service"])
+            self.assertIn("systemctl unmask userconfig.service", said)
+
+    def test_nothing_is_done_where_it_is_masked_already_or_not_there(self):
+        for listed in ("userconfig.service masked enabled", ""):
+            calls, said = self.run_it(listed)
+            self.assertEqual((calls, said), ([], "went on\n"))
+
+    def test_an_install_goes_on_when_it_cannot_be_masked(self):
+        self.assertIn("could not mask userconfig.service", self.run_it("userconfig.service enabled enabled", mask_fails=True)[1])
+
+    def test_only_an_install_on_a_running_system_does_it(self):
+        with open(os.path.join(REPO, "install", "install.sh")) as f:
+            text = f.read()
+        call = text.index("\n\tquiet_first_boot_wizard\n")
+        guard = text.rindex("\nif ", 0, call)
+        self.assertEqual(text[guard + 1:text.index("\n", guard + 1)],
+                         'if [ "$REAL" = 1 ] && [ "$DRY" = 0 ] && [ -d /run/systemd/system ]; then')
+
+
 if __name__ == "__main__":
     unittest.main()

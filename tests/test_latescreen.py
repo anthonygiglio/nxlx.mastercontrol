@@ -77,6 +77,26 @@ class WatcherTest(unittest.TestCase):
         self.assertEqual(len(f.ended), 1)
         self.assertTrue(any("restarting the player once" in line and "HDMI-A-1" in line for line in f.lines), f.lines)
 
+    def test_classic_mpv_is_restarted_the_same_way_with_words_of_its_own(self):
+        f = Fake(self)
+        f.screen("HDMI-A-1", False)
+        w = f.watcher(classic=True)
+        self.assertFalse(f.run_until(w, 40))
+        f.screen("HDMI-A-1", True)
+        self.assertTrue(f.run_until(w, 10))
+        self.assertEqual(len(f.ended), 1)
+        said = [line for line in f.lines if "restarting the player once" in line]
+        self.assertEqual(len(said), 1, f.lines)
+        self.assertIn("a screen is connected now (HDMI-A-1) and the player started without one", said[0])
+        self.assertNotIn("mctl-render", said[0])
+        # and the same waits: the screen goes and comes at once, the next restart is 30 s after this one
+        f.screen("HDMI-A-1", False)
+        w = f.watcher(classic=True)
+        f.sleep(2.0)
+        f.screen("HDMI-A-1", True)
+        self.assertTrue(f.run_until(w, 60))
+        self.assertGreaterEqual(f.ended[1] - f.ended[0], latescreen.WAITS[0])
+
     def test_no_connector_name_or_card_number_is_assumed(self):
         # a Pi 5's HDMI-A-2 on card0, a desktop's DP-3 on card2: whatever the kernel lists counts
         for connector, card in (("HDMI-A-2", 0), ("DP-3", 2), ("HDMI-A-1", 1)):
@@ -241,7 +261,7 @@ class FallbackKindTest(unittest.TestCase):
 class ServeTest(RendererBase):
     """Player.serve: when the watcher is started, and that classic mpv is exec'd in every case."""
 
-    def serve(self, sysfs, wish=None):
+    def serve(self, sysfs, wish=None, watched=True):
         os.environ["STANDIN_MODE"], os.environ["STANDIN_LOG"] = "exit:2", self.calls
         self.addCleanup(os.environ.pop, "STANDIN_MODE", None)
         self.addCleanup(os.environ.pop, "STANDIN_LOG", None)
@@ -259,16 +279,16 @@ class ServeTest(RendererBase):
         def execvp(path, args):
             seen["args"] = args
             raise Exec()
-        with mock.patch.object(screenmode, "prepare", lambda *a, **k: []), \
+        read = sysfs if callable(sysfs) else lambda: sysfs
+        with mock.patch.object(screenmode, "prepare", lambda *a, **k: seen.update(sysfs=k.get("sysfs")) or []), \
                 mock.patch.object(renderer.paths, "state_dir", lambda e=None: state), \
                 mock.patch("mctl.player.detach_socket_opener", lambda path: None), \
                 mock.patch("os.execvp", execvp), \
-                mock.patch.object(latescreen, "start", lambda *a, **k: seen["watch"].append(a)), \
-                mock.patch.object(hardware, "drm_connectors", lambda root="/": sysfs), \
+                mock.patch.object(hardware, "drm_connectors", lambda root="/": read()), \
                 mock.patch.object(renderer, "START_SECONDS", 3.0), \
                 mock.patch.object(renderer.hardware, "detect_board", lambda: {"kind": "pi4"}):
             try:
-                p.serve()
+                p.serve(**(dict(watch_screen=lambda log, **k: seen["watch"].append(k)) if watched else {}))
             except Exec:
                 pass
         return seen
@@ -284,10 +304,54 @@ class ServeTest(RendererBase):
         self.assertEqual(seen["args"][0], "mpv")
         self.assertEqual(seen["watch"], [])
 
-    def test_classic_chosen_is_never_watched(self):
-        seen = self.serve(FallbackKindTest.NONE, {"use": "classic"})
-        self.assertEqual(seen["args"][0], "mpv")
-        self.assertEqual(seen["watch"], [])
+    def test_classic_chosen_with_no_screen_is_watched_for_classic(self):
+        for sysfs in (FallbackKindTest.NONE, FallbackKindTest.NO_MODES):
+            seen = self.serve(sysfs, {"use": "classic"})
+            self.assertEqual(seen["args"][0], "mpv")
+            self.assertEqual(seen["watch"], [{"classic": True}])
+
+    def test_classic_chosen_with_a_screen_or_no_connector_at_all_is_not_watched(self):
+        for sysfs in (FallbackKindTest.ONE, []):
+            seen = self.serve(sysfs, {"use": "classic"})
+            self.assertEqual(seen["args"][0], "mpv")
+            self.assertEqual(seen["watch"], [])
+
+    def test_a_serve_that_was_given_no_watch_forks_nothing_whatever_the_screens_say(self):
+        # seen in CI (J-225): the runner is a service itself (INVOCATION_ID) and its /sys has a connected Virtual-1; a test's
+        # classic start with no screen started a real watcher, which then ended the test run
+        later = [dict(FallbackKindTest.ONE[0], connector="Virtual-1")]
+        for first in (FallbackKindTest.NONE, FallbackKindTest.NO_MODES, later):
+            for wish in ({"use": "classic"}, {"use": "new"}):
+                readings = [first]
+                with mock.patch.dict(os.environ, {"INVOCATION_ID": "x"}), mock.patch.object(latescreen, "start") as start:
+                    seen = self.serve(lambda: readings.pop(0) if readings else later, wish, watched=False)
+                self.assertEqual(seen["args"][0], "mpv")
+                start.assert_not_called()
+
+    def test_a_classic_start_with_a_connected_screen_does_not_ask_for_a_watch(self):
+        seen = self.serve([dict(FallbackKindTest.ONE[0], connector="Virtual-1")], {"use": "classic"})
+        self.assertEqual((seen["args"][0], seen["watch"]), ("mpv", []))
+
+    def test_a_player_that_does_not_draw_through_drm_is_not_watched(self):
+        self.assertFalse(latescreen.classic_without_screen(["--vo=gpu"], FallbackKindTest.NONE))
+        self.assertTrue(latescreen.classic_without_screen(["--vo=gpu", "--gpu-context=drm"], FallbackKindTest.NONE))
+
+    def test_the_mode_and_the_watch_go_by_one_reading_of_the_connectors(self):
+        # a screen that comes while the mode is being chosen: the report says no screen, so the watcher must be there
+        readings = [FallbackKindTest.NONE]
+        seen = self.serve(lambda: readings.pop(0) if readings else FallbackKindTest.ONE, {"use": "classic"})
+        self.assertEqual(seen["sysfs"], FallbackKindTest.NONE)
+        self.assertEqual(seen["watch"], [{"classic": True}])
+
+
+class CountWordsTest(unittest.TestCase):
+    def test_a_count_that_cannot_be_kept_is_said_in_the_words_of_what_draws(self):
+        for classic, head in ((True, "nxlx-player: screen output: "), (False, "nxlx-player: renderer: ")):
+            f = Fake(self)
+            shutil.rmtree(f.rundir)
+            f.watcher(classic=classic)
+            self.assertEqual(len(f.lines), 1)
+            self.assertTrue(f.lines[0].startswith(head + "the count of switches cannot be kept"), f.lines)
 
 
 class KillTest(unittest.TestCase):
@@ -322,8 +386,8 @@ class KillTest(unittest.TestCase):
         made = {}
 
         class FakeWatcher:
-            def __init__(self, rundir, log, **kw):
-                made.update(kw)
+            def __init__(self, rundir, log, sysfs, **kw):
+                made.update(kw, sysfs=sysfs)
 
             def watch(self):
                 made["watched"] = True
@@ -331,14 +395,15 @@ class KillTest(unittest.TestCase):
         with mock.patch.object(latescreen, "start_time", lambda pid: "777"), mock.patch("os.fork", side_effect=[0, 0]), \
                 mock.patch("os.setsid") as setsid, mock.patch("os._exit", leave), mock.patch.object(latescreen, "Watcher", FakeWatcher):
             with self.assertRaises(Out):
-                latescreen.start("/nowhere", lines.append, env={"INVOCATION_ID": "x"})
+                latescreen.start("/nowhere", lines.append, pid=4242, sysfs=list)
         setsid.assert_called_once_with()
         self.assertTrue(made["watched"])
+        self.assertIs(made["sysfs"], list, "the reading it was handed, not one of its own")
         self.assertTrue(any("watching for one" in line for line in lines), lines)
         with mock.patch.object(latescreen, "start_time", lambda pid: "777"), mock.patch("os.kill") as kill:
             self.assertTrue(made["alive"]())
             made["end_player"]()
-        kill.assert_called_once_with(os.getpid(), latescreen.signal.SIGTERM)
+        kill.assert_called_once_with(4242, latescreen.signal.SIGTERM)
         with mock.patch.object(latescreen, "start_time", lambda pid: "778"), mock.patch("os.kill") as kill:
             self.assertFalse(made["alive"]())
             made["end_player"]()
@@ -347,15 +412,47 @@ class KillTest(unittest.TestCase):
     def test_the_parent_waits_for_the_first_child_and_a_failed_fork_starts_nothing(self):
         with mock.patch.object(latescreen, "start_time", lambda pid: "777"), mock.patch("os.fork", return_value=555), \
                 mock.patch("os.waitpid") as wait:
-            self.assertTrue(latescreen.start("/nowhere", lambda line: None, env={"INVOCATION_ID": "x"}))
+            self.assertTrue(latescreen.start("/nowhere", lambda line: None, pid=4242, sysfs=list))
         wait.assert_called_once_with(555, 0)
         with mock.patch.object(latescreen, "start_time", lambda pid: "777"), mock.patch("os.fork", side_effect=OSError("no")):
-            self.assertFalse(latescreen.start("/nowhere", lambda line: None, env={"INVOCATION_ID": "x"}))
+            self.assertFalse(latescreen.start("/nowhere", lambda line: None, pid=4242, sysfs=list))
 
 
 class StartTest(unittest.TestCase):
-    def test_a_player_not_run_by_systemd_is_never_watched(self):
-        self.assertFalse(latescreen.start(tempfile.gettempdir(), lambda line: None, env={}))
+    OWN = "0::/system.slice/nxlx-player.service\n"
+
+    def test_only_the_main_process_of_the_players_service_may_be_ended(self):
+        yes = latescreen.service_process
+        self.assertTrue(yes(70, {"INVOCATION_ID": "x", "SYSTEMD_EXEC_PID": "70"}, self.OWN))
+        self.assertTrue(yes(70, {"INVOCATION_ID": "x"}, self.OWN), "systemd before 248 does not name the process")
+        self.assertTrue(yes(70, {"INVOCATION_ID": "x"}, "12:cpu:/\n1:name=systemd:/system.slice/nxlx-player.service\n"))
+        self.assertFalse(yes(70, {}, self.OWN), "a player run by hand")
+        self.assertFalse(yes(71, {"INVOCATION_ID": "x", "SYSTEMD_EXEC_PID": "70"}, self.OWN), "a child of the service")
+        for other in ("0::/system.slice/hosted-compute-agent.service\n", "0::/system.slice/my-nxlx-player.service\n", "0::/\n", ""):
+            self.assertFalse(yes(70, {"INVOCATION_ID": "x", "SYSTEMD_EXEC_PID": "70"}, other), other)
+
+    def test_the_service_is_handed_its_own_pid_and_the_connectors_of_its_root(self):
+        f = Fake(self)
+        f.screen("Virtual-1", True)
+        os.makedirs(os.path.join(f.root, "proc", str(os.getpid())))
+        with open(os.path.join(f.root, "proc", str(os.getpid()), "cgroup"), "w") as g:
+            g.write(self.OWN)
+        watch = latescreen.for_service(f.root, {"INVOCATION_ID": "x"})
+        self.assertEqual(watch.func, latescreen.start)
+        self.assertEqual(watch.keywords["pid"], os.getpid())
+        self.assertEqual(latescreen.connected_screens(watch.keywords["sysfs"]()), ["Virtual-1"])
+        self.assertIsNone(latescreen.for_service(f.root, {}))
+        self.assertIsNone(latescreen.for_service(os.path.join(f.root, "nothing"), {"INVOCATION_ID": "x"}))
+
+    def test_the_test_run_itself_gets_no_watch_even_under_a_service(self):
+        # the CI runner is a service, so its tests have INVOCATION_ID
+        self.assertIsNone(latescreen.for_service(env=dict(os.environ, INVOCATION_ID="x", SYSTEMD_EXEC_PID=str(os.getpid()))))
+
+    def test_nothing_can_be_ended_or_read_by_default(self):
+        with self.assertRaises(TypeError):
+            latescreen.start("/nowhere", lambda line: None)
+        with self.assertRaises(TypeError):
+            latescreen.Watcher("/nowhere", lambda line: None)
 
     def test_the_unit_has_a_state_folder_of_its_own_for_the_count(self):
         here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))

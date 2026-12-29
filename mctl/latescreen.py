@@ -21,7 +21,18 @@ unit: owned by the account that runs the player, kept across any restart of the 
 boot's id. The watcher tries to write the file when it starts; if it cannot, it logs that once and keeps a floor of
 GAP_SECONDS after its own start for every switch, so that a count that cannot be kept never allows a quick loop.
 A crash fallback is never watched: the screen is not what failed there.
+
+A node that draws with classic mpv by choice (or because its board cannot run mctl-render) is watched too when its player
+starts with no screen: mpv may open a screen that comes later, but with that screen's own mode and not the one chosen for it
+(D90), a clip that was started before has lost its video, and the player's report goes on saying that no screen is
+connected. The same watcher ends the player once, with the same waits, and the next start is a normal one. Only a start
+with no screen is watched: a screen that goes away later is left to mpv, as before.
+
+The restart empties the player, as any restart does: the automatic start runs again if one is set, and else nothing plays
+until somebody presses Play. That includes the sound: on a node used for sound only, connecting a screen cuts what is heard,
+and only the automatic start brings sound back by itself.
 """
+import functools
 import os
 import signal
 import sys
@@ -29,6 +40,7 @@ import time
 
 from . import hardware, paths, screenmode
 
+UNIT = "nxlx-player.service"    # the only service whose process a watcher may end
 STATE = "late-screen.json"      # in the player's state folder: {"boot": id, "switches": [monotonic seconds, ...]}
 POLL_SECONDS = 1.0
 SETTLE_SECONDS = 3.0            # a screen must stay connected this long (its modes are read after the kernel has them)
@@ -57,6 +69,12 @@ def no_screen_fallback(why, sysfs):
     return bool(sysfs) and why in NO_SCREEN_WHY and not connected_screens(sysfs)
 
 
+def classic_without_screen(extra_args, sysfs):
+    """True when classic mpv, drawing through DRM itself, is about to start with no screen that has a mode. A board whose
+    /sys lists no connector at all cannot say."""
+    return "--gpu-context=drm" in extra_args and bool(sysfs) and not connected_screens(sysfs)
+
+
 def start_time(pid):
     """Field 22 of /proc/PID/stat (clock ticks after boot), which tells one process of a pid from the next one, or None."""
     try:
@@ -70,8 +88,10 @@ class Watcher:
     """`step()` once a second until it says the time has come. The clock, the sysfs reading, the file and the way the
     player is ended are all handed in, so a test runs it on a fake /sys tree and a fake clock."""
 
-    def __init__(self, rundir, log, sysfs=hardware.drm_connectors, clock=time.monotonic, sleep=time.sleep,
-                 boot=None, end_player=None, alive=None, settle=SETTLE_SECONDS, gap=GAP_SECONDS, waits=WAITS, reset=RESET_SECONDS):
+    def __init__(self, rundir, log, sysfs, clock=time.monotonic, sleep=time.sleep,
+                 boot=None, end_player=None, alive=None, settle=SETTLE_SECONDS, gap=GAP_SECONDS, waits=WAITS, reset=RESET_SECONDS,
+                 classic=False):
+        self.classic = classic      # classic mpv is what draws after the switch too: only the words differ
         self.path = os.path.join(rundir, STATE)
         self.log, self.sysfs, self.clock, self.sleep = log, sysfs, clock, sleep
         self.boot = screenmode.boot_id() if boot is None else boot
@@ -90,8 +110,9 @@ class Watcher:
             screenmode.write_json(self.path, {"boot": self.boot, "switches": self._switches()})
         except OSError as e:
             self.floor = True
-            self.log("nxlx-player: renderer: the count of switches cannot be kept (%s); no switch comes sooner than %d s "
-                     "after the player starts, whatever the count says" % (e.strerror or e, self.gap))
+            self.log("nxlx-player: %s: the count of switches cannot be kept (%s); no switch comes sooner than %d s "
+                     "after the player starts, whatever the count says"
+                     % ("screen output" if self.classic else "renderer", e.strerror or e, self.gap))
 
     def _switches(self):
         data = screenmode.read_json(self.path)
@@ -136,9 +157,14 @@ class Watcher:
             screenmode.write_json(self.path, {"boot": self.boot, "switches": switches})
         except OSError:
             pass                    # said at the start if the file cannot be written; the next watcher then has the floor
-        self.log("nxlx-player: renderer: a screen is connected now (%s) and mctl-render did not start only because there "
-                 "was none; restarting the player once so that mctl-render draws (the next switch waits at least %d s)"
-                 % (", ".join(names), wait_next))
+        if self.classic:
+            self.log("nxlx-player: screen output: a screen is connected now (%s) and the player started without one; "
+                     "restarting the player once so that it draws there in the mode chosen (the next restart waits at least %d s)"
+                     % (", ".join(names), wait_next))
+        else:
+            self.log("nxlx-player: renderer: a screen is connected now (%s) and mctl-render did not start only because there "
+                     "was none; restarting the player once so that mctl-render draws (the next switch waits at least %d s)"
+                     % (", ".join(names), wait_next))
         self.end_player()
         return True
 
@@ -163,20 +189,44 @@ def end_process(pid, began):
     return True
 
 
-def start(rundir, log, env=None, boot=None):
-    """Called by the player just before it becomes mpv, after a fallback that a screen can undo (no_screen_fallback).
-    Starts the watcher in a detached grandchild (as detach_socket_opener does: no zombie, and the exec of mpv leaves
-    it running) when this is a systemd service (INVOCATION_ID: a player started by hand is not restarted by
-    anyone). Never raises. Returns True when a watcher was started."""
-    env = os.environ if env is None else env
+def service_process(pid, env, cgroup):
+    """True only when `pid`, whose /proc/PID/cgroup says `cgroup`, is the main process of nxlx-player.service. INVOCATION_ID
+    alone does not say so: every child of any service inherits it (a CI runner's tests, for one). SYSTEMD_EXEC_PID names
+    the process systemd started, on systemd 248 and later."""
+    if not env.get("INVOCATION_ID") or env.get("SYSTEMD_EXEC_PID", str(pid)) != str(pid):
+        return False
+    return any(line.rstrip().endswith("/" + UNIT) for line in cgroup.splitlines())
+
+
+def for_service(root="/", env=None):
+    """What `nxlx-player serve` hands to Player.serve as `watch_screen`: start() for this very process and the connectors
+    under `root`, when this process is the player's own service; None for any other (a player run by hand, a test)."""
+    pid = os.getpid()
     try:
-        if not env.get("INVOCATION_ID"):
-            return False
-        pid = os.getpid()
+        with open(os.path.join(root, "proc/%d/cgroup" % pid)) as f:
+            cgroup = f.read()
+    except OSError:
+        return None
+    if not service_process(pid, os.environ if env is None else env, cgroup):
+        return None
+    return functools.partial(start, paths.player_state_dir(), pid=pid, sysfs=functools.partial(hardware.drm_connectors, root))
+
+
+def start(rundir, log, pid, sysfs, boot=None, classic=False):
+    """Called by the player just before it becomes mpv, after a fallback that a screen can undo (no_screen_fallback), or
+    with `classic` when classic mpv is what this node draws with and no screen is there (classic_without_screen). `pid` is
+    the process the watcher may end and `sysfs` reads the connectors: neither has a default, and only for_service gives
+    them, so nothing but the service itself can be ended.
+    Starts the watcher in a detached grandchild (as detach_socket_opener does: no zombie, and the exec of mpv leaves
+    it running). Never raises. Returns True when a watcher was started."""
+    try:
         began = start_time(pid)
         if began is None:
             return False
-        log("nxlx-player: renderer: no screen with a mode is connected; watching for one, to start mctl-render when it comes")
+        if classic:
+            log("nxlx-player: screen output: no screen with a mode is connected; watching for one, to restart the player when it comes")
+        else:
+            log("nxlx-player: renderer: no screen with a mode is connected; watching for one, to start mctl-render when it comes")
         child = os.fork()
     except Exception:
         return False
@@ -184,7 +234,7 @@ def start(rundir, log, env=None, boot=None):
         try:
             if os.fork() == 0:
                 os.setsid()
-                Watcher(rundir, log, boot=boot, end_player=lambda: end_process(pid, began),
+                Watcher(rundir, log, sysfs, boot=boot, classic=classic, end_player=lambda: end_process(pid, began),
                         alive=lambda: still_running(pid, began)).watch()
                 os._exit(0)
         except BaseException:

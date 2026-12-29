@@ -968,6 +968,35 @@ class Crossfade(Base):
                 self.play()
             self.assertEqual(self.tr.given_up, "", seconds)
 
+    def test_a_player_without_a_screen_cuts_and_blends_again_once_the_screen_is_there(self):
+        size, self.player.osd_size = self.player.osd_size, lambda: None
+        self.player.props["osd-width"] = 0                  # what mpv answers without a video output
+        for name in ("a.mp4", "b.mov", "a.mp4"):
+            del self.player.calls[:]
+            self.play(name)
+            self.assertEqual((self.tr.given_up, self.tr.running), ("", None), name)
+            self.assertIn("play", self.names())
+            self.assertNotIn("still", self.names())
+            self.assertNotIn("pause", self.names(), "nothing was frozen")
+        self.assertTrue(any("the player has no screen" in line for line in self.lines), self.lines)
+        self.assertFalse(any("given up" in line for line in self.lines), self.lines)
+        self.player.osd_size = size                         # the screen has come: no wait, no restart of the panel
+        self.player.props["osd-width"] = size()[0]
+        del self.player.calls[:]
+        self.play("b.mov")
+        self.assertEqual(self.names()[:4], ["pause", "still", "overlay", "play"])
+
+    def test_a_player_that_does_not_answer_for_its_size_is_not_one_without_a_screen(self):
+        self.player.osd_size = lambda: None                 # what Player.osd_size gives for a PlayerError too
+        self.player.props["osd-width"] = GONE               # and the question again fails as well
+        self.play("b.mov")
+        self.assertIn("no screen size", self.tr.given_up)
+        self.assertFalse(any("the player has no screen" in line for line in self.lines), self.lines)
+        self.tr.chosen_again()
+        self.player.props["osd-width"] = 1920               # it answers this time: it has a screen, and it stalled
+        self.play()
+        self.assertIn("no screen size", self.tr.given_up)
+
     def test_a_still_that_took_hopelessly_long_gives_up_at_once(self):
         self.slow_stills(T.HOPELESS + 0.5)
         self.play()
