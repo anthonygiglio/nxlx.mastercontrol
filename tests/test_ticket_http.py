@@ -66,14 +66,20 @@ class HttpBase(FleetApiBase):
             h["Cookie"] = cookie
         if host:
             h["Host"] = host
-        body = data if data is not None else urlencode(fields or {}).encode()
+        return self.ask("POST", path, data if data is not None else urlencode(fields or {}).encode(), h, tls)
+
+    def get(self, path, method="GET", tls=True, host=None):
+        """The same address opened as a page, with no form."""
+        return self.ask(method, path, None, {"Host": host} if host else {}, tls)
+
+    def ask(self, method, path, body, headers, tls):
         if tls:
             ctx = ssl.create_default_context()
             ctx.load_verify_locations(os.path.join(self.ca, "root.pem"))
             c = http.client.HTTPSConnection("127.0.0.1", self.tls_port, timeout=10, context=ctx)
         else:
             c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        c.request("POST", path, body=body, headers=h)
+        c.request(method, path, body=body, headers=headers)
         r = c.getresponse()
         text = r.read().decode("utf-8", "replace")
         c.close()
@@ -159,6 +165,38 @@ class Form(HttpBase):
         self.assertIsNone(r.getheader("Location"))
         self.assertIn("https", json.loads(text))
         self.assertEqual(self.a.calls, [])
+
+    def test_opening_the_address_of_the_form_again_leads_to_the_panel(self):
+        self.hv.set_accepting(False)
+        fields, _dev, a_origin = self.from_a()
+        st, r, page = self.form("/handover", fields, origin=a_origin)                 # refused, as before, with its page and no redirect
+        self.assertEqual(st, 403)
+        self.assertIn("did not accept the hand-over", page)
+        self.assertIsNone(r.getheader("Location"))
+        for accepting in (False, True):
+            self.hv.set_accepting(accepting)
+            for method in ("GET", "HEAD"):
+                for path in ("/handover", "/handover/switch", "/handover?next=https://evil.example/", "/handover/switch?ticket=1"):
+                    st, r, text = self.get(path, method=method)
+                    self.assertEqual((st, r.getheader("Location"), text), (303, "/", ""), (method, path))
+                    self.assertIsNone(r.getheader("Set-Cookie"))
+                    self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        st, r, page = self.get("/")                                                   # where it lands: the panel's page
+        self.assertEqual(st, 200)
+        self.assertTrue(r.getheader("Content-Type").startswith("text/html"))
+        self.assertEqual(self.get("/handover/other")[0], 404)                         # those two addresses only
+        self.assertEqual(self.a.calls, [])                                            # nobody was asked
+
+    def test_opening_the_address_of_the_form_over_plain_http_is_not_redirected(self):
+        for path in ("/handover", "/handover/switch"):
+            st, r, _text = self.get(path, tls=False)
+            self.assertEqual(st, 404, path)
+            self.assertIsNone(r.getheader("Location"))
+
+    def test_opening_the_address_of_the_form_under_an_unknown_host_name_is_refused(self):
+        st, r, _text = self.get("/handover", host="evil.example")
+        self.assertEqual(st, 421)
+        self.assertIsNone(r.getheader("Location"))
 
     def test_it_takes_one_small_form_and_nothing_else(self):
         fields, _dev, a_origin = self.from_a()
