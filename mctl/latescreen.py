@@ -189,27 +189,47 @@ def end_process(pid, began):
     return True
 
 
+def not_the_service(pid, env, cgroup):
+    """None only when `pid`, whose /proc/PID/cgroup says `cgroup`, is the main process of nxlx-player.service; else the
+    check that failed, in words for the log. INVOCATION_ID alone does not say so: every child of any service inherits it
+    (a CI runner's tests, for one). SYSTEMD_EXEC_PID names the process systemd started, on systemd 248 and later."""
+    if not env.get("INVOCATION_ID"):
+        return "INVOCATION_ID is not set"
+    if env.get("SYSTEMD_EXEC_PID", str(pid)) != str(pid):
+        return "SYSTEMD_EXEC_PID is %s and this process is %d" % (env["SYSTEMD_EXEC_PID"], pid)
+    if not any(line.rstrip().endswith("/" + UNIT) for line in cgroup.splitlines()):
+        return "its cgroup is not that of " + UNIT
+    return None
+
+
 def service_process(pid, env, cgroup):
-    """True only when `pid`, whose /proc/PID/cgroup says `cgroup`, is the main process of nxlx-player.service. INVOCATION_ID
-    alone does not say so: every child of any service inherits it (a CI runner's tests, for one). SYSTEMD_EXEC_PID names
-    the process systemd started, on systemd 248 and later."""
-    if not env.get("INVOCATION_ID") or env.get("SYSTEMD_EXEC_PID", str(pid)) != str(pid):
-        return False
-    return any(line.rstrip().endswith("/" + UNIT) for line in cgroup.splitlines())
+    """True only when `pid` is the main process of nxlx-player.service (not_the_service)."""
+    return not_the_service(pid, env, cgroup) is None
+
+
+def why_no_watch(root="/", env=None):
+    """Why for_service() gives no watch to this process, in words for the log, or None when it gives one."""
+    pid = os.getpid()
+    try:
+        with open(os.path.join(root, "proc/%d/cgroup" % pid)) as f:
+            cgroup = f.read()
+    except OSError as e:
+        return "its cgroup cannot be read (%s)" % (e.strerror or e)
+    return not_the_service(pid, os.environ if env is None else env, cgroup)
 
 
 def for_service(root="/", env=None):
     """What `nxlx-player serve` hands to Player.serve as `watch_screen`: start() for this very process and the connectors
     under `root`, when this process is the player's own service; None for any other (a player run by hand, a test)."""
-    pid = os.getpid()
-    try:
-        with open(os.path.join(root, "proc/%d/cgroup" % pid)) as f:
-            cgroup = f.read()
-    except OSError:
+    if why_no_watch(root, env) is not None:
         return None
-    if not service_process(pid, os.environ if env is None else env, cgroup):
-        return None
-    return functools.partial(start, paths.player_state_dir(), pid=pid, sysfs=functools.partial(hardware.drm_connectors, root))
+    return functools.partial(start, paths.player_state_dir(), pid=os.getpid(), sysfs=functools.partial(hardware.drm_connectors, root))
+
+
+def say_off(why, log, classic=False):
+    """What Player.serve calls in place of start() when for_service() gave no watch: one line, and nothing is started."""
+    log("nxlx-player: %s: no screen with a mode is connected, and the watch for one is off: this process is not the main "
+        "process of %s (%s)" % ("screen output" if classic else "renderer", UNIT, why))
 
 
 def start(rundir, log, pid, sysfs, boot=None, classic=False):
