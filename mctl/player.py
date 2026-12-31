@@ -7,6 +7,7 @@ clips are switched with `loadfile`, so changing clips does not tear down the
 window (no black gap like the old stopall plus new process).
 """
 
+import functools
 import json
 import math
 import os
@@ -467,11 +468,12 @@ class Player:
         args += self.extra_args
         return args
 
-    def serve(self, audio_device=None, windowed=False, watch_screen=None):
+    def serve(self, audio_device=None, windowed=False, watch_screen=None, watch_off=None):
         """Run mpv in the foreground, replacing this process. For systemd: it
         supervises mpv and restarts it, and the socket is the control channel.
         `watch_screen(log, classic=...)` starts the watch for a screen that comes late, which ends this process
-        (latescreen.for_service, given by `nxlx-player serve` only). Without it nothing is ever watched."""
+        (latescreen.for_service, given by `nxlx-player serve` only). Without it nothing is ever watched; `watch_off` is
+        then the reason (latescreen.why_no_watch), logged once where the watch would have started."""
         if os.path.exists(self.socket_path):
             os.unlink(self.socket_path)
         args = self.mpv_command(audio_device, windowed)
@@ -479,6 +481,8 @@ class Player:
         # mpv, with what was chosen and why written for the panel. Nothing where mpv does not draw through DRM.
         from . import hardware, latescreen, screenmode
         log = lambda line: print(line, file=sys.stderr, flush=True)
+        if not watch_screen and watch_off:
+            watch_screen = functools.partial(latescreen.say_off, watch_off)
         try:
             connectors = hardware.drm_connectors()      # one reading for the mode and for the watch below: they never disagree
         except Exception:

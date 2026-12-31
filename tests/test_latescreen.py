@@ -4,6 +4,8 @@
 of a screen goes back to mctl-render once when one is connected, never in a loop, and a crash fallback stays on classic.
 
 A fake /sys tree and a fake clock; nothing here forks, kills or touches the real /sys."""
+import contextlib
+import io
 import os
 import shutil
 import tempfile
@@ -11,7 +13,7 @@ import unittest
 from unittest import mock
 
 import tests        # the run's own temp folder (tests/__init__.py)
-from mctl import hardware, latescreen, renderer, screenmode
+from mctl import cli, hardware, latescreen, renderer, screenmode
 from mctl.player import Player
 from tests.test_renderer import Base as RendererBase
 
@@ -261,7 +263,7 @@ class FallbackKindTest(unittest.TestCase):
 class ServeTest(RendererBase):
     """Player.serve: when the watcher is started, and that classic mpv is exec'd in every case."""
 
-    def serve(self, sysfs, wish=None, watched=True):
+    def serve(self, sysfs, wish=None, watched=True, **given):
         os.environ["STANDIN_MODE"], os.environ["STANDIN_LOG"] = "exit:2", self.calls
         self.addCleanup(os.environ.pop, "STANDIN_MODE", None)
         self.addCleanup(os.environ.pop, "STANDIN_LOG", None)
@@ -288,7 +290,7 @@ class ServeTest(RendererBase):
                 mock.patch.object(renderer, "START_SECONDS", 3.0), \
                 mock.patch.object(renderer.hardware, "detect_board", lambda: {"kind": "pi4"}):
             try:
-                p.serve(**(dict(watch_screen=lambda log, **k: seen["watch"].append(k)) if watched else {}))
+                p.serve(**(dict(watch_screen=lambda log, **k: seen["watch"].append(k)) if watched else {}), **given)
             except Exec:
                 pass
         return seen
@@ -327,6 +329,27 @@ class ServeTest(RendererBase):
                     seen = self.serve(lambda: readings.pop(0) if readings else later, wish, watched=False)
                 self.assertEqual(seen["args"][0], "mpv")
                 start.assert_not_called()
+
+    def off_lines(self, sysfs, use, **kw):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), mock.patch.object(latescreen, "start") as start:
+            seen = self.serve(sysfs, {"use": use}, **kw)
+        self.assertEqual(seen["args"][0], "mpv")
+        start.assert_not_called()
+        return [line for line in err.getvalue().splitlines() if "the watch for one is off" in line]
+
+    def test_a_watch_that_is_wanted_but_off_is_said_once_with_the_reason(self):
+        for use, head in (("classic", "screen output"), ("new", "renderer")):
+            self.assertEqual(self.off_lines(FallbackKindTest.NONE, use, watched=False, watch_off="INVOCATION_ID is not set"),
+                             ["nxlx-player: %s: no screen with a mode is connected, and the watch for one is off: this process is "
+                              "not the main process of nxlx-player.service (INVOCATION_ID is not set)" % head])
+
+    def test_nothing_is_said_when_no_watch_was_wanted_or_there_is_one_or_no_reason_was_given(self):
+        for use in ("classic", "new"):
+            for sysfs in (FallbackKindTest.ONE, []):
+                self.assertEqual(self.off_lines(sysfs, use, watched=False, watch_off="x"), [])
+            self.assertEqual(self.off_lines(FallbackKindTest.NONE, use, watched=False), [], "not `nxlx-player serve`")
+            self.assertEqual(self.off_lines(FallbackKindTest.NONE, use), [], "watched")
 
     def test_a_classic_start_with_a_connected_screen_does_not_ask_for_a_watch(self):
         seen = self.serve([dict(FallbackKindTest.ONE[0], connector="Virtual-1")], {"use": "classic"})
@@ -443,6 +466,29 @@ class StartTest(unittest.TestCase):
         self.assertEqual(latescreen.connected_screens(watch.keywords["sysfs"]()), ["Virtual-1"])
         self.assertIsNone(latescreen.for_service(f.root, {}))
         self.assertIsNone(latescreen.for_service(os.path.join(f.root, "nothing"), {"INVOCATION_ID": "x"}))
+
+    def test_the_check_that_failed_is_named(self):
+        why = latescreen.not_the_service
+        self.assertIsNone(why(70, {"INVOCATION_ID": "x", "SYSTEMD_EXEC_PID": "70"}, self.OWN))
+        self.assertEqual(why(70, {}, self.OWN), "INVOCATION_ID is not set")
+        self.assertEqual(why(71, {"INVOCATION_ID": "x", "SYSTEMD_EXEC_PID": "70"}, self.OWN),
+                         "SYSTEMD_EXEC_PID is 70 and this process is 71")
+        self.assertEqual(why(70, {"INVOCATION_ID": "x"}, "0::/\n"), "its cgroup is not that of nxlx-player.service")
+        self.assertIn("its cgroup cannot be read", latescreen.why_no_watch(Fake(self).root, {"INVOCATION_ID": "x"}))
+
+    def test_the_serve_command_hands_the_player_what_for_service_gave(self):
+        watch = mock.Mock()
+        for given, why in ((watch, None), (None, "INVOCATION_ID is not set")):
+            with mock.patch.object(cli, "Player") as player, \
+                    mock.patch.object(hardware, "detect_board", lambda: {"kind": "pi4"}), \
+                    mock.patch.object(hardware, "has_desktop", lambda: False), \
+                    mock.patch.object(hardware, "playback_profile", lambda *a: {"mpv_args": []}), \
+                    mock.patch.object(latescreen, "for_service", return_value=given), \
+                    mock.patch.object(latescreen, "why_no_watch", return_value=why):
+                player.return_value.extra_args = []
+                self.assertEqual(cli.main(["serve"]), 0)
+            player.return_value.serve.assert_called_once_with(windowed=False, watch_screen=given, watch_off=why)
+        watch.assert_not_called()
 
     def test_the_test_run_itself_gets_no_watch_even_under_a_service(self):
         # the CI runner is a service, so its tests have INVOCATION_ID
