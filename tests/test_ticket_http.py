@@ -139,7 +139,7 @@ class Form(HttpBase):
         self.assertEqual(code, ["location.replace('/');"])
 
     def test_a_form_whose_origin_is_not_the_page_node_a_gave_is_refused_with_no_cookie(self):
-        for origin in ("https://evil.example", "http://127.0.0.1:1", None):
+        for origin in ("https://evil.example", "http://127.0.0.1:1", "null", None):       # (null: what a page under no-referrer sends)
             fields, _dev, _a_origin = self.from_a()
             st, r, page = self.form("/handover", fields, origin=origin)
             self.assertEqual(st, 403, origin)
@@ -240,10 +240,12 @@ class Form(HttpBase):
         self.assertIn("Switch to Operator from node-01", page)
         handle = re.search(r'name="handle" value="([0-9a-f]{32})"', page).group(1)
         self.assertIn('action="/handover/switch"', page)
+        self.assertEqual(r.getheader("Referrer-Policy"), "same-origin")                # under no-referrer its button would post `Origin: null`
         self.assertEqual([d for d in self.settings.data["devices"] if d.get("via") == "node"], [])
         # the button is a same-origin post by the browser that holds the Owner cookie
         self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin=a_origin, cookie=COOKIE + self.owner)[0], 403)      # not this node's page
         self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin=None, cookie=COOKIE + self.owner)[0], 403)
+        self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin="null", cookie=COOKIE + self.owner)[0], 403)
         self.assertEqual(self.form("/handover/switch", {"handle": handle}, cookie=None)[0], 403)                                       # no cookie: not that browser
         self.assertEqual(self.form("/handover/switch", {"handle": handle, "x": "1"}, cookie=COOKIE + self.owner)[0], 403)
         st, r, page = self.form("/handover/switch", {"handle": handle}, cookie=COOKIE + self.owner)

@@ -190,6 +190,17 @@ class PolicyOnlyForPairedStaff(HttpsBase):
         self.assertIn(named, policy(operator))
         self.assertIn(named, policy(owner))
 
+        def referrer(token, path="/"):
+            return self.scall("GET", path, token=token)[2].getheader("Referrer-Policy")
+        # under no-referrer a browser sends `Origin: null` with the hand-over form, so exactly the pages that may post one say
+        # strict-origin (this node's origin, never a path); everything else stays no-referrer
+        self.assertEqual([referrer(t) for t in (operator, owner)], ["strict-origin"] * 2)
+        self.assertEqual([referrer(t) for t in (None, "0" * 32, guest)], ["no-referrer"] * 3)
+        self.assertEqual([referrer(owner, p) for p in ("/app.js", "/api/status")], ["no-referrer"] * 2)
+        self.assertEqual(self.call("GET", "/", token=owner)[2].getheader("Referrer-Policy"), "no-referrer")          # plain http: no form
+        self.api.handover_forms = lambda: []
+        self.assertEqual(referrer(owner), "no-referrer", "no other node to open")
+
 
 if __name__ == "__main__":
     unittest.main()

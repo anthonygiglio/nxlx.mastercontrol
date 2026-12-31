@@ -35,6 +35,7 @@ const CHECKS = [
   ['next-connect', 'new panel Connect (D174): one 6 digit code for every role, the message line, Locked out?, a scanned code, https-only, every width'],
   ['next-ask', 'new panel Ask to join (D176): asking, waiting, let in as each role, refused, run out, cancel, several requests, the Owner question, another Owner first, the switch, every width'],
   ['next-lean', 'new panel on a lean node (D179): a Pi 3 on the classic renderer, nothing it does not have offered, no request it would refuse; a standard node on the classic renderer'],
+  ['next-handover', 'opening another node signed in (D132), from both panels: a real browser says which page the form came from, the links to a node do not'],
   ['next-home-screen', 'new panel saved to the Home Screen of an iPhone: the status bar style, the sticky place bar on a phone, and short windows on a phone on its side'],
 ];
 
