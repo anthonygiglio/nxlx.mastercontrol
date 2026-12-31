@@ -205,15 +205,18 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             sys.stderr.write("%s %s\n" % (who, fmt % args))
 
         # --- plumbing ---------------------------------------------------
-        def _send(self, status, body, content_type, extra=None, cache="no-store"):
+        def _send(self, status, body, content_type, extra=None, cache="no-store", referrer=None):
+            """`referrer`: the Referrer-Policy of this answer; None is the usual one: no-referrer, or strict-origin for a page
+            that may post a hand-over form to another node (_policies)."""
             try:
                 self.send_response(status)
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
-                self.send_header("Referrer-Policy", "no-referrer")
-                self.send_header("Content-Security-Policy", self._csp(content_type))
+                csp, usual = self._policies(content_type)
+                self.send_header("Referrer-Policy", referrer or usual)
+                self.send_header("Content-Security-Policy", csp)
                 self.send_header("Cache-Control", cache)
                 extra = list(extra or [])
                 extra += self._cookie_moved(extra)  # after the policy above, which may have read a page's cookie
@@ -232,18 +235,25 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
         def _secure(self):
             return bool(getattr(self.server, "secure", False))
 
-        def _csp(self, content_type):
-            """The HTML document over plain http, with a certificate in use, may connect to the box's own https://
-            origin (D79, the trust check); over TLS 'self' already is that origin, and no other answer is a document."""
+        def _policies(self, content_type):
+            """(Content-Security-Policy, Referrer-Policy) of an answer. The HTML document over plain http, with a certificate
+            in use, may connect to the box's own https:// origin (D79, the trust check); over TLS 'self' already is that
+            origin, and no other answer is a document.
+
+            A page that may post a hand-over form to another node (D132) gets strict-origin: under no-referrer a browser
+            sends `Origin: null` with a form post, and the other node refuses a hand-over that does not say which page it
+            came from. strict-origin gives another site this node's https origin, never a path, and gives plain http
+            nothing; the links to other nodes ask for no referrer themselves. Every other answer stays no-referrer."""
             if not content_type.startswith("text/html"):
-                return CSP
+                return CSP, "no-referrer"
             if self._secure():                    # over TLS: the other nodes a hand-over form may go to (D132, slice 5)
                 forms = getattr(api, "handover_forms", None)
                 # only for a paired Operator or Owner, the devices that have the Nodes list: the PIN screen and a Guest's page
                 # do not learn which nodes this one trusts (review of PR 276)
-                return page_csp(None, forms() if forms is not None and self._paired_staff() else ())
+                others = forms() if forms is not None and self._paired_staff() else ()
+                return page_csp(None, others), "strict-origin" if others else "no-referrer"
             box = self._https()
-            return page_csp(box.trusted_origin(self.headers.get("Host")) if box is not None else None)
+            return page_csp(box.trusted_origin(self.headers.get("Host")) if box is not None else None), "no-referrer"
 
         def _paired_staff(self):
             """Yes or no: this request carries the token of a paired Operator or Owner (not a support login). Only for the page's
@@ -482,7 +492,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 body = f.read()
             if api.visitors_on():
                 body = body.replace(b'data-open="0"', b'data-open="1"', 1)
-            self._send(200, styled_html(body, api.theme_style()), TYPES[".html"])
+            self._send(200, styled_html(body, api.theme_style()), TYPES[".html"], referrer="no-referrer")
 
         def _host_ok(self):
             if host_allowed(self.headers.get("Host"), host_names):
@@ -785,7 +795,9 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 self._json(500, {"error": "internal error"})
 
         def _page(self, status, title, lines, extra=None, script=None, form=None):
-            """A tiny page of this node's own (no inline script or style: the policy forbids them). `lines`: plain sentences."""
+            """A tiny page of this node's own (no inline script or style: the policy forbids them). `lines`: plain sentences.
+            A page with a form is served with same-origin: its button posts to this node, which asks for this node's own
+            Origin, and under no-referrer a browser sends `Origin: null` even there. Another site still gets nothing."""
             parts = ["<!doctype html>", '<html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body>' % html.escape(title)]
             parts += ["<p>%s</p>" % html.escape(line) for line in lines]
             if form:
@@ -794,7 +806,7 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             if script:
                 parts.append('<script src="%s"></script>' % html.escape(script))
             parts.append('<p><a href="/">Open the panel</a></p></body></html>')
-            self._send(status, "".join(parts).encode("utf-8"), TYPES[".html"], extra)
+            self._send(status, "".join(parts).encode("utf-8"), TYPES[".html"], extra, referrer="same-origin" if form else "no-referrer")
 
         def _handover_form(self, path):
             """POST /handover and POST /handover/switch (D132, design 5): the form a browser posts to this node with a ticket from
