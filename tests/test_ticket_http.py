@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 NXLX.Systems and contributors
 # SPDX-License-Identifier: Apache-2.0
 """The ticket on the real server (D132, slice 4a): POST /api/handover/ticket on the panel's TLS port (who may ask), the form
-POST /handover and its confirm POST /handover/switch (the cookie, the Origin, the page, the switch that is the lock, the sweep
+POST /handover and its second step GET /handover (the cookies, the Origin, the page, the switch that is the lock, the sweep
 when it is turned off, the carried Owner and the switch), and the redeem route on the real peer listener, with a second node
 whose certificate comes from the same throwaway root. Needs openssl; skipped without it."""
 import http.client
@@ -21,6 +21,7 @@ from tests.test_https import PASS
 from tests.test_ticket import new_secret
 
 COOKIE = "__Host-mctl_token="
+PENDING = "__Host-mctl_handover="
 A_ID = "e" * 32            # (the test server's own id, ME, is "a" * 32)
 
 
@@ -68,9 +69,31 @@ class HttpBase(FleetApiBase):
             h["Host"] = host
         return self.ask("POST", path, data if data is not None else urlencode(fields or {}).encode(), h, tls)
 
-    def get(self, path, method="GET", tls=True, host=None):
+    def get(self, path, method="GET", tls=True, host=None, cookie=None):
         """The same address opened as a page, with no form."""
-        return self.ask(method, path, None, {"Host": host} if host else {}, tls)
+        h = {"Host": host} if host else {}
+        if cookie:
+            h["Cookie"] = cookie
+        return self.ask(method, path, None, h, tls)
+
+    def pending(self, fields, a_origin):
+        """The form, taken: the cookie that the second step needs, as the browser sends it back."""
+        st, r, page = self.form("/handover", fields, origin=a_origin)
+        self.assertEqual(st, 200, page)
+        cookie = self.cookie_of(r).split(";")[0]
+        self.assertTrue(cookie.startswith(PENDING), cookie)
+        return cookie
+
+    def both(self, fields, a_origin, here=None):
+        """Both steps in a browser signed in here with the token `here` (or not at all): the answer of the second."""
+        cookie = self.pending(fields, a_origin)
+        return self.get("/handover", cookie=cookie + ("; " + COOKIE + here if here else ""))
+
+    def set_cookies(self, response):
+        return dict(v.split(";")[0].split("=", 1) for v in response.headers.get_all("Set-Cookie") or [])
+
+    def session_of(self, response):
+        return self.set_cookies(response).get(COOKIE[:-1])
 
     def ask(self, method, path, body, headers, tls):
         if tls:
@@ -104,15 +127,16 @@ class HttpBase(FleetApiBase):
 
 
 class Form(HttpBase):
-    def test_the_form_signs_the_device_in_with_the_secure_cookie_and_a_page_not_a_redirect(self):
+    def test_the_form_answers_a_page_not_a_redirect_and_the_second_step_signs_in_with_the_secure_cookie(self):
         fields, dev, a_origin = self.from_a()
         st, r, page = self.form("/handover", fields, origin=a_origin)
         self.assertEqual(st, 200, page)
         cookie = self.cookie_of(r)
-        self.assertTrue(cookie.startswith(COOKIE), cookie)
-        for part in ("; Secure", "; HttpOnly", "; SameSite=Strict", "; Path=/"):
-            self.assertIn(part, cookie)
-        self.assertNotIn("Domain", cookie)
+        self.assertEqual(len(r.headers.get_all("Set-Cookie")), 1)
+        self.assertRegex(cookie, "^" + PENDING + "[0-9a-f]{32}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=60$")
+        handle = cookie.split(";")[0]
+        self.assertNotIn(handle[len(PENDING):], page)
+        self.assertEqual([d for d in self.settings.data["devices"] if d.get("via") == "node"], [])        # nobody is signed in yet
         self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
         self.assertEqual(r.getheader("Cache-Control"), "no-store")
         self.assertIn("default-src 'none'", r.getheader("Content-Security-Policy"))
@@ -120,6 +144,17 @@ class Form(HttpBase):
         self.assertIsNone(r.getheader("Location"))
         self.assertNotIn(fields["ticket"], page)
         self.assertNotIn(fields["secret"], page)
+        self.assertEqual(self.get("/handover", method="HEAD", cookie=handle)[0], 303)                     # a HEAD spends nothing
+        st, r, page = self.get("/handover", cookie=handle)
+        self.assertEqual((st, r.getheader("Location"), page), (303, "/", ""))
+        self.assertEqual(r.getheader("Cache-Control"), "no-store")
+        self.assertEqual(r.getheader("Referrer-Policy"), "no-referrer")
+        gone, cookie = r.headers.get_all("Set-Cookie")
+        self.assertTrue(gone.startswith(PENDING + ";") and "Max-Age=0" in gone, gone)
+        self.assertTrue(cookie.startswith(COOKIE), cookie)
+        for part in ("; Secure", "; HttpOnly", "; SameSite=Strict", "; Path=/"):
+            self.assertIn(part, cookie)
+        self.assertNotIn("Domain", cookie)
         token = cookie.split(";")[0][len(COOKIE):]
         st, me, _ = self.scall("GET", "/api/status", cookie=COOKIE + token)
         self.assertEqual(st, 200)
@@ -128,7 +163,7 @@ class Form(HttpBase):
         self.assertEqual((row["name"], row["role"]), ("Anthony iPad, via node-01", "full"))
         said = [t for _k, t, _w in [(e["kind"], e["text"], e.get("who")) for e in self.api.events.events()]]
         self.assertIn("Anthony iPad (Owner) signed in from node-01.", said)
-        for word in (fields["ticket"], fields["secret"], token):
+        for word in (fields["ticket"], fields["secret"], token, handle[len(PENDING):]):
             self.assertNotIn(word, "\n".join(said + self.lines))
 
     def test_the_handover_script_is_a_file_of_the_panel_and_does_one_thing(self):
@@ -136,7 +171,7 @@ class Form(HttpBase):
         self.assertIn("/handover.js", files)                                        # served from the panel's own folder, nothing is joined to a path
         with open(os.path.join(server.WEB_DIR, files["/handover.js"])) as f:
             code = [line for line in f.read().splitlines() if line.strip() and not line.startswith("//")]
-        self.assertEqual(code, ["location.replace('/');"])
+        self.assertEqual(code, ["location.replace('/handover');"])
 
     def test_a_form_whose_origin_is_not_the_page_node_a_gave_is_refused_with_no_cookie(self):
         for origin in ("https://evil.example", "http://127.0.0.1:1", "null", None):       # (null: what a page under no-referrer sends)
@@ -176,7 +211,7 @@ class Form(HttpBase):
         for accepting in (False, True):
             self.hv.set_accepting(accepting)
             for method in ("GET", "HEAD"):
-                for path in ("/handover", "/handover/switch", "/handover?next=https://evil.example/", "/handover/switch?ticket=1"):
+                for path in ("/handover", "/handover?next=https://evil.example/", "/handover?ticket=1"):
                     st, r, text = self.get(path, method=method)
                     self.assertEqual((st, r.getheader("Location"), text), (303, "/", ""), (method, path))
                     self.assertIsNone(r.getheader("Set-Cookie"))
@@ -184,14 +219,16 @@ class Form(HttpBase):
         st, r, page = self.get("/")                                                   # where it lands: the panel's page
         self.assertEqual(st, 200)
         self.assertTrue(r.getheader("Content-Type").startswith("text/html"))
-        self.assertEqual(self.get("/handover/other")[0], 404)                         # those two addresses only
+        self.assertEqual(self.get("/handover/other")[0], 404)                         # that address only
         self.assertEqual(self.a.calls, [])                                            # nobody was asked
 
     def test_opening_the_address_of_the_form_over_plain_http_is_not_redirected(self):
-        for path in ("/handover", "/handover/switch"):
-            st, r, _text = self.get(path, tls=False)
-            self.assertEqual(st, 404, path)
-            self.assertIsNone(r.getheader("Location"))
+        fields, _dev, a_origin = self.from_a()
+        cookie = self.pending(fields, a_origin)
+        st, r, _text = self.get("/handover", tls=False, cookie=cookie)
+        self.assertEqual(st, 404)
+        self.assertIsNone(r.getheader("Location"))
+        self.assertIsNotNone(self.session_of(self.get("/handover", cookie=cookie)[1]))      # and it spent nothing
 
     def test_opening_the_address_of_the_form_under_an_unknown_host_name_is_refused(self):
         st, r, _text = self.get("/handover", host="evil.example")
@@ -231,42 +268,91 @@ class Form(HttpBase):
         self.assertEqual(st, 403)
         self.assertIn("another node", page)
 
-    def test_the_confirm_page_when_the_device_is_already_signed_in_here_as_something_higher(self):
-        fields, dev, a_origin = self.from_a(role="live")
-        st, r, page = self.form("/handover", fields, origin=a_origin, cookie=COOKIE + self.owner)
-        self.assertEqual(st, 200)
-        self.assertIsNone(r.getheader("Set-Cookie"))                                  # nothing is replaced yet
-        self.assertIn("already signed in here as Owner", page)
-        self.assertIn("Switch to Operator from node-01", page)
-        handle = re.search(r'name="handle" value="([0-9a-f]{32})"', page).group(1)
-        self.assertIn('action="/handover/switch"', page)
-        self.assertEqual(r.getheader("Referrer-Policy"), "same-origin")                # under no-referrer its button would post `Origin: null`
-        self.assertEqual([d for d in self.settings.data["devices"] if d.get("via") == "node"], [])
-        # the button is a same-origin post by the browser that holds the Owner cookie
-        self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin=a_origin, cookie=COOKIE + self.owner)[0], 403)      # not this node's page
-        self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin=None, cookie=COOKIE + self.owner)[0], 403)
-        self.assertEqual(self.form("/handover/switch", {"handle": handle}, origin="null", cookie=COOKIE + self.owner)[0], 403)
-        self.assertEqual(self.form("/handover/switch", {"handle": handle}, cookie=None)[0], 403)                                       # no cookie: not that browser
-        self.assertEqual(self.form("/handover/switch", {"handle": handle, "x": "1"}, cookie=COOKIE + self.owner)[0], 403)
-        st, r, page = self.form("/handover/switch", {"handle": handle}, cookie=COOKIE + self.owner)
-        self.assertEqual(st, 200, page)
-        self.assertTrue(self.cookie_of(r).startswith(COOKIE))
-        self.assertEqual(self.form("/handover/switch", {"handle": handle}, cookie=COOKIE + self.owner)[0], 403)                        # once only
+    def role_of(self, token):
+        device = self.auth.authenticate(token)
+        return device and device["role"]
 
-    def test_a_cookie_of_the_same_or_a_lower_role_is_replaced_quietly(self):
-        fields, _dev, a_origin = self.from_a(role="full")
-        st, r, page = self.form("/handover", fields, origin=a_origin, cookie=COOKIE + self.owner)         # an Owner here, an Owner there
-        self.assertEqual(st, 200)
-        self.assertNotIn("Switch", page)
-        self.assertTrue(self.cookie_of(r).startswith(COOKIE))
+    def local(self, role):
+        """(the token of a device paired here, its id)"""
+        token, dev = self.auth._add_device("here as " + role, role)
+        self.box.mark_secure(dev["id"])
+        return token, dev["id"]
+
+    def test_a_session_here_with_a_higher_role_or_a_local_one_of_the_same_is_kept(self):      # D186
+        for comes in ("live", "full"):
+            with self.subTest(comes):
+                self.kept(comes)
+
+    def kept(self, comes):
+        fields, _dev, a_origin = self.from_a(role=comes)
+        before = json.dumps(self.settings.data["devices"], sort_keys=True)
+        st, r, _page = self.both(fields, a_origin, here=self.owner)
+        self.assertEqual((st, r.getheader("Location")), (303, "/"))
+        self.assertEqual(self.set_cookies(r), {PENDING[:-1]: ""})                     # only the cookie of the two steps goes; the session is not touched
+        self.assertEqual(json.dumps(self.settings.data["devices"], sort_keys=True), before)
+        self.assertEqual(self.role_of(self.owner), "full")
+
+    def test_a_session_here_with_a_lower_role_or_none_is_replaced(self):
+        for have, comes in ((None, "live"), ("view", "live"), ("live", "full")):
+            fields, _dev, a_origin = self.from_a(role=comes, name="%s to %s" % (have, comes))
+            st, r, page = self.both(fields, a_origin, here=self.local(have)[0] if have else None)
+            self.assertEqual((st, r.getheader("Location")), (303, "/"), page)
+            self.assertEqual(self.role_of(self.session_of(r)), comes, (have, comes))
+
+    def test_a_carried_session_of_the_same_role_is_renewed(self):
+        fields, dev, a_origin = self.from_a()
+        first = self.session_of(self.both(fields, a_origin)[1])
+        secret = new_secret()
+        out = self.a.tickets.make(self.a.auth.device(dev["id"]), {"to": ME, "proof": T.proof_of(secret)}, "127.0.0.1")
+        again = self.session_of(self.both({"ticket": out["ticket"], "secret": secret, "from": A_ID}, a_origin, here=first)[1])
+        self.assertEqual((self.role_of(again), self.role_of(first)), ("full", None))           # the same record with a new token
+        self.assertEqual(len([d for d in self.settings.data["devices"] if d.get("via") == "node"]), 1)
+
+    def test_a_cookie_of_a_device_that_is_gone_is_no_session(self):
+        token, device_id = self.local("full")
+        self.auth.revoke(device_id)
+        fields, _dev, a_origin = self.from_a(role="live")
+        self.assertEqual(self.role_of(self.session_of(self.both(fields, a_origin, here=token)[1])), "live")
+
+    def test_a_used_ticket_and_a_replayed_second_step_change_nothing(self):
+        fields, _dev, a_origin = self.from_a()
+        cookie = self.pending(fields, a_origin)
+        st, r, page = self.form("/handover", fields, origin=a_origin)                  # the same ticket again
+        self.assertEqual(st, 403)
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        self.assertIsNotNone(self.session_of(self.get("/handover", cookie=cookie)[1]))
+        devices = json.dumps(self.settings.data["devices"], sort_keys=True)
+        for again in (cookie, PENDING + "0" * 32, PENDING + "x"):
+            for here in (None, self.owner):
+                st, r, page = self.get("/handover", cookie=again + ("; " + COOKIE + here if here else ""))
+                self.assertEqual(st, 403)
+                self.assertIn("run out", page)
+                self.assertIsNone(self.session_of(r))                                  # neither signed in, nor out, nor down
+        self.assertEqual(json.dumps(self.settings.data["devices"], sort_keys=True), devices)
+        self.assertEqual(self.role_of(self.owner), "full")
+
+    def test_the_second_step_through_a_support_tunnel_does_nothing(self):
+        fields, _dev, a_origin = self.from_a()
+        cookie = self.pending(fields, a_origin)
+        real = self.api.support.is_remote
+        self.api.support.is_remote = lambda client: True
+        try:
+            st, r, _page = self.get("/handover", cookie=cookie)
+        finally:
+            self.api.support.is_remote = real
+        self.assertEqual(st, 303)
+        self.assertIsNone(r.getheader("Set-Cookie"))
+        self.assertEqual([d for d in self.settings.data["devices"] if d.get("via") == "node"], [])
+
+    def test_the_old_switch_address_is_gone(self):
+        self.assertEqual(self.form("/handover/switch", {"handle": "0" * 32}, cookie=COOKIE + self.owner)[0], 404)
+        self.assertEqual(self.get("/handover/switch")[0], 404)
 
 
 class Lock(HttpBase):
     def carried(self, role="full", name="Anthony iPad"):
         fields, _dev, a_origin = self.from_a(role=role, name=name)
-        st, r, _page = self.form("/handover", fields, origin=a_origin)
-        self.assertEqual(st, 200)
-        return self.cookie_of(r).split(";")[0][len(COOKIE):]
+        return self.session_of(self.both(fields, a_origin)[1])
 
     def test_turning_the_switch_off_signs_out_every_carried_device_and_leaves_the_rest(self):
         carried = self.carried()
@@ -321,6 +407,8 @@ class TicketRoute(HttpBase):
         st, out = self.tcall(self.owner, proof=T.proof_of(secret))
         self.assertEqual(st, 200, out)
         res = self.b.tickets.signin({"ticket": out["ticket"], "secret": secret, "from": ME}, out["origin"], "10.0.0.7")
+        self.assertEqual(res["result"], "ready", res)
+        res = self.b.tickets.finish(res["handle"])
         self.assertEqual((res["result"], res["role"], res["name"]), ("signed-in", "full", "owner, tls, via testbox"), res)
         record = [d for d in self.b.settings.data["devices"] if d.get("via") == "node"][0]
         self.assertEqual(record["from"]["node"], ME)

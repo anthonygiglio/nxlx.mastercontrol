@@ -6,12 +6,10 @@ not two ports of one, so that a browser sees two sites with cookies of their own
 answers on the whole of 127.0.0.0/8; a Mac needs 127.0.0.2 added to lo0.) Only discovery is made up: each node is told
 where the other is. The player is the fake one of tests/test_server.py. Needs openssl.
 
-Prints one JSON line {"a", "b": the addresses, "a_token", "b_token": an Owner's token at each}. Then it answers each line
-on stdin with one JSON line, and ends when stdin closes:
-  asked     every form and every opening of "/" that reached a node since the last time: {"node", "method", "path",
-            "origin", "referer", "cookie": whether one came}
-  operator  the fields of a hand-over form to node-02 for an Operator of node-01, for a page of node-02's own (see
-            the confirm page in next-handover.js)"""
+Prints one JSON line {"a", "b": the addresses, "a_token", "b_token": an Owner's token at each, "a_operator", "b_operator":
+an Operator's}. Then it answers each line on stdin with one JSON line, and ends when stdin closes: every form and every
+opening of "/" and "/handover" that reached a node since the last time, {"node", "method", "path", "origin", "referer",
+"cookie": whether one came}."""
 import json
 import os
 import shutil
@@ -20,10 +18,8 @@ import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from mctl import server  # noqa: E402
-from mctl.ticket import proof_of  # noqa: E402
 from tests.test_handover_api import FleetApiBase  # noqa: E402
 from tests.test_handover_panel import FakeFleet, row  # noqa: E402
-from tests.test_ticket import new_secret  # noqa: E402
 
 IDS = {"node-01": "a" * 32, "node-02": "b" * 32}
 asked = []
@@ -49,7 +45,7 @@ class Node(FleetApiBase):
                               "referer": self.headers.get("Referer"), "cookie": bool(self.headers.get("Cookie"))})
 
             def do_GET(self):
-                if self.path == "/":
+                if self.path in ("/", "/handover"):
                     self.note()
                 super().do_GET()
 
@@ -74,22 +70,13 @@ class Node(FleetApiBase):
         self.addCleanup(self.panel.server_close)
         self.addCleanup(self.panel.shutdown)
         self.hv.load()
-        self.token, _device = self.device("Owner at " + name, "full")
+        self.token, self.operator = self.device("Owner at " + name, "full"), self.device("Operator at " + name, "live")
         return self
 
     def device(self, name, role):
         token, device = self.auth._add_device(name, role)
         self.box.mark_secure(device["id"])
-        return token, self.auth.device(device["id"])
-
-    def operator_form(self, other):
-        """An Operator's ticket to `other`, as if the page that asked for it were a page of `other`."""
-        _token, device = self.device("Operator at " + self.name, "live")
-        secret = new_secret()
-        out = self.tickets.make(device, {"to": other.id, "proof": proof_of(secret)}, "%s:%d" % (self.address, self.panel_port))
-        for entry in self.tickets._tickets.values():
-            entry["origin"] = other.origin
-        return {"ticket": out["ticket"], "secret": secret, "from": self.id}
+        return token
 
     def knows(self, other):
         self.directory[other.id] = [(other.address, other.panel_port, other.name, other.peer_port)]
@@ -112,13 +99,11 @@ def main():
         for n in (a, b):
             n.hv.take_list(text.encode(), sig)
         b.hv.set_accepting(True)
-        print(json.dumps({"a": a.origin, "b": b.origin, "a_token": a.token, "b_token": b.token}), flush=True)
-        for line in sys.stdin:
-            if line.strip() == "operator":
-                print(json.dumps(a.operator_form(b)), flush=True)
-            else:
-                print(json.dumps(asked), flush=True)
-                del asked[:]
+        print(json.dumps({"a": a.origin, "b": b.origin, "a_token": a.token, "b_token": b.token,
+                          "a_operator": a.operator, "b_operator": b.operator}), flush=True)
+        for _line in sys.stdin:
+            print(json.dumps(asked), flush=True)
+            del asked[:]
     finally:
         for n in (b, a):
             n.doCleanups()

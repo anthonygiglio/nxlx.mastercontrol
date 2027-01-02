@@ -706,7 +706,11 @@
     sayNodes('Signing in to ' + name + '...');
     function pin(why) {
       sayNodes('Not signed in to ' + name + ', so it asks for its PIN: ' + why + '.', true);
-      try { w.location.replace(url); } catch (e) { /* the tab was closed */ }
+      if (w.closed) return;                 // the person closed the tab: it is not opened again
+      var a = el('a', null, null, { href: url, target: target, referrerpolicy: 'no-referrer', hidden: '' });      // (moving the tab from here would send this node's address as the Referer)
+      document.body.appendChild(a);
+      a.click();
+      a.parentNode.removeChild(a);
     }
     var secret;
     try {

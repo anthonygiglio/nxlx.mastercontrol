@@ -70,12 +70,19 @@ class Rig(PeerBase):
         out = a.tickets.make(dev, {"to": to, "proof": T.proof_of(secret)}, host)
         return out, secret
 
-    def go(self, out, secret, b=None, frm=A_ID, origin=None, source=None, current_role=None):
+    def go(self, out, secret, b=None, frm=A_ID, origin=None, source=None, here=None):
+        """Both steps of the browser at b: the form, then the move there as the device `here` (None: not signed in at b)."""
+        b = b or self.b
+        res = self.form(out, secret, b, frm, origin, source)
+        return b.tickets.finish(res["handle"], here) if res["result"] == "ready" else res
+
+    def form(self, out, secret, b=None, frm=A_ID, origin=None, source=None):
+        """The form alone."""
         b = b or self.b
         if source is None:                                     # a fresh address each time, unless a test is about one address
             self._n = getattr(self, "_n", 0) + 1
             source = "10.0.%d.%d" % divmod(self._n, 250)
-        return b.tickets.signin({"ticket": out["ticket"], "secret": secret, "from": frm}, out["origin"] if origin is None else origin, source, current_role)
+        return b.tickets.signin({"ticket": out["ticket"], "secret": secret, "from": frm}, out["origin"] if origin is None else origin, source)
 
     def carried(self, node):
         return [d for d in node.settings.data["devices"] if d.get("via") == "node"]
@@ -545,57 +552,85 @@ class Redeeming(Rig):
             self.clock.t += 11                                                    # (the per-device allowance of tickets is six a minute)
             self.assertEqual(self.go(*self.ask(self.a, dev))["result"], "signed-in")
 
-    def test_a_pending_confirm_changes_nothing_until_the_person_says_so(self):
+    def test_the_form_alone_signs_nobody_in(self):
         self.pair()
-        dev = self.device(self.a, role="live")
-        out, secret = self.ask(self.a, dev)
-        res = self.go(out, secret, current_role="full")                            # already an Owner here
-        self.assertEqual((res["result"], res["have"], res["would"]), ("confirm", "Owner", "Operator"), res)
+        out, secret = self.ask(self.a, self.device(self.a))
+        res = self.form(out, secret)
+        self.assertEqual((set(res), res["result"]), ({"result", "handle", "seconds", "from"}, "ready"), res)
         self.assertEqual(self.carried(self.b), [])
-        done = self.b.tickets.confirm(res["handle"], SOURCE)
-        self.assertEqual((done["result"], done["role"]), ("signed-in", "live"))
+        self.assertEqual(self.form(out, secret)["result"], "refused")                              # the ticket is spent by the first form
+        done = self.b.tickets.finish(res["handle"])
+        self.assertEqual((done["result"], done["role"]), ("signed-in", "full"))
+        self.assertEqual(self.b.tickets.finish(res["handle"])["result"], "refused")                # the second step works once
         self.assertEqual(len(self.carried(self.b)), 1)
-        self.assertEqual(self.b.tickets.confirm(res["handle"], SOURCE)["result"], "refused")      # once only
 
-    def test_a_pending_confirm_runs_out_and_a_lower_or_equal_role_replaces_quietly(self):
+    def test_a_session_here_is_never_replaced_by_a_weaker_one(self):            # D186
         self.pair()
-        out, secret = self.ask(self.a, self.device(self.a, role="live"))
-        res = self.go(out, secret, current_role="full")
-        self.clock.t += T.PENDING_SECONDS + 1
-        late = self.b.tickets.confirm(res["handle"], SOURCE)
-        self.assertEqual(late["result"], "refused")
-        self.assertEqual(self.carried(self.b), [])
-        for have in ("live", "view"):
-            out, secret = self.ask(self.a, self.device(self.a, role="live", name="o" + have))
-            self.assertEqual(self.go(out, secret, current_role=have)["result"], "signed-in", have)
-        self.assertEqual(self.b.tickets.confirm("0" * 32, SOURCE)["result"], "refused")
-        self.assertEqual(self.b.tickets.confirm(None, SOURCE)["result"], "refused")
+        for n, (have, comes, result) in enumerate((("full", "live", "kept"), ("full", "full", "kept"), ("live", "live", "kept"),
+                                                   ("live", "full", "signed-in"), ("view", "live", "signed-in"), (None, "live", "signed-in"))):
+            before = len(self.carried(self.b))
+            here = self.device(self.b, name="here %d" % n, role=have) if have else None
+            out, secret = self.ask(self.a, self.device(self.a, name="comes %d" % n, role=comes))
+            res = self.go(out, secret, here=here)
+            self.assertEqual(res["result"], result, (have, comes))
+            self.assertEqual(len(self.carried(self.b)) - before, 0 if result == "kept" else 1, (have, comes))
+            if result == "kept":
+                self.assertEqual(res, {"result": "kept"})                                          # no token, nothing to hand out
+                self.assertEqual(self.b.auth.device(here["id"])["role"], have)
+        self.assertIn("comes 0 came from node-01 as Operator and stays signed in here as Owner.", self.said(self.b))
 
-    def test_the_confirm_table_is_bounded(self):
+    def test_a_carried_session_of_the_same_role_is_replaced_and_a_higher_one_kept(self):            # D186
+        self.pair()
+        for n, (have, comes, result) in enumerate((("full", "full", "signed-in"), ("live", "live", "signed-in"), ("full", "live", "kept"))):
+            _token, here = self.b.auth.add_node_device("far %d" % n, have, C_ID, "ab%d" % n)        # carried here from a third node
+            res = self.go(*self.ask(self.a, self.device(self.a, name="comes %d" % n, role=comes)), here=here)
+            self.assertEqual(res["result"], result, (have, comes))
+            self.assertEqual(self.b.auth.device(here["id"])["role"], have)                          # another device's record: not touched
+
+    def test_the_handle_of_the_second_step_is_kept_as_a_hash(self):
+        self.pair()
+        res = self.form(*self.ask(self.a, self.device(self.a)))
+        self.assertEqual(list(self.b.tickets._pending), [T._hash(res["handle"])])
+        self.assertNotIn(res["handle"], repr(self.b.tickets._pending))
+
+    def test_the_second_step_runs_out(self):
+        self.pair()
+        out, secret = self.ask(self.a, self.device(self.a))
+        res = self.form(out, secret)
+        self.clock.t += T.PENDING_SECONDS
+        late = self.b.tickets.finish(res["handle"])
+        self.assertEqual(late["result"], "refused")
+        self.assertIn("run out", late["sentence"])
+        self.assertEqual(self.carried(self.b), [])
+        said = len(self.said(self.b))
+        for bad in ("0" * 32, "", None, 5):
+            self.assertEqual(self.b.tickets.finish(bad)["result"], "refused")
+        self.assertEqual(len(self.said(self.b)), said)                                              # a made-up handle fills no log
+
+    def test_the_table_of_second_steps_is_bounded(self):
         self.pair()
         handles = []
         for i in range(T.MAX_PENDING + 3):
-            self.clock.t += 6
-            out, secret = self.ask(self.a, self.device(self.a, role="live", name="p%d" % i))
-            handles.append(self.go(out, secret, current_role="full")["handle"])
+            out, secret = self.ask(self.a, self.device(self.a, name="p%d" % i))
+            handles.append(self.form(out, secret)["handle"])
         self.assertEqual(len(self.b.tickets._pending), T.MAX_PENDING)
-        self.assertEqual(self.b.tickets.confirm(handles[0], SOURCE)["result"], "refused")          # the oldest was dropped
-        self.assertEqual(self.b.tickets.confirm(handles[-1], SOURCE)["result"], "signed-in")
+        self.assertEqual(self.b.tickets.finish(handles[0])["result"], "refused")                    # the oldest was dropped
+        self.assertEqual(self.b.tickets.finish(handles[-1])["result"], "signed-in")
 
-    def test_a_confirm_asks_again_whether_the_node_is_still_approved(self):
+    def test_the_second_step_asks_again_whether_the_node_is_still_approved(self):
         self.pair()
-        out, secret = self.ask(self.a, self.device(self.a, role="live"))
-        res = self.go(out, secret, current_role="full")
-        self.b.handover.deny_add(self.a.key, "node-01", "someone")                  # after the confirm page was shown
-        done = self.b.tickets.confirm(res["handle"], SOURCE)
+        res = self.form(*self.ask(self.a, self.device(self.a, role="live")))
+        self.b.handover.deny_add(self.a.key, "node-01", "someone")                                  # between the two steps
+        done = self.b.tickets.finish(res["handle"])
         self.assertEqual(done["result"], "refused")
         self.assertIn("no longer approved", done["sentence"])
         self.assertEqual(self.carried(self.b), [])
         self.b.handover.deny_remove(self.a.key)
-        out, secret = self.ask(self.a, self.device(self.a, role="live", name="again"))
-        res = self.go(out, secret, current_role="full")
-        self.list_for([(self.a, "full"), (self.b, "none")], 2)                      # b now gives nothing to a
-        self.assertEqual(self.b.tickets.confirm(res["handle"], SOURCE)["result"], "refused")
+        res = self.form(*self.ask(self.a, self.device(self.a, role="live", name="again")))
+        self.list_for([(self.a, "full"), (self.b, "none")], 2)                                      # b now gives nothing to a
+        self.assertEqual(self.b.tickets.finish(res["handle"])["result"], "refused")
+        self.b.handover.set_accepting(False)
+        self.assertEqual(self.carried(self.b), [])
 
     def test_the_switch_turned_off_while_the_call_was_in_flight_is_not_undone(self):
         self.pair()

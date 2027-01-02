@@ -51,6 +51,7 @@ ASK_COLLECT = "/api/access/ask/wait"      # Ask to join (D176): where a device t
 COOKIE = "mctl_token"
 SECURE_COOKIE = "__Host-mctl_token"      # over TLS only (D79): the prefix forces Secure, Path=/ and no Domain; a second name,
                                         # because browsers leave a Secure cookie alone when plain http tries to replace it
+HANDOVER_COOKIE = "__Host-mctl_handover"      # over TLS only: the handle of a hand-over between its two steps (D186)
 CSRF_HEADER = "X-MCTL-Request"
 NO_ADDRESS_LOG = frozenset([("GET", "/feedback"), ("HEAD", "/feedback"), ("GET", "/feedback.html"), ("HEAD", "/feedback.html"),
                             ("POST", "/api/feedback/visitor")])     # the access log line of these names no address (D147 addendum)
@@ -64,6 +65,11 @@ CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' 
 CSP_ORIGIN = re.compile(r"https://(?:[a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\])(?::[0-9]{1,5})?")   # the one shape page_csp adds
 
 
+def form_origins(forms):
+    """The other nodes' origins that page_csp adds to form-action: each of the one shape, from the first 32 given."""
+    return [f for f in (forms or ())[:32] if isinstance(f, str) and CSP_ORIGIN.fullmatch(f)]
+
+
 def page_csp(origin, forms=()):
     """The policy for the HTML document. With `origin` (httpsbox.page_origin: the box's own https:// origin, from a
     Host header that passed its checks) connect-src names that origin too, and nothing else: no scheme source, no
@@ -73,7 +79,7 @@ def page_csp(origin, forms=()):
     csp = CSP
     if origin and CSP_ORIGIN.fullmatch(origin):
         csp = csp.replace("connect-src 'self';", "connect-src 'self' %s;" % origin, 1)
-    extra = [f for f in (forms or ())[:32] if isinstance(f, str) and CSP_ORIGIN.fullmatch(f)]
+    extra = form_origins(forms)
     if extra:
         csp = csp.replace("form-action 'self';", "form-action 'self' %s;" % " ".join(extra), 1)
     return csp
@@ -240,17 +246,19 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             in use, may connect to the box's own https:// origin (D79, the trust check); over TLS 'self' already is that
             origin, and no other answer is a document.
 
-            A page that may post a hand-over form to another node (D132) gets strict-origin: under no-referrer a browser
-            sends `Origin: null` with a form post, and the other node refuses a hand-over that does not say which page it
-            came from. strict-origin gives another site this node's https origin, never a path, and gives plain http
-            nothing; the links to other nodes ask for no referrer themselves. Every other answer stays no-referrer."""
+            A page that may post a hand-over form to another node (D132: its form-action names at least one) gets
+            strict-origin: under no-referrer a browser sends `Origin: null` with a form post, and the other node refuses a
+            hand-over that does not say which page it came from. Under strict-origin every request the page makes over https
+            carries this node's origin as its Referer, to this node and to any other site, never a path, and a request to
+            plain http carries none; so the page's links and moves to other nodes ask for no referrer themselves. Every
+            other answer gets no-referrer."""
             if not content_type.startswith("text/html"):
                 return CSP, "no-referrer"
             if self._secure():                    # over TLS: the other nodes a hand-over form may go to (D132, slice 5)
                 forms = getattr(api, "handover_forms", None)
                 # only for a paired Operator or Owner, the devices that have the Nodes list: the PIN screen and a Guest's page
                 # do not learn which nodes this one trusts (review of PR 276)
-                others = forms() if forms is not None and self._paired_staff() else ()
+                others = form_origins(forms()) if forms is not None and self._paired_staff() else []
                 return page_csp(None, others), "strict-origin" if others else "no-referrer"
             box = self._https()
             return page_csp(box.trusted_origin(self.headers.get("Host")) if box is not None else None), "no-referrer"
@@ -507,10 +515,8 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             path = urlsplit(self.path).path
             if path in ("/feedback", "/feedback.html"):
                 return self._feedback_page()
-            if path in ("/handover", "/handover/switch") and self._secure():
-                # the address of a hand-over form (D132), opened again without the form: the panel, where the PIN works. Always
-                # "/", never anything of the request. Plain http has no hand-over and answers 404 below, as its POST does.
-                return self._send(303, b"", TYPES[".html"], [("Location", "/")])
+            if path == "/handover" and self._secure():      # plain http has no hand-over and answers 404 below, as its POST does
+                return self._handover_finish()
             if path == "/api/preview.jpg":
                 return self._preview()
             if path == "/api/qr.svg":
@@ -673,8 +679,8 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             if not self._host_ok():
                 return
             path = urlsplit(self.path).path
-            if path in ("/handover", "/handover/switch"):
-                return self._handover_form(path)                # D132: a browser form, not an API call (no JSON, no X-MCTL-Request)
+            if path == "/handover":
+                return self._handover_form()                # D132: a browser form, not an API call (no JSON, no X-MCTL-Request)
             if not path.startswith("/api/"):
                 return self._json(404, {"error": "not found"})
             if not self._csrf_ok():
@@ -794,33 +800,29 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
                 traceback.print_exc()
                 self._json(500, {"error": "internal error"})
 
-        def _page(self, status, title, lines, extra=None, script=None, form=None):
+        def _page(self, status, title, lines, extra=None, script=None, onward=("/", "Open the panel")):
             """A tiny page of this node's own (no inline script or style: the policy forbids them). `lines`: plain sentences.
-            A page with a form is served with same-origin: its button posts to this node, which asks for this node's own
-            Origin, and under no-referrer a browser sends `Origin: null` even there. Another site still gets nothing."""
+            `onward`: the address and the words of its one link, for a browser that runs no script."""
             parts = ["<!doctype html>", '<html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body>' % html.escape(title)]
             parts += ["<p>%s</p>" % html.escape(line) for line in lines]
-            if form:
-                parts.append('<form method="post" action="%s"><input type="hidden" name="handle" value="%s"><button type="submit">%s</button></form>'
-                             % (html.escape(form[0]), html.escape(form[1]), html.escape(form[2])))
             if script:
                 parts.append('<script src="%s"></script>' % html.escape(script))
-            parts.append('<p><a href="/">Open the panel</a></p></body></html>')
-            self._send(status, "".join(parts).encode("utf-8"), TYPES[".html"], extra, referrer="same-origin" if form else "no-referrer")
+            parts.append('<p><a href="%s">%s</a></p></body></html>' % (html.escape(onward[0]), html.escape(onward[1])))
+            self._send(status, "".join(parts).encode("utf-8"), TYPES[".html"], extra, referrer="no-referrer")
 
-        def _handover_form(self, path):
-            """POST /handover and POST /handover/switch (D132, design 5): the form a browser posts to this node with a ticket from
-            another node, and the confirm button of the page that answers when this device is already signed in here as
-            something higher. TLS only; plain http answers 404 and names the https address (no redirect). Every failure ends
-            at a page with one sentence and a link to the panel, where the PIN works as before."""
+        def _handover_form(self):
+            """POST /handover (D132, design 5; D186): the form a browser posts to this node with a ticket from another node. The
+            ticket is checked and spent here, and nobody is signed in yet. The form comes from another site, so the browser
+            left out this node's SameSite=Strict cookie, and this node cannot see who is already signed in here. The answer
+            is a page of this node's own that moves to GET /handover (_handover_finish), where the cookie does come along.
+            What was settled waits under a handle in a cookie of its own, HttpOnly and Strict like the other: not in an
+            address, not in the page, and no use to another site. TLS only; plain http answers 404 and names the https
+            address (no redirect). Every failure ends at a page with one sentence and a link to the panel, where the PIN
+            works as before."""
             box = self._https()
             if not self._secure() or api.tickets is None or api.handover is None:
                 return self._json(404, {"error": "not found", "https": box.https_address(self.headers.get("Host")) if box is not None else None})
-            node = (api.handover.own()[1] or "This node")
-            source = self.client_address[0]
-
-            def refused(sentence):
-                self._page(403, "Not signed in", ["%s did not accept the hand-over: %s. Use the PIN." % (node, sentence.rstrip("."))])
+            source, refused = self.client_address[0], self._handover_refused
             if api.support.is_remote(source):
                 return refused("a hand-over is not taken through a support session")
             if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/x-www-form-urlencoded" \
@@ -839,25 +841,41 @@ def make_handler(api, auth, web_dir=WEB_DIR, max_lifetime=60.0, host_names=None)
             if any(len(v) != 1 for v in found.values()):
                 return refused("that was not a hand-over form")
             fields = {k: v[0] for k, v in found.items()}
-            token = self._token()
-            here = auth.authenticate(token) if token else None
-            origin = self.headers.get("Origin")
-            if path == "/handover/switch":
-                # the button of our own page: same origin, and the cookie that proves this is the browser that was signed in here
-                host = (self.headers.get("Host") or "").lower()
-                parts = urlsplit(origin) if origin else None
-                if here is None or parts is None or parts.scheme != "https" or not host or parts.netloc.lower() != host or set(fields) != {"handle"}:
-                    return refused("that switch was not made from this node's own page")
-                result = api.tickets.confirm(fields["handle"], source)
-            else:
-                result = api.tickets.signin(fields, origin, source, here["role"] if here else None)
-            if result["result"] == "signed-in":
-                cookie = ("Set-Cookie", self._cookie_set(result["token"], 31536000))
-                return self._page(200, "Signed in", ["Signed in to %s as %s." % (node, result["name"])], [cookie], script="/handover.js")
-            if result["result"] == "confirm":
-                return self._page(200, "Switch?", ["You are already signed in here as %s. Switch to %s from %s?" % (result["have"], result["would"], result["from"])],
-                                  form=("/handover/switch", result["handle"], "Switch"))
-            refused(result["sentence"])
+            result = api.tickets.signin(fields, self.headers.get("Origin"), source)
+            if result["result"] != "ready":
+                return refused(result["sentence"])
+            self._page(200, "Signing in", ["Signing in to %s." % (api.handover.own()[1] or "this node")],
+                       [self._handover_cookie(result["handle"], result["seconds"])], script="/handover.js", onward=("/handover", "Continue"))
+
+        def _handover_refused(self, sentence, extra=None):
+            self._page(403, "Not signed in", ["%s did not accept the hand-over: %s. Use the PIN." % (api.handover.own()[1] or "This node", sentence.rstrip("."))], extra)
+
+        def _handover_cookie(self, handle, max_age):
+            return ("Set-Cookie", "%s=%s; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=%d" % (HANDOVER_COOKIE, handle, max_age))
+
+        def _handover_finish(self):
+            """GET /handover over TLS: the second step of a hand-over, for the browser that holds the cookie of the first (D186).
+            It is a GET because the move there is a plain one: an Android WebView that catches the pop-up opens this address
+            itself. The cookie is the whole authority, and no other site can make a browser send it. A session here with a
+            higher role stays; otherwise the browser gets its new cookie. Without a pending hand-over (the address opened
+            again, a second try) nothing changes. It ends at "/", never at anything of the request."""
+            extra, handle = [("Location", "/")], None
+            try:
+                jar = SimpleCookie()
+                jar.load(self.headers.get("Cookie", ""))
+                handle = jar[HANDOVER_COOKIE].value if HANDOVER_COOKIE in jar else None
+            except Exception:
+                pass                                        # a Cookie header that cannot be read: none, as in _token
+            if handle and self.command == "GET" and api.tickets is not None and api.handover is not None \
+                    and not api.support.is_remote(self.client_address[0]):
+                token, gone = self._token(), self._handover_cookie("", 0)
+                result = api.tickets.finish(handle, auth.authenticate(token) if token else None)
+                if result["result"] == "refused":
+                    return self._handover_refused(result["sentence"], [gone])
+                extra.append(gone)
+                if result["result"] == "signed-in":
+                    extra.append(("Set-Cookie", self._cookie_set(result["token"], 31536000)))
+            self._send(303, b"", TYPES[".html"], extra)
 
         def _method_not_allowed(self):
             self._json(405, {"error": "method not allowed"}, [("Allow", "GET, POST")])
