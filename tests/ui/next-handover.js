@@ -11,9 +11,9 @@
 // What is held: from the new panel and from the classic one, the form reaches node-02 with node-01's Origin (a page served
 // with no-referrer sends `Origin: null`, which node-02 refuses) and a Referer of that origin only, and the tab ends on
 // node-02's panel, signed in; the plain link to a node sends no Referer, nor does the move to a node that asks for its PIN
-// after a refusal; a browser that is an Owner at node-02 stays one when it comes over as an Operator, and one that is an
-// Operator there becomes the Owner it comes over as (D186); and the second step of a hand-over works when another view of
-// the same browser makes it.
+// after a refusal; a browser that is an Owner of node-02's own keeps that session when it comes over as an Operator or an
+// Owner, and one that is an Operator there becomes the Owner it comes over as (D186); the second step of a hand-over works
+// when another view of the same browser makes it, and node-01's page cannot make it.
 'use strict';
 
 const assert = require('assert');
@@ -69,6 +69,17 @@ async function press(ctx, page, what) {
   }
 }
 
+// Opens the Nodes list. A press made before the panel knows who is signed in opens the new panel's sheet without the list,
+// so the sheet is then closed and opened again.
+async function openList(page, button, list) {
+  for (let i = 0; i < 4; i++) {
+    await page.click(button);
+    if (await page.waitForSelector(list, { timeout: 3000 }).then(() => true, () => false)) return;
+    if (await page.isVisible('#nxnodesclose').catch(() => false)) await page.click('#nxnodesclose');
+  }
+  throw new Error('no list of nodes: ' + (await page.innerText('body')).slice(0, 800));
+}
+
 async function check(o) {
   const nodes = await startNodes();
   const { a, b, a_token: ownerA, b_token: ownerB, a_operator: operatorA, b_operator: operatorB } = nodes.info;
@@ -87,7 +98,7 @@ async function check(o) {
       const ctx = await open(panel, { [a]: ownerA }), page = await ctx.newPage(), [button, list] = LISTS[panel];
       const policy = (await page.goto(a + '/')).headers()['referrer-policy'];
       assert.strictEqual(policy, 'strict-origin', 'the page that may post the form gives its origin, and never more');
-      await page.click(button);
+      await openList(page, button, list);
       await nodes.ask('asked');
       const tab = await press(ctx, page, list + SIGNED);
       await tab.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 })
@@ -121,7 +132,7 @@ async function check(o) {
         await route.fulfill({ response: r, json: d });
       });
       await page.reload();
-      await page.click(button);
+      await openList(page, button, list);
       await nodes.ask('asked');
       const plain = list + ' a[aria-label="Open node-02 in a new tab"]';
       await page.waitForSelector(plain, { timeout: 10000 });
@@ -132,13 +143,14 @@ async function check(o) {
       await ctx.close();
     }
 
-    // A browser that is already signed in at node-02: a higher role there stays, a lower one is replaced (D186). Its cookie does
+    // A browser that is already signed in at node-02: a higher role there stays, and so does the same role
+    // when it is node-02's own and not carried; a lower one is replaced (D186). Its cookie does
     // not come with the form (SameSite=Strict), so node-02 can only see it at the second step.
-    for (const [panel, from, have, kept] of [['next', operatorA, ownerB, true], ['classic', operatorA, ownerB, true], ['next', ownerA, operatorB, false]]) {
-      const what = panel + ', ' + (kept ? 'an Owner there' : 'an Operator there');
+    for (const [panel, from, have, kept] of [['next', operatorA, ownerB, true], ['classic', ownerA, ownerB, true], ['next', ownerA, operatorB, false]]) {
+      const what = panel + ', ' + (from === ownerA ? 'an Owner' : 'an Operator') + ' who is an ' + (kept ? 'Owner' : 'Operator') + ' there';
       const ctx = await open(panel, { [a]: from, [b]: have }), page = await ctx.newPage(), [button, list] = LISTS[panel];
       await page.goto(a + '/');
-      await page.click(button);
+      await openList(page, button, list);
       await nodes.ask('asked');
       const tab = await press(ctx, page, list + SIGNED);
       await tab.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 });
@@ -156,11 +168,20 @@ async function check(o) {
       const ctx = await open('next', { [a]: ownerA }), page = await ctx.newPage(), [button, list] = LISTS.next;
       await ctx.route(b + '/handover.js', (route) => route.abort());
       await page.goto(a + '/');
-      await page.click(button);
+      await openList(page, button, list);
       const tab = await press(ctx, page, list + SIGNED);
       await tab.waitForSelector('a[href="/handover"]', { timeout: 15000 });
       assert.strictEqual(await sessionAt(ctx, b), undefined, 'the form alone signs nobody in');
       await tab.close();
+      assert.strictEqual((await left(ctx)).length, 1, 'the second step is still to be made');
+      // a page of another site that sends the browser to that address: the cookie does not come, so nothing is done or spent
+      await nodes.ask('asked');
+      await page.evaluate((to) => { location.href = to; }, b + '/handover');
+      await page.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 });
+      const crossed = (await nodes.ask('asked')).filter((x) => x.node === 'node-02' && x.path === '/handover');
+      assert.deepStrictEqual(crossed.map((x) => [x.method, x.cookie]), [['GET', false]], 'sent there by node-01\'s page, the browser brings no cookie');
+      assert.strictEqual(await sessionAt(ctx, b), undefined, 'and is not signed in');
+      assert.strictEqual((await left(ctx)).length, 1, 'and the second step is not spent');
       const opened = async () => {                       // (the panel may move on by itself, so the wait is for where it ends)
         const main = await ctx.newPage();
         await main.goto(b + '/handover', { waitUntil: 'commit' }).catch(() => {});

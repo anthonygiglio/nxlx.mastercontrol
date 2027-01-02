@@ -564,9 +564,9 @@ class Redeeming(Rig):
         self.assertEqual(self.b.tickets.finish(res["handle"])["result"], "refused")                # the second step works once
         self.assertEqual(len(self.carried(self.b)), 1)
 
-    def test_a_session_here_is_never_replaced_by_one_of_a_lower_role(self):            # D186
+    def test_a_session_here_is_never_replaced_by_a_weaker_one(self):            # D186
         self.pair()
-        for n, (have, comes, result) in enumerate((("full", "live", "kept"), ("full", "full", "signed-in"), ("live", "live", "signed-in"),
+        for n, (have, comes, result) in enumerate((("full", "live", "kept"), ("full", "full", "kept"), ("live", "live", "kept"),
                                                    ("live", "full", "signed-in"), ("view", "live", "signed-in"), (None, "live", "signed-in"))):
             before = len(self.carried(self.b))
             here = self.device(self.b, name="here %d" % n, role=have) if have else None
@@ -576,8 +576,22 @@ class Redeeming(Rig):
             self.assertEqual(len(self.carried(self.b)) - before, 0 if result == "kept" else 1, (have, comes))
             if result == "kept":
                 self.assertEqual(res, {"result": "kept"})                                          # no token, nothing to hand out
-                self.assertEqual(self.b.auth.device(here["id"])["role"], "full")
-                self.assertIn("comes 0 came from node-01 as Operator and stays signed in here as Owner.", self.said(self.b))
+                self.assertEqual(self.b.auth.device(here["id"])["role"], have)
+        self.assertIn("comes 0 came from node-01 as Operator and stays signed in here as Owner.", self.said(self.b))
+
+    def test_a_carried_session_of_the_same_role_is_replaced_and_a_higher_one_kept(self):            # D186
+        self.pair()
+        for n, (have, comes, result) in enumerate((("full", "full", "signed-in"), ("live", "live", "signed-in"), ("full", "live", "kept"))):
+            _token, here = self.b.auth.add_node_device("far %d" % n, have, C_ID, "ab%d" % n)        # carried here from a third node
+            res = self.go(*self.ask(self.a, self.device(self.a, name="comes %d" % n, role=comes)), here=here)
+            self.assertEqual(res["result"], result, (have, comes))
+            self.assertEqual(self.b.auth.device(here["id"])["role"], have)                          # another device's record: not touched
+
+    def test_the_handle_of_the_second_step_is_kept_as_a_hash(self):
+        self.pair()
+        res = self.form(*self.ask(self.a, self.device(self.a)))
+        self.assertEqual(list(self.b.tickets._pending), [T._hash(res["handle"])])
+        self.assertNotIn(res["handle"], repr(self.b.tickets._pending))
 
     def test_the_second_step_runs_out(self):
         self.pair()

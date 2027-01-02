@@ -278,8 +278,13 @@ class Form(HttpBase):
         self.box.mark_secure(dev["id"])
         return token, dev["id"]
 
-    def test_a_session_here_with_a_higher_role_is_kept(self):                       # D186
-        fields, _dev, a_origin = self.from_a(role="live")
+    def test_a_session_here_with_a_higher_role_or_a_local_one_of_the_same_is_kept(self):      # D186
+        for comes in ("live", "full"):
+            with self.subTest(comes):
+                self.kept(comes)
+
+    def kept(self, comes):
+        fields, _dev, a_origin = self.from_a(role=comes)
         before = json.dumps(self.settings.data["devices"], sort_keys=True)
         st, r, _page = self.both(fields, a_origin, here=self.owner)
         self.assertEqual((st, r.getheader("Location")), (303, "/"))
@@ -287,12 +292,21 @@ class Form(HttpBase):
         self.assertEqual(json.dumps(self.settings.data["devices"], sort_keys=True), before)
         self.assertEqual(self.role_of(self.owner), "full")
 
-    def test_a_session_here_with_the_same_or_a_lower_role_or_none_is_replaced(self):
-        for have, comes in ((None, "live"), ("view", "live"), ("live", "live"), ("live", "full"), ("full", "full")):
+    def test_a_session_here_with_a_lower_role_or_none_is_replaced(self):
+        for have, comes in ((None, "live"), ("view", "live"), ("live", "full")):
             fields, _dev, a_origin = self.from_a(role=comes, name="%s to %s" % (have, comes))
             st, r, page = self.both(fields, a_origin, here=self.local(have)[0] if have else None)
             self.assertEqual((st, r.getheader("Location")), (303, "/"), page)
             self.assertEqual(self.role_of(self.session_of(r)), comes, (have, comes))
+
+    def test_a_carried_session_of_the_same_role_is_renewed(self):
+        fields, dev, a_origin = self.from_a()
+        first = self.session_of(self.both(fields, a_origin)[1])
+        secret = new_secret()
+        out = self.a.tickets.make(self.a.auth.device(dev["id"]), {"to": ME, "proof": T.proof_of(secret)}, "127.0.0.1")
+        again = self.session_of(self.both({"ticket": out["ticket"], "secret": secret, "from": A_ID}, a_origin, here=first)[1])
+        self.assertEqual((self.role_of(again), self.role_of(first)), ("full", None))           # the same record with a new token
+        self.assertEqual(len([d for d in self.settings.data["devices"] if d.get("via") == "node"]), 1)
 
     def test_a_cookie_of_a_device_that_is_gone_is_no_session(self):
         token, device_id = self.local("full")

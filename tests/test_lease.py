@@ -580,7 +580,7 @@ class Quiet(LeaseRig):
 
 
 class Review(LeaseRig):
-    def test_a_session_kept_for_its_higher_role_keeps_its_lease_when_it_came_from_the_same_device(self):      # D186
+    def test_a_kept_session_that_came_from_the_same_device_follows_it_down_and_keeps_its_lease(self):      # D186
         self.pair()
         dev, first, rec = self.carry()
         for d in self.a.settings.data["devices"]:
@@ -589,11 +589,12 @@ class Review(LeaseRig):
         res = self.go(*self.ask(self.a, self.a.auth.device(dev["id"])), here=self.b.auth.authenticate(first["token"]))
         self.assertEqual(res, {"result": "kept"})
         now = self.record(dev["id"])
-        self.assertEqual((now["id"], now["role"]), (rec["id"], "full"))
+        self.assertEqual((now["id"], now["role"]), (rec["id"], "live"))                       # the home node just said so: no wait for the next check
+        self.assertIn("Anthony iPad came from node-01 as Operator and stays signed in here as Operator.", self.said(self.b))
         self.assertNotEqual(now["lease"]["h"], rec["lease"]["h"])                  # the home node answers for its newest lease only
         self.clock.t += 700
         self.assertTrue(self.b.leases.check_node(A_ID))
-        self.assertTrue(self.alive(first["token"]))                                # not signed out; the check lowers it, as it does without a hand-over
+        self.assertTrue(self.alive(first["token"]))                                # not signed out: the same cookie, as an Operator
         self.assertEqual(self.record(dev["id"])["role"], "live")
 
     def test_the_lease_handle_waits_between_the_two_steps_and_the_check_renews_it(self):

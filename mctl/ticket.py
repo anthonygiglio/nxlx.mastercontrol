@@ -71,7 +71,7 @@ class Tickets:
         self.lock = threading.Lock()
         self._tickets = {}                                # hash of the ticket -> entry (memory only)
         self._device_asks = {}                              # device id -> deque of times a ticket was made
-        self._pending = collections.OrderedDict()           # handle -> a hand-over the home node answered for, waiting for the browser's second step
+        self._pending = collections.OrderedDict()           # hash of the handle -> a hand-over the home node answered for, waiting for the browser's second step
         # Four counters that never touch each other, and none of them is node-wide: whoever is on the network can post junk, and
         # junk must not stop a real hand-over from another device, nor this node's own role as the node that answers.
         self._a_source = peer_mod.Buckets(peer_mod.SOURCE_FAILS, now)         # A: redeems that failed, from callers that are not approved (by address)
@@ -336,17 +336,18 @@ class Tickets:
                 del self._pending[k]
             while len(self._pending) >= MAX_PENDING:
                 self._pending.popitem(last=False)
-            self._pending[pending] = {"label": label, "role": role, "from": frm, "device": device_id, "node": node_name, "lease": handle, "end": t + PENDING_SECONDS}
+            self._pending[_hash(pending)] = {"label": label, "role": role, "from": frm, "device": device_id, "node": node_name, "lease": handle, "end": t + PENDING_SECONDS}
         return {"result": "ready", "handle": pending, "seconds": PENDING_SECONDS, "from": node_name}
 
     def finish(self, handle, here=None):
         """The browser's second step, made from this node's own page, so its cookie came along. `here`: the device that cookie is,
-        or None. A session here with a higher role than the hand-over gives is kept and nothing is made (D186); otherwise the
-        pending hand-over becomes a record. Once only, within PENDING_SECONDS. Returns {"result": "signed-in", "token", "name",
+        or None. A session here with a higher role than the hand-over gives is kept, and so is one of the same role that was made
+        here and not carried (it does not lapse, and it may carry on); then nothing is made (D186). Otherwise the pending
+        hand-over becomes a record. Once only, within PENDING_SECONDS. Returns {"result": "signed-in", "token", "name",
         "role", "from"}, {"result": "kept"} or {"result": "refused", "sentence"}. Not throttled: the handle is 128 random bits
         and a wrong one costs a lookup, with no event and no call."""
         with self.lock:
-            entry = self._pending.pop(handle, None) if isinstance(handle, str) else None
+            entry = self._pending.pop(_hash(handle), None) if isinstance(handle, str) else None
             late = entry is not None and entry["end"] <= self.now()
         if entry is None or late:
             return {"result": "refused", "sentence": "the hand-over has run out: tap Open on the other node again"}
@@ -358,21 +359,25 @@ class Tickets:
         if role is None:
             return self._refused(entry["node"], "%s is no longer approved here" % entry["node"])
         plain = entry["label"].rsplit(", via ", 1)[0]
-        if here is not None and _rank(here["role"]) > _rank(role):
-            self._keep(entry, here["id"])
-            self.event("handover", "%s came from %s as %s and stays signed in here as %s." % (plain, entry["node"], NAMES[role], NAMES[here["role"]]), here.get("name"))
+        if here is not None and (_rank(here["role"]), here.get("via") != "node") > (_rank(role), False):
+            stays = self._keep(entry, role, here)
+            self.event("handover", "%s came from %s as %s and stays signed in here as %s." % (plain, entry["node"], NAMES[role], NAMES[stays]), here.get("name"))
             return {"result": "kept"}
         return self._sign_in(entry["label"], role, entry["from"], entry["device"], entry["node"], plain, entry.get("lease"))
 
-    def _keep(self, entry, device_id):
+    def _keep(self, entry, role, here):
         """The session that stays may itself have come from this same device of this same node, as something higher. The home node
-        keeps one lease for each device and node, the newest, so the record takes the new handle: with the old one the next check
-        would sign it out. Its role is left to that check, which follows the home node downward."""
-        if self.leases is None or not entry["lease"]:
-            return
+        has just said what that device is now, so its record follows downward at once, as at a lease check, and its cookie stays
+        good. The home node keeps one lease for each device and node, the newest, so the record takes the new handle too: with
+        the old one the next check would sign it out. Returns the role the session has now."""
         for r in self.auth.node_records():
-            if r["id"] == device_id and r["node"] == entry["from"] and r["device"] == entry["device"]:
-                self.auth.apply_node_updates([{"id": r["id"], "h": (r["lease"] or {}).get("h"), "stamp": self.leases.stamp(entry["lease"])}])
+            if r["id"] == here["id"] and r["node"] == entry["from"] and r["device"] == entry["device"]:
+                change = {"id": r["id"], "h": (r["lease"] or {}).get("h"), "role": role}
+                if self.leases is not None and entry["lease"]:
+                    change["stamp"] = self.leases.stamp(entry["lease"])
+                if self.auth.apply_node_updates([change]).get(r["id"]):
+                    return role
+        return here["role"]
 
 
 def _rank(role):
