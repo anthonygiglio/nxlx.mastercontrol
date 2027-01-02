@@ -10,8 +10,10 @@
 //
 // What is held: from the new panel and from the classic one, the form reaches node-02 with node-01's Origin (a page served
 // with no-referrer sends `Origin: null`, which node-02 refuses) and a Referer of that origin only, and the tab ends on
-// node-02's panel, signed in; the plain link to a node sends no Referer; and the Switch button of node-02's confirm page
-// posts with node-02's own Origin and is taken.
+// node-02's panel, signed in; the plain link to a node sends no Referer, nor does the move to a node that asks for its PIN
+// after a refusal; a browser that is an Owner at node-02 stays one when it comes over as an Operator, and one that is an
+// Operator there becomes the Owner it comes over as (D186); and the second step of a hand-over works when another view of
+// the same browser makes it.
 'use strict';
 
 const assert = require('assert');
@@ -20,6 +22,7 @@ const { spawn } = require('child_process');
 const { pollFor } = require('./poll');
 
 const COOKIE = '__Host-mctl_token';
+const STEP = '__Host-mctl_handover';      // between the two steps of a hand-over
 
 // The two nodes: { info, ask(line), stop() }. Every wait has an end.
 async function startNodes() {
@@ -68,13 +71,16 @@ async function press(ctx, page, what) {
 
 async function check(o) {
   const nodes = await startNodes();
-  const { a, b, a_token: ownerA, b_token: ownerB } = nodes.info;
+  const { a, b, a_token: ownerA, b_token: ownerB, a_operator: operatorA, b_operator: operatorB } = nodes.info;
   const open = async (panel, tokens) => {
     const ctx = await o.browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1280, height: 900 } });      // (the root is a throwaway one)
     await ctx.addInitScript((p) => { try { localStorage.setItem('mctl.panel', p); } catch (e) { /* a page with no storage */ } }, panel);
     await ctx.addCookies(Object.entries(tokens).map(([url, value]) => ({ name: COOKIE, value, url, secure: true, httpOnly: true, sameSite: 'Strict' })));
     return ctx;
   };
+  const sessionAt = async (ctx, url) => { const c = (await ctx.cookies(url)).find((x) => x.name === COOKIE); return c && c.value; };
+  const left = async (ctx) => (await ctx.cookies(b)).filter((c) => c.name === STEP);
+  const SIGNED = ' button[aria-label="Open node-02 signed in, in a new tab"]';
   const LISTS = { next: ['#nxnode', '#nxnodeslist'], classic: ['#nodesbtn', '#nodeslist'] };
   try {
     for (const panel of ['next', 'classic']) {
@@ -83,15 +89,30 @@ async function check(o) {
       assert.strictEqual(policy, 'strict-origin', 'the page that may post the form gives its origin, and never more');
       await page.click(button);
       await nodes.ask('asked');
-      const tab = await press(ctx, page, list + ' button[aria-label="Open node-02 signed in, in a new tab"]');
+      const tab = await press(ctx, page, list + SIGNED);
       await tab.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 })
         .catch(async () => { throw new Error(panel + ': node-02 did not take the hand-over: ' + tab.url() + ' ' + (await tab.innerText('body', { timeout: 2000 }).catch(() => 'no page')) + ' | node-01 said: ' + (await page.innerText(panel === 'next' ? '#nxnodes' : '#nodesmsg', { timeout: 2000 }).catch(() => '')).slice(0, 800) + ' | ' + JSON.stringify(await nodes.ask('asked'))); });
-      const form = (await nodes.ask('asked')).filter((x) => x.method === 'POST');
+      const seen = (await nodes.ask('asked')).filter((x) => x.node === 'node-02'), form = seen.filter((x) => x.method === 'POST');
       assert.deepStrictEqual(form, [{ node: 'node-02', method: 'POST', path: '/handover', origin: a, referer: a + '/', cookie: false }], panel + ': one form, which says the page it came from and no path');
+      assert.deepStrictEqual(seen.slice(1).map((x) => [x.method, x.path, x.cookie, x.referer]), [['GET', '/handover', true, null], ['GET', '/', true, null]], panel + ': then the second step, with the cookies of node-02, and its panel');
       await signedIn(tab);
+      assert.deepStrictEqual(await left(ctx), [], panel + ': nothing of the two steps is left');
       const jar = (await ctx.cookies(b)).filter((c) => c.name === COOKIE);
       assert(jar.length === 1 && jar[0].secure && jar[0].httpOnly && jar[0].sameSite === 'Strict' && jar[0].value !== ownerA, panel + ': node-02 gave this browser a sign-in of its own');
       await tab.close();
+
+      // node-01 refuses the ticket: the tab goes to the node's own address, where it asks for its PIN, and says nothing of node-01
+      const refuse = (route) => route.fulfill({ status: 403, json: { error: 'not this time' } }), pins = [];
+      await page.route('**/api/handover/ticket', refuse);
+      await ctx.route('https://10.0.0.2:*/**', async (route) => { pins.push(await route.request().allHeaders()); await route.fulfill({ contentType: 'text/html', body: '<p>the PIN screen</p>' }); });   // (the list's made-up address)
+      const asks = await press(ctx, page, list + SIGNED);
+      await asks.waitForURL('https://10.0.0.2:*/**', { timeout: 15000 });
+      await asks.waitForSelector('text=the PIN screen', { timeout: 10000 });
+      assert(pins.length >= 1 && pins.every((x) => !x.referer && !x.origin), panel + ': the move to the PIN screen sends no Referer: ' + JSON.stringify(pins.map((x) => x.referer)));
+      assert.strictEqual(await asks.evaluate(() => window.opener), null, panel + ': and that tab has no opener');
+      assert.strictEqual(ctx.pages().length, 2, panel + ': in the tab that was opened, not one more');
+      await asks.close();
+      await page.unroute('**/api/handover/ticket', refuse);
 
       // the same row as a plain link (a node that asks for its own PIN): nothing says where it was opened from
       await page.route('**/api/nodes', async (route) => {
@@ -111,30 +132,46 @@ async function check(o) {
       await ctx.close();
     }
 
-    // The confirm page: a browser that is an Owner at node-02, and a hand-over that would make it an Operator. A browser
-    // sends node-02's cookie (SameSite=Strict) only with a form from the same site, so the form is posted here from a page
-    // of node-02, with a ticket made to match. What is held is the page's own button.
-    {
-      const ctx = await open('next', { [b]: ownerB }), page = await ctx.newPage();
-      await page.goto(b + '/next.html');
-      await page.waitForSelector('#nxnode', { timeout: 10000 });
-      const fields = await nodes.ask('operator');
+    // A browser that is already signed in at node-02: a higher role there stays, a lower one is replaced (D186). Its cookie does
+    // not come with the form (SameSite=Strict), so node-02 can only see it at the second step.
+    for (const [panel, from, have, kept] of [['next', operatorA, ownerB, true], ['classic', operatorA, ownerB, true], ['next', ownerA, operatorB, false]]) {
+      const what = panel + ', ' + (kept ? 'an Owner there' : 'an Operator there');
+      const ctx = await open(panel, { [a]: from, [b]: have }), page = await ctx.newPage(), [button, list] = LISTS[panel];
+      await page.goto(a + '/');
+      await page.click(button);
       await nodes.ask('asked');
-      await page.evaluate((f) => {
-        const form = document.createElement('form');
-        form.method = 'POST';
-        form.action = '/handover';
-        Object.keys(f).forEach((k) => { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = f[k]; form.appendChild(i); });
-        document.body.appendChild(form);
-        form.submit();
-      }, fields);
-      await page.click('form[action="/handover/switch"] button', { timeout: 10000 });
-      await page.waitForURL((u) => !u.pathname.startsWith('/handover'), { timeout: 15000 })
-        .catch(async () => { throw new Error('the Switch button was refused: ' + (await page.textContent('body')) + ' | ' + JSON.stringify(await nodes.ask('asked'))); });
-      const posts = (await nodes.ask('asked')).filter((x) => x.method === 'POST');
-      assert.deepStrictEqual(posts.map((x) => [x.path, x.origin, x.cookie]), [['/handover', b, true], ['/handover/switch', b, true]], 'the button posts from node-02\'s own page');
-      await signedIn(page);
-      assert.notStrictEqual((await ctx.cookies(b)).find((c) => c.name === COOKIE).value, ownerB, 'the browser is now the Operator from node-01');
+      const tab = await press(ctx, page, list + SIGNED);
+      await tab.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 });
+      await signedIn(tab);
+      const form = (await nodes.ask('asked')).filter((x) => x.method === 'POST');
+      assert.deepStrictEqual(form.map((x) => [x.path, x.origin, x.cookie]), [['/handover', a, false]], what + ': the form does not bring the cookie');
+      assert.strictEqual(await sessionAt(ctx, b) === have, kept, what + (kept ? ': stays the Owner it was' : ': is now the Owner from node-01'));
+      assert.deepStrictEqual(await left(ctx), [], what + ': nothing of the two steps is left');
+      await ctx.close();
+    }
+
+    // The Android launcher catches the pop-up, whose view runs no script, and opens the form's address itself in its main
+    // view, which has the same cookies. Here: the page's script never comes, and another tab opens the address.
+    {
+      const ctx = await open('next', { [a]: ownerA }), page = await ctx.newPage(), [button, list] = LISTS.next;
+      await ctx.route(b + '/handover.js', (route) => route.abort());
+      await page.goto(a + '/');
+      await page.click(button);
+      const tab = await press(ctx, page, list + SIGNED);
+      await tab.waitForSelector('a[href="/handover"]', { timeout: 15000 });
+      assert.strictEqual(await sessionAt(ctx, b), undefined, 'the form alone signs nobody in');
+      await tab.close();
+      const opened = async () => {                       // (the panel may move on by itself, so the wait is for where it ends)
+        const main = await ctx.newPage();
+        await main.goto(b + '/handover', { waitUntil: 'commit' }).catch(() => {});
+        await main.waitForURL((u) => u.origin === b && !u.pathname.startsWith('/handover'), { timeout: 15000 });
+        await signedIn(main);
+        await main.close();
+      };
+      await opened();
+      const now = await sessionAt(ctx, b);
+      await opened();
+      assert.strictEqual(await sessionAt(ctx, b), now, 'the address opened again changes nothing');
       await ctx.close();
     }
   } finally {

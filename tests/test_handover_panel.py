@@ -200,6 +200,10 @@ class PolicyOnlyForPairedStaff(HttpsBase):
         self.assertEqual(self.call("GET", "/", token=owner)[2].getheader("Referrer-Policy"), "no-referrer")          # plain http: no form
         self.api.handover_forms = lambda: []
         self.assertEqual(referrer(owner), "no-referrer", "no other node to open")
+        # only an origin that the policy takes counts: one it drops opens no form, so the page says nothing of itself
+        self.api.handover_forms = lambda: ["http://192.168.0.170", "https://node-02.local/handover"]
+        self.assertNotIn("node-02", policy(owner))
+        self.assertEqual(referrer(owner), "no-referrer", "nothing in form-action but this node")
 
 
 if __name__ == "__main__":

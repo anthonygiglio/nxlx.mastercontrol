@@ -34,8 +34,8 @@ TICKET_SECONDS = 60
 MAX_TICKETS = 64
 TICKETS_PER_MINUTE = 6          # per device
 FORM_ATTEMPTS = 6               # forms one source address may post to /handover in a minute, good or bad (B)
-PENDING_SECONDS = 120
-MAX_PENDING = 8
+PENDING_SECONDS = 60             # between the form and the browser's second step (finish)
+MAX_PENDING = 32
 NAMES = {"view": "Guest", "live": "Operator", "full": "Owner"}
 _TICKET = re.compile(r"[0-9a-f]{32}")
 _SECRET = re.compile(r"[A-Za-z0-9_-]{16,128}")
@@ -71,7 +71,7 @@ class Tickets:
         self.lock = threading.Lock()
         self._tickets = {}                                # hash of the ticket -> entry (memory only)
         self._device_asks = {}                              # device id -> deque of times a ticket was made
-        self._pending = collections.OrderedDict()           # handle -> a carried device waiting for the confirm page
+        self._pending = collections.OrderedDict()           # handle -> a hand-over the home node answered for, waiting for the browser's second step
         # Four counters that never touch each other, and none of them is node-wide: whoever is on the network can post junk, and
         # junk must not stop a real hand-over from another device, nor this node's own role as the node that answers.
         self._a_source = peer_mod.Buckets(peer_mod.SOURCE_FAILS, now)         # A: redeems that failed, from callers that are not approved (by address)
@@ -254,7 +254,7 @@ class Tickets:
         self.event("handover", "A ticket for %s was not redeemed: %s." % (self.handover.name_of(entry["to"]) or "a node", why), entry.get("name"))
 
     # ------------------------------------------------------------------------------------------------------------------
-    # Node B: the form (POST /handover) and the confirm
+    # Node B: the form (POST /handover) and the second step (GET /handover)
     # ------------------------------------------------------------------------------------------------------------------
     def _refused(self, from_name, why, count=None):
         if count is not None:
@@ -262,11 +262,11 @@ class Tickets:
         self.event("handover", "A hand-over from %s was refused: %s." % (from_name or "a node", why))
         return {"result": "refused", "sentence": why}
 
-    def signin(self, fields, origin, source, current_role=None):
+    def signin(self, fields, origin, source):
         """Node B. `fields`: the form {ticket, secret, from}. `origin`: the Origin header of the POST. `source`: the sender's
-        address. `current_role`: the role of the device a valid cookie at this node already is, or None. Returns
-        {"result": "signed-in", "token", "name", "role", "from"}, {"result": "confirm", "handle", "have", "would", "from"} or
-        {"result": "refused", "sentence"}. Never raises for a hand-over that fails: the tab ends at the PIN screen with the sentence."""
+        address. The ticket is spent here, but nobody is signed in yet: the form comes from another site, so a browser leaves
+        out this node's SameSite=Strict cookie, and this node cannot see who the browser already is here (D186). Returns
+        {"result": "ready", "handle", "seconds", "from"}, the handle being for finish(), or {"result": "refused", "sentence"}. Never raises for a hand-over that fails: the tab ends at the PIN screen with the sentence."""
         h = self.handover
         if self._b_blocked(source):
             return {"result": "refused", "sentence": "too many hand-overs have failed lately: wait a minute, or use the PIN"}
@@ -311,9 +311,7 @@ class Tickets:
             return self._refused(approved["name"], "this node takes nothing from %s" % approved["name"])
         label = self._label(answer["name"], approved["name"])
         handle = answer.get("lease") if isinstance(answer.get("lease"), str) and _HANDLE.fullmatch(answer["lease"]) else None     # (a node with no leases gives none: the record lapses)
-        if current_role is not None and _rank(current_role) > _rank(role):
-            return self._wait(label, role, frm, answer["device"], approved["name"], current_role, handle)
-        return self._sign_in(label, role, frm, answer["device"], approved["name"], answer["name"], handle)
+        return self._wait(label, role, frm, answer["device"], approved["name"], handle)
 
     @staticmethod
     def _label(name, node_name):
@@ -329,9 +327,9 @@ class Tickets:
         self.event("handover", "%s (%s) signed in from %s." % (plain_name, NAMES[role], node_name), record["name"])
         return {"result": "signed-in", "token": token, "name": record["name"], "role": role, "from": node_name, "device": record["id"]}
 
-    def _wait(self, label, role, frm, device_id, node_name, have, handle=None):
-        """The device is already signed in here as something higher: nothing is changed until the person says so."""
-        pending = secrets.token_hex(16)                     # the confirm handle; `handle` stays A's lease handle
+    def _wait(self, label, role, frm, device_id, node_name, handle=None):
+        """Everything about the hand-over is good: keep it for the browser's second step. No record and no token yet."""
+        pending = secrets.token_hex(16)                     # the handle of the second step; `handle` stays A's lease handle
         with self.lock:
             t = self.now()
             for k in [k for k, v in self._pending.items() if v["end"] <= t]:
@@ -339,18 +337,19 @@ class Tickets:
             while len(self._pending) >= MAX_PENDING:
                 self._pending.popitem(last=False)
             self._pending[pending] = {"label": label, "role": role, "from": frm, "device": device_id, "node": node_name, "lease": handle, "end": t + PENDING_SECONDS}
-        return {"result": "confirm", "handle": pending, "have": NAMES[have], "would": NAMES[role], "from": node_name}
+        return {"result": "ready", "handle": pending, "seconds": PENDING_SECONDS, "from": node_name}
 
-    def confirm(self, handle, source):
-        """The person pressed Switch: the pending hand-over becomes a record. Once only; refused after PENDING_SECONDS."""
-        if self._b_blocked(source):
-            return {"result": "refused", "sentence": "too many hand-overs have failed lately: wait a minute, or use the PIN"}
-        self._hit(self._b_attempts, source)
+    def finish(self, handle, here=None):
+        """The browser's second step, made from this node's own page, so its cookie came along. `here`: the device that cookie is,
+        or None. A session here with a higher role than the hand-over gives is kept and nothing is made (D186); otherwise the
+        pending hand-over becomes a record. Once only, within PENDING_SECONDS. Returns {"result": "signed-in", "token", "name",
+        "role", "from"}, {"result": "kept"} or {"result": "refused", "sentence"}. Not throttled: the handle is 128 random bits
+        and a wrong one costs a lookup, with no event and no call."""
         with self.lock:
             entry = self._pending.pop(handle, None) if isinstance(handle, str) else None
             late = entry is not None and entry["end"] <= self.now()
         if entry is None or late:
-            return self._refused(None, "that switch has run out: tap Open on the other node again", None if late else source)
+            return {"result": "refused", "sentence": "the hand-over has run out: tap Open on the other node again"}
         if not self.handover.accepting():
             return self._refused(entry["node"], "this node does not take devices from other nodes")
         h = self.handover
@@ -359,7 +358,21 @@ class Tickets:
         if role is None:
             return self._refused(entry["node"], "%s is no longer approved here" % entry["node"])
         plain = entry["label"].rsplit(", via ", 1)[0]
+        if here is not None and _rank(here["role"]) > _rank(role):
+            self._keep(entry, here["id"])
+            self.event("handover", "%s came from %s as %s and stays signed in here as %s." % (plain, entry["node"], NAMES[role], NAMES[here["role"]]), here.get("name"))
+            return {"result": "kept"}
         return self._sign_in(entry["label"], role, entry["from"], entry["device"], entry["node"], plain, entry.get("lease"))
+
+    def _keep(self, entry, device_id):
+        """The session that stays may itself have come from this same device of this same node, as something higher. The home node
+        keeps one lease for each device and node, the newest, so the record takes the new handle: with the old one the next check
+        would sign it out. Its role is left to that check, which follows the home node downward."""
+        if self.leases is None or not entry["lease"]:
+            return
+        for r in self.auth.node_records():
+            if r["id"] == device_id and r["node"] == entry["from"] and r["device"] == entry["device"]:
+                self.auth.apply_node_updates([{"id": r["id"], "h": (r["lease"] or {}).get("h"), "stamp": self.leases.stamp(entry["lease"])}])
 
 
 def _rank(role):
